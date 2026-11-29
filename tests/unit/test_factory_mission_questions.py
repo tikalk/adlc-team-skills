@@ -82,6 +82,33 @@ def test_only_the_orchestrator_writes_the_payload():
     assert "Lifecycle skills" in rule and "never write it" in rule
 
 
+def test_agent_never_posts_question_markers():
+    rule = _rule8(_text())
+    assert (
+        "The agent must never post a comment carrying `type=question`"
+        in rule
+    ), "rule 8 must forbid the agent posting type=question markers"
+    assert "only the runtime writes question markers" in rule
+    prose = re.sub(r"```.*?```", "", rule, flags=re.S)
+    # Split on sentence ends only: a period followed by whitespace or the end
+    # (so dotted paths like `SKILL.md` stay whole), never after "e.g."/"i.e.".
+    sentences = re.split(r"(?<!\be\.g)(?<!\bi\.e)\.(?:\s+|$)|\n", prose)
+    forbid = re.compile(r"\bagent (?:must never|must not|never|does not) post\b")
+    permit = re.compile(r"\b(?:may|can|should|is allowed to)\b[^.]*\bpost\b")
+    for sentence in sentences:
+        low = sentence.lower()
+        if (
+            "type=question" in low
+            or "question marker" in low
+            or "question note" in low
+            or "request=" in low
+        ):
+            assert forbid.search(low) and not permit.search(low), (
+                f"rule 8 must forbid the agent, not permit, question markers: "
+                f"{sentence.strip()!r}"
+            )
+
+
 def test_raw_lane_without_payload_path_blocks():
     assert "blocked: needs an answer: <question>" in _rule8(_text())
 

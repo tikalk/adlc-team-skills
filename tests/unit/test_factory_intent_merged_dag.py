@@ -354,3 +354,26 @@ def test_no_alias_references_in_intent():
             assert not re.search(pat, blob), (
                 f"{name} must not invoke removed skill: {pat}"
             )
+
+
+# ── adlc-workspace#22: gate wording never claims a change happened ──────────
+
+def test_context_gate_messages_are_neutral():
+    """A context gate's message is the Slack title, shown even when the
+    manifest says "no new or changed decisions" (adlc-workspace#22). It must
+    ask, not assert that decisions were drafted: "drafted" over a no-change
+    count is the stale-draft contradiction of agentic-container#19."""
+    for wf in (WORKFLOW, WORKFLOW_PRODUCT, WORKFLOW_ARCHITECTURE):
+        doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+        gates = [s for s in steps_by_id(doc).values()
+                 if s.get("type") == "gate" and s.get("context")]
+        assert gates, f"{wf.name} must have a context gate"
+        for g in gates:
+            msg = str(g.get("message", ""))
+            first = next((l for l in msg.splitlines() if l.strip()), "")
+            assert not re.search(r"\b(drafted|clarified|changed|new)\b", msg, re.I), (
+                f"{wf.name} {g['id']}: message claims a change: {msg!r}"
+            )
+            assert first.rstrip().endswith("?"), (
+                f"{wf.name} {g['id']}: Slack title line must be the question: {first!r}"
+            )

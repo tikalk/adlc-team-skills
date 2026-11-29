@@ -53,7 +53,7 @@ steps:
     command: architect-clarify
   - id: gate-decisions
     type: gate
-    message: "ADR decisions drafted and clarified. Approve before AD.md generation?"
+    message: "Approve ADRs before AD.md generation?"
     options: [approve, reject]
     on_reject: retry
     verdict_input: verdict

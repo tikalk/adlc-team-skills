@@ -70,7 +70,10 @@ steps:
     command: architect-clarify
   - id: gate-product-decisions
     type: gate
-    message: "Product decisions drafted and clarified. Approve before PRD generation? Cross-lane acceptance is a contract violation."
+    # First line is the Slack title (adlc-workspace#22): ask, never claim a change.
+    message: |-
+      Approve PDRs before PRD generation?
+      Cross-lane acceptance is a contract violation.
     options: [approve, reject]
     on_reject: retry
     verdict_input: product_verdict
@@ -80,7 +83,9 @@ steps:
       link: "{{ inputs.mr_url }}"
   - id: gate-architecture-decisions
     type: gate
-    message: "Architecture decisions drafted and clarified. Approve before AD generation? Cross-lane acceptance is a contract violation."
+    message: |-
+      Approve ADRs before AD generation?
+      Cross-lane acceptance is a contract violation.
     options: [approve, reject]
     on_reject: retry
     verdict_input: architecture_verdict

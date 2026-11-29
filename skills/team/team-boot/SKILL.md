@@ -152,7 +152,8 @@ _Scope: N CDRs · A ADRs · P PDRs · C ChDRs · E evals · M skills — J rows 
 Status `in use` + Clarify `—` = grounding context (accepted records only).
 Status `pending`/`captured`/`clarified`/`handed off` + Clarify skill = owed
 decisions. No draft row may carry Status `in use` — drafts appear only as
-pending decision rows. J = all rows shown.
+pending decision rows. J = all rows shown. Never emit a literal placeholder —
+substitute every N/A/P/C/E/M/J count and every CDR-YYYY-NNN/`<name>`/`<type>`/`<relevance>`/`<decision>`/`<trigger>`/`<clarify skill>` slot with the session's real values.
 
 One table row per line. Zero rows means heading plus the counts line only —
 never a table header. Before sending, if the section contains `|` but no

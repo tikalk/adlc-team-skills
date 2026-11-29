@@ -585,3 +585,27 @@ def test_architect_and_product_boot_inquiry_triggers():
             assert leaked_path not in joined, (
                 f"{label}: catalog trigger leaked repo-specific path '{leaked_path}'"
             )
+
+
+def test_contract_forbids_literal_placeholders_in_emission():
+    """Emitted sections must never carry literal template placeholders.
+
+    Regression: a session emitted `_Scope: 71 CDRs · 292 ADRs · 195 PDRs ·
+    0 ChDRs · 0 evals · 44 skills — J rows shown · ...` three times — real
+    counts substituted everywhere except the literal `J`. The contract
+    template ships literals (N/A/P/C/E/M/J, CDR-YYYY-NNN, <name>) for the
+    model to substitute; emitting them verbatim is a contract violation.
+    """
+    contract_files = {
+        "boot.sh": ROOT / "skills/team/team-boot/scripts/bash/boot.sh",
+        "boot.ps1": ROOT / "skills/team/team-boot/scripts/powershell/boot.ps1",
+        "team-helpers.sh": ROOT / "skills/team/team-setup/scripts/bash/team-helpers.sh",
+        "team-helpers.ps1": ROOT / "skills/team/team-setup/scripts/powershell/team-helpers.ps1",
+        "team-boot/SKILL.md": ROOT / "skills/team/team-boot/SKILL.md",
+    }
+    for label, path in contract_files.items():
+        text = path.read_text(encoding="utf-8")
+        assert "literal" in text.lower(), (
+            f"{label}: missing anti-literal rule — emitting a literal "
+            "placeholder (J/N/CDR-YYYY-NNN/<name>) must be named a violation"
+        )

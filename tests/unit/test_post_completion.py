@@ -274,6 +274,67 @@ def test_an_unreadable_read_back_never_posts_again(cmd, tmp_path):
     assert len(notes(tmp_path)) == 1
 
 
+SKILLS_PR = "https://github.com/o/skills/pull/203"
+BUMP = "https://gitlab.example.test/x/-/merge_requests/1322"
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_several_mrs_get_the_mr_urls_marker(cmd, tmp_path):
+    """A multi-PR mission is done only when every mr_urls entry merges: the
+    lane close Sensor reads the list from this marker (adlc-workspace#36)."""
+    r = run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a",
+            "--mr-url", MR, "--mr-url", SKILLS_PR, "--mr-url", MR)
+    assert r.returncode == 0, r.stderr
+    body = notes(tmp_path)[0]["body"]
+    assert f"<!-- factory-mission:mr_urls run={RUN} urls={MR},{SKILLS_PR} -->\n" in body
+    assert f"**Code MRs:** {MR}, {SKILLS_PR}" in body
+    # One MR: the marker names it too, and the Code MR line keeps its shape.
+    r = run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a", "--mr-url", MR, run_id="r2")
+    one = notes(tmp_path)[0]["body"]
+    assert "<!-- factory-mission:mr_urls run=r2 urls=" + MR + " -->" in one and f"**Code MR:** {MR}" in one
+    # No MR: no marker.
+    run(cmd, tmp_path, "--outcome", "no-op", "--conclusion", "a", run_id="r3")
+    assert "factory-mission:mr_urls" not in notes(tmp_path)[0]["body"]
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_an_appended_mr_posts_a_record_with_the_whole_list(cmd, tmp_path):
+    """The writer that opens the workspace pointer bump appends it: the same
+    outcome with a longer list is a new record; the same list again is not."""
+    assert run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a", "--mr-url", MR, "--mr-url", SKILLS_PR).returncode == 0
+    r = run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a",
+            "--mr-url", MR, "--mr-url", SKILLS_PR, "--mr-url", BUMP)
+    assert r.returncode == 0, r.stderr
+    assert "already" not in r.stdout
+    assert len(notes(tmp_path)) == 2
+    newest = notes(tmp_path)[0]["body"]
+    assert f"urls={MR},{SKILLS_PR},{BUMP} -->" in newest
+    assert "**Replaces:** this run's earlier record (`done`) — the run's MR list changed" in newest
+    # The same list in another order is the same list.
+    r = run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a",
+            "--mr-url", BUMP, "--mr-url", MR, "--mr-url", SKILLS_PR)
+    assert r.returncode == 0 and "already" in r.stdout
+    assert len(notes(tmp_path)) == 2
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_a_record_from_before_the_marker_counts_its_code_mr_line(cmd, tmp_path):
+    """An in-flight run whose record predates the marker is not re-posted."""
+    (tmp_path / "notes.json").write_text(json.dumps([{
+        "id": 1, "created_at": "2026-11-01T00:00:00Z",
+        "body": f"<!-- factory-mission:step=complete status=completed run={RUN} type=decision outcome=done -->\n\n"
+                f"### Mission done\n\n**Code MR:** {MR}\n\n**Run:** {RUN}\n"}]))
+    r = run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a", "--mr-url", MR)
+    assert r.returncode == 0 and "already" in r.stdout
+    assert len(notes(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_mr_url_with_a_comma_is_refused(cmd, tmp_path):
+    r = run(cmd, tmp_path, "--outcome", "done", "--conclusion", "a", "--mr-url", MR + ",x")
+    assert r.returncode == 2 and notes(tmp_path) == []
+
+
 def test_both_twins_run_the_same_record_search():
     sh = (SCRIPTS / "bash/post-completion.sh").read_text(encoding="utf-8")
     ps = (SCRIPTS / "powershell/post-completion.ps1").read_text(encoding="utf-8")

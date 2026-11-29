@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **factory-intent gate questions no longer claim decisions were drafted** (adlc-workspace#22). On the cloud lane, Slack shows a gate's first message line as its title, next to the manifest count. Since factory-intent replaced the `factory` workflow (b5366e9), all three entry workflows read "PDR/ADR decisions drafted and clarified. Approve …?", so a rerun with nothing new posted "drafted and clarified … · no new or changed decisions". That is the stale-draft contradiction from agentic-container#19 that #22 set out to remove. The gates now just ask: "Approve PDRs before PRD generation?" / "Approve ADRs before AD generation?" (the `.md` forms in the lane entry files), and the both-lanes file moves "Cross-lane acceptance is a contract violation." to a second line, so the Slack title is only the question. The MR packet note still carries the full text. Pinned by `test_context_gate_messages_are_neutral` in `tests/unit/test_factory_intent_merged_dag.py`.
+
 ## [0.36.0] - 2026-11-28
 
 ### Changed

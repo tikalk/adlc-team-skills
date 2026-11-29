@@ -52,7 +52,7 @@ steps:
     command: product-clarify
   - id: gate-decisions
     type: gate
-    message: "PDR decisions drafted and clarified. Approve before PRD.md generation?"
+    message: "Approve PDRs before PRD.md generation?"
     options: [approve, reject]
     on_reject: retry
     verdict_input: verdict

@@ -2,7 +2,9 @@
 
 A closed issue always ends with one terminal lifecycle label:
 
-- merged with `Closes #` → `done`; closed without a merge → `cancelled`
+- every `mr_urls` entry merged → `done`, whatever closed the issue (ADR "A
+  multi-PR mission is done only when every mr_urls entry merges",
+  adlc-workspace#36); closed with an entry unmerged → `cancelled`
 - factory-review babysit and factory-orchestrator wrap-up set it through the
   Set Lifecycle step; the lane close Sensor covers closes outside the factory
 - factory-setup Mode 3 verifies every lifecycle label exists with a
@@ -67,3 +69,18 @@ def test_transition_table_names_the_lane_close_sensor():
     assert len(rows) == 2
     for row in rows:
         assert "close Sensor" in row, f"edge row must name the lane close Sensor: {row}"
+
+
+def test_rows_9_and_10_settle_on_every_mr_urls_entry():
+    text = TRACKER.read_text(encoding="utf-8")
+    row9 = next(l for l in text.splitlines() if l.startswith("| 9 "))
+    assert "every entry of the run's `mr_urls` is merged" in row9
+    assert "close keywords do not count" in row9
+    assert "settle-mission.sh" in text and "factory-mission:mr_urls" in text
+
+
+def test_every_writer_asks_the_one_decision_function():
+    babysit = _section(REVIEW.read_text(encoding="utf-8"), "### 4. Agent Comment-Addressing", "### 5.")
+    completion = _section(ORCHESTRATOR.read_text(encoding="utf-8"), "### 6. Completion", "\n## ")
+    for name, text in (("factory-review babysit", babysit), ("factory-orchestrator completion", completion)):
+        assert "settle-mission.sh" in text and "mr_urls" in text, name

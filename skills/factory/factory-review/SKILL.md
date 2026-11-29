@@ -182,7 +182,7 @@ factory-review --pr <id> --self-heal
   - Automatically fix failing checks or address review comments, pushing updates until the PR is green.
   - **Every fix push invalidates the standing review verdict** — after pushing, re-run the review passes on the new head (§2 step 8) before re-declaring merge-readiness.
   - Leave the PR in a merge-ready state awaiting final human approval.
-  - When the PR merges and closes its issue, move the issue to `done` through the Set Lifecycle step (tracker-integration Operation 9). When the PR is closed unmerged and its issue is closed too, move the issue to `cancelled` the same way. Either way, no other lifecycle label stays. The lane close Sensor settles closes the factory never sees.
+  - When the PR merges, or it is closed unmerged and its issue is closed too, settle the issue with the runbook's `settle-mission.sh` over every entry of the run's `mr_urls` (tracker-integration rows 9 and 10): `done` only once all of them merged, `cancelled` when the issue closed with an entry unmerged, otherwise it stays `validation`. Set that label through the Set Lifecycle step (tracker-integration Operation 9); no other lifecycle label stays. When the merge you saw was the last child-repo MR of a workspace mission, it answers a pointer bump: open the workspace MR at the merged SHAs and append it to the completion record (`post-completion.sh` with every `--mr-url`). The lane close Sensor settles closes the factory never sees.
 
 ### 5. Findings to Directives Feedback Loop — Correction-Elimination Ladder
 

@@ -86,7 +86,7 @@ Most steps continue automatically. Stop and wait for a human at:
 
 Runs on a later entry, when the merge notification arrives or the user says it landed:
 
-- Move the issue's lifecycle label to `done` through the Set Lifecycle step (tracker-integration Operation 9), which removes any other lifecycle label in the same call.
+- Settle the lifecycle with the runbook's `settle-mission.sh` (tracker-integration rows 9 and 10): the issue is `done` only when every entry of the run's `mr_urls` merged, whatever closed it or in which order they merged. Set the label it answers through the Set Lifecycle step (tracker-integration Operation 9), which removes any other lifecycle label in the same call. When it names a pointer bump, open that workspace MR at the merged SHAs and append it to the completion record first.
 - An issue closed without a merge (work abandoned, superseded or rejected) ends `cancelled` through the same step, never with its last working label.
 - Release-gated work: hand off to `factory-release` (exact-head merge, canary rollout, SemVer tag — its own gated procedure).
 - Send a short wrap-up to the user. Nothing else completes work for you.

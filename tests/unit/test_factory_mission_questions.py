@@ -90,7 +90,12 @@ def test_agent_never_posts_question_markers():
     ), "rule 8 must forbid the agent posting type=question markers"
     assert "only the runtime writes question markers" in rule
     prose = re.sub(r"```.*?```", "", rule, flags=re.S)
-    for sentence in re.split(r"[.\n]+", prose):
+    # Split on sentence ends only: a period followed by whitespace or the end
+    # (so dotted paths like `SKILL.md` stay whole), never after "e.g."/"i.e.".
+    sentences = re.split(r"(?<!\be\.g)(?<!\bi\.e)\.(?:\s+|$)|\n", prose)
+    forbid = re.compile(r"\bagent (?:must never|must not|never|does not) post\b")
+    permit = re.compile(r"\b(?:may|can|should|is allowed to)\b[^.]*\bpost\b")
+    for sentence in sentences:
         low = sentence.lower()
         if (
             "type=question" in low
@@ -98,11 +103,10 @@ def test_agent_never_posts_question_markers():
             or "question note" in low
             or "request=" in low
         ):
-            assert re.search(
-                r"must never|must not|never post|do not post|posts no |post no |"
-                r"only the runtime",
-                low,
-            ), f"rule 8 must forbid, not permit, question markers: {sentence.strip()!r}"
+            assert forbid.search(low) and not permit.search(low), (
+                f"rule 8 must forbid the agent, not permit, question markers: "
+                f"{sentence.strip()!r}"
+            )
 
 
 def test_raw_lane_without_payload_path_blocks():

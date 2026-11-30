@@ -15,9 +15,9 @@
 # WORKFLOW_INPUTS.run_id through run-context.ps1); without one: exit 2.
 # Record format, the one-record-per-run-and-outcome rule (the run's newest
 # record decides; a different outcome is posted as a record that names the one
-# it replaces — SF-FIX-11; so is the same outcome with a changed MR list),
-# the repeatable --mr-url and its mr_urls marker, paginated reads and exit
-# codes: see the bash twin.
+# it replaces — SF-FIX-11; the same outcome with a changed MR list is posted
+# the same way), the repeatable --mr-url and its mr_urls marker, paginated
+# reads and exit codes: see the bash twin.
 
 $ErrorActionPreference = 'Stop'
 $script:ErrorView = 'ConciseView'

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-11-30
+
 ### Changed
 
 - **A multi-PR mission is `done` only when every `mr_urls` entry merges** (ADR in adlc-workspace !191; evidence adlc-workspace#36: four MRs on two hosts, no close keyword fired, two days in `validation` with everything merged, then a manual close labeled it `cancelled`). Lifecycle rows 9 and 10 now settle on merge state, not close keywords or merge order.
@@ -14,11 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Close rules:** all merged → `done`; some merged and the rest open → reopen, stay `validation` (a close keyword on the first MR no longer ends the mission); an entry closed unmerged, nothing merged, or no completion record → `cancelled`; an unknown merge state decides nothing.
   - **`post-completion.sh` / `.ps1`:** `--mr-url` repeats; the record carries `<!-- factory-mission:mr_urls run=<id> urls=<url>,… -->` (and `**Code MRs:**` for more than one); the same outcome with a changed list posts a new record. A pre-marker record's `**Code MR:**` line counts as its list, so in-flight runs are not re-posted.
   - **Docs:** factory-orchestrator completion, factory-review babysit and `tracker-integration.md` name the function. The lane close Sensor (adlc-argo-wf) follows separately.
-  - **Tests:** `tests/unit/test_settle_mission.py` (the ADR's five cases) and `test_post_completion.py`, both twins run with pwsh 7.7.
+  - **Tests:** `tests/unit/test_settle_mission.py` (the ADR's five cases) and `test_post_completion.py`, both twins run with pwsh 7.7. (PR #209)
 
 ### Fixed
 
-- **factory-intent gate questions no longer claim decisions were drafted** (adlc-workspace#22). On the cloud lane, Slack shows a gate's first message line as its title, next to the manifest count. Since factory-intent replaced the `factory` workflow (b5366e9), all three entry workflows read "PDR/ADR decisions drafted and clarified. Approve …?", so a rerun with nothing new posted "drafted and clarified … · no new or changed decisions". That is the stale-draft contradiction from agentic-container#19 that #22 set out to remove. The gates now just ask: "Approve PDRs before PRD generation?" / "Approve ADRs before AD generation?" (the `.md` forms in the lane entry files), and the both-lanes file moves "Cross-lane acceptance is a contract violation." to a second line, so the Slack title is only the question. The MR packet note still carries the full text. Pinned by `test_context_gate_messages_are_neutral` in `tests/unit/test_factory_intent_merged_dag.py`.
+- **factory-intent gate questions no longer claim decisions were drafted** (adlc-workspace#22). On the cloud lane, Slack shows a gate's first message line as its title, next to the manifest count. Since factory-intent replaced the `factory` workflow (b5366e9), all three entry workflows read "PDR/ADR decisions drafted and clarified. Approve …?", so a rerun with nothing new posted "drafted and clarified … · no new or changed decisions". That is the stale-draft contradiction from agentic-container#19 that #22 set out to remove. The gates now just ask: "Approve PDRs before PRD generation?" / "Approve ADRs before AD generation?" (the `.md` forms in the lane entry files), and the both-lanes file moves "Cross-lane acceptance is a contract violation." to a second line, so the Slack title is only the question. The MR packet note still carries the full text. Pinned by `test_context_gate_messages_are_neutral` in `tests/unit/test_factory_intent_merged_dag.py`. (PR #210)
+
+- **factory-mission rule 8 forbids agent-posted `type=question` markers; only the runtime writes them from `$ADLC_STEP_QUESTION`**. The forbid check is anchored on the agent as subject and rejects permissive wording (may/can/should … post), and splits sentences only on a period followed by whitespace so `e.g.`/`i.e.` and dotted paths don't break a sentence. (PR #206, addresses its factory-review nits; pinned by `tests/unit/test_factory_mission_questions.py`.)
+
+- **Team Context emission forbids literal placeholders.** `ses_df367c69` emitted real counts everywhere except the literal `J` in `_Scope: … — J rows shown` three times; the contract template's substitution literals (`J`, `N/A/P/C/E/M`, `CDR-YYYY-NNN`, `<name>`) must never be emitted verbatim. Named a violation on all 5 emission surfaces (boot.sh/ps1, SKILL.md, helpers.sh/ps1). Pinned by `test_contract_forbids_literal_placeholders_in_emission`. (PR #211)
 
 ## [0.36.0] - 2026-11-28
 

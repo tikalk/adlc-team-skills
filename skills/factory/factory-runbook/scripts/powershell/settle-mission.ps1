@@ -47,14 +47,35 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
   };
   const closing = p.event === "close";
   const rec = p.record;
+  // Combined rule (kanfil, adlc-workspace#263; port of chart 880b088):
+  // the completion record wins when one exists; only with no record does
+  // the close fall back to what closed the issue (last close event in
+  // resource_state_events): done iff its source MR merged, or its commit
+  // rode with a merged linked MR — else cancelled. Caller passes:
+  //   close_context: { last_close_event: { source_merge_request_id, source_commit },
+  //                    merged_mr_ids: [<id|iid>, ...] }
+  const fallbackNoRecord = () => {
+    const ctx = (p.close_context && typeof p.close_context === "object") ? p.close_context : null;
+    const ev = (ctx && ctx.last_close_event && typeof ctx.last_close_event === "object") ? ctx.last_close_event : null;
+    const mergedIds = (ctx && Array.isArray(ctx.merged_mr_ids))
+      ? ctx.merged_mr_ids.map(x => String(x)) : [];
+    if (ev !== null) {
+      if (ev.source_merge_request_id !== null && ev.source_merge_request_id !== undefined
+          && mergedIds.includes(String(ev.source_merge_request_id)))
+        return out("done", "closed by merged MR " + ev.source_merge_request_id + " (no completion record)");
+      if (typeof ev.source_commit === "string" && ev.source_commit.length > 0 && mergedIds.length > 0)
+        return out("done", "close commit rode with merged MR (no completion record)");
+    }
+    return out("cancelled", "closed with no completion record");
+  };
   if (rec === null || rec === undefined) {
-    if (closing) out("cancelled", "closed with no completion record");
+    if (closing) return fallbackNoRecord();
     out(null, "no completion record yet");
   }
   if (typeof rec !== "object" || !Array.isArray(rec.mr_urls)) fail("record.mr_urls must be an array");
   const urls = [...new Set(rec.mr_urls.filter(u => typeof u === "string" && u))];
   if (!urls.length) {
-    if (closing) out("cancelled", "closed and the completion record lists no MR");
+    if (closing) return fallbackNoRecord();
     out(null, "the completion record lists no MR");
   }
   const mrs = (p.mrs && typeof p.mrs === "object") ? p.mrs : {};

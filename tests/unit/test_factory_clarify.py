@@ -9,6 +9,8 @@ and the #210 gate-neutrality contract on the new workflow.yml.
 RED gate: FAILS on the pre-implementation tree, PASSES once the skill lands.
 """
 
+import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -44,9 +46,27 @@ def load_workflow():
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
+def flatten_steps(steps):
+    """Yield every step, descending into `if` branches (then/else)."""
+    for s in steps or []:
+        yield s
+        for branch in ("then", "else", "steps"):
+            yield from flatten_steps(s.get(branch))
+
+
 def steps_by_id(doc):
     steps = doc.get("steps") or doc.get("workflow", {}).get("steps", [])
-    return {s.get("id"): s for s in steps}
+    return {s.get("id"): s for s in flatten_steps(steps)}
+
+
+def top_steps(doc):
+    return doc.get("steps") or doc.get("workflow", {}).get("steps", [])
+
+
+def write_draft(path, status="proposed", date=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fm = f"---\nstatus: {status}\n" + (f"date: {date}\n" if date else "") + "---\n"
+    path.write_text(fm + "# draft\n", encoding="utf-8")
 
 
 def run_script(script, *args, cwd=None):
@@ -127,8 +147,16 @@ def test_alignment_report_names_refresh(tmp_path):
     architecture-lane refresh; same for PDR → PRD."""
     rep = SKILL / "scripts/bash/alignment-report.sh"
     assert rep.exists(), "skills/factory/factory-clarify/scripts/bash/alignment-report.sh must exist"
-    (tmp_path / "AD.md").write_text("# AD\n", encoding="utf-8")
-    (tmp_path / "PRD.md").write_text("# PRD\n", encoding="utf-8")
+    # The compiled documents live where factory-intent writes them.
+    ad = tmp_path / "docs" / "adlc" / "architect" / "AD.md"
+    prd = tmp_path / "docs" / "adlc" / "product" / "PRD.md"
+    ad.parent.mkdir(parents=True)
+    prd.parent.mkdir(parents=True)
+    ad.write_text("# AD\n", encoding="utf-8")
+    prd.write_text("# PRD\n", encoding="utf-8")
+    old = 1_700_000_000
+    os.utime(ad, (old, old))
+    os.utime(prd, (old, old))
     mem = tmp_path / "docs" / "adlc" / "memory"
     (mem / "adr").mkdir(parents=True)
     (mem / "pdr").mkdir(parents=True)
@@ -139,6 +167,26 @@ def test_alignment_report_names_refresh(tmp_path):
     assert "factory-intent" in r.stdout, f"must name factory-intent:\n{r.stdout}"
     assert "workflow-architecture.yml" in r.stdout, f"ADR→AD lane missing:\n{r.stdout}"
     assert "workflow-product.yml" in r.stdout, f"PDR→PRD lane missing:\n{r.stdout}"
+    assert "AD.md stale" in r.stdout and "PRD.md stale" in r.stdout, (
+        f"newer accepted records must mark both documents stale:\n{r.stdout}"
+    )
+    assert "missing" not in r.stdout, f"compiled docs exist; none is missing:\n{r.stdout}"
+
+
+def test_alignment_report_fresh_when_docs_newer(tmp_path):
+    """Compiled docs newer than every accepted record → reported fresh."""
+    rep = SKILL / "scripts/bash/alignment-report.sh"
+    mem = tmp_path / "docs" / "adlc" / "memory"
+    (mem / "adr").mkdir(parents=True)
+    rec = mem / "adr" / "ADR-old.md"
+    rec.write_text("old", encoding="utf-8")
+    os.utime(rec, (1_700_000_000, 1_700_000_000))
+    ad = tmp_path / "docs" / "adlc" / "architect" / "AD.md"
+    ad.parent.mkdir(parents=True)
+    ad.write_text("# AD\n", encoding="utf-8")
+    r = run_script(rep, str(tmp_path))
+    assert r.returncode == 0, r.stderr
+    assert "adr: AD.md fresh" in r.stdout, r.stdout
 
 
 # ── AC5: every class step is type: command naming the real leaf ────────────
@@ -226,3 +274,131 @@ def test_gate_globs_are_scope_pinned():
     joined = " ".join(" ".join(g.get("context", {}).get("records", [])) for g in gates)
     for cls in CLASS_DIRS:
         assert cls in joined.lower(), f"no gate covers class {cls}"
+
+
+# ── Review findings on PR #218 ─────────────────────────────────────────────
+
+def run_inventory(drafts, *ids, env_ids=None, tmp_path=None):
+    out = tmp_path / "step-output.json"
+    env = dict(os.environ, ADLC_STEP_OUTPUT=str(out))
+    env.pop("RECORD_IDS", None)
+    if env_ids is not None:
+        env["RECORD_IDS"] = env_ids
+    r = subprocess.run(
+        ["bash", str(SKILL / "scripts/bash/inventory.sh"), str(drafts), *ids],
+        capture_output=True, text=True, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert all(isinstance(v, str) for v in data.values()), (
+        f"the engine drops step output with non-string values: {data}"
+    )
+    return r, data
+
+
+def test_inventory_counts_only_unruled_drafts(tmp_path):
+    """Accepted drafts wait for promotion, not clarify: not pending."""
+    drafts = tmp_path / ".adlc" / "drafts"
+    write_draft(drafts / "adr" / "ADR-pending.md", "proposed")
+    write_draft(drafts / "adr" / "ADR-done.md", "accepted")
+    write_draft(drafts / "cdr" / "CDR-nostatus.md", "")
+    _, data = run_inventory(drafts, tmp_path=tmp_path)
+    assert data["adr"] == "1" and data["adr_ids"] == "ADR-pending", data
+    assert data["cdr"] == "1", data
+    assert data["total"] == "2", data
+
+
+def test_inventory_record_ids_select_exactly(tmp_path):
+    """`record_ids` (via RECORD_IDS, as the workflow passes it) narrows the
+    per-class counts and ids to exactly the requested records."""
+    drafts = tmp_path / ".adlc" / "drafts"
+    for i in range(3):
+        write_draft(drafts / "adr" / f"ADR-{i}.md")
+        write_draft(drafts / "cdr" / f"CDR-{i}.md")
+    write_draft(drafts / "pdr" / "PDR-0.md")
+    _, data = run_inventory(drafts, env_ids="ADR-1, CDR-2", tmp_path=tmp_path)
+    assert data["adr"] == "1" and data["adr_ids"] == "ADR-1", data
+    assert data["cdr"] == "1" and data["cdr_ids"] == "CDR-2", data
+    assert data["pdr"] == "0" and data["total"] == "2", data
+
+
+def test_inventory_age_uses_frontmatter_date(tmp_path):
+    """Age comes from the draft's `date:` (a checkout resets mtimes)."""
+    drafts = tmp_path / ".adlc" / "drafts"
+    write_draft(drafts / "adr" / "ADR-old.md", date="2020-01-01")
+    r, _ = run_inventory(drafts, tmp_path=tmp_path)
+    m = re.search(r"adr: 1 \(oldest pending age: (\d+)d", r.stdout)
+    assert m and int(m.group(1)) > 365, r.stdout
+
+
+def test_empty_drafts_write_zero_counts(tmp_path):
+    """Empty drafts → every class count is "0", so no lane opens."""
+    drafts = tmp_path / ".adlc" / "drafts"
+    drafts.mkdir(parents=True)
+    _, data = run_inventory(drafts, tmp_path=tmp_path)
+    for cls in CLASS_DIRS:
+        assert data[cls] == "0", data
+
+
+def test_every_class_lane_is_guarded_by_its_inventory_count():
+    """No clarify step or gate runs unconditionally: each sits in an `if`
+    lane whose condition reads that class's inventory count."""
+    doc = load_workflow()
+    lanes = {}
+    for s in top_steps(doc):
+        if s.get("type") in ("command", "gate"):
+            pytest.fail(f"top-level {s.get('type')} step {s.get('id')} runs unconditionally")
+        if s.get("type") == "if":
+            lanes[s["id"]] = s
+    for cls in CLASS_DIRS:
+        lane = lanes.get(f"{cls}-lane")
+        assert lane, f"missing {cls}-lane"
+        assert f"steps.inventory.output.{cls} > 0" in lane["condition"], lane["condition"]
+        kinds = [x.get("type") for x in lane["then"]]
+        assert "command" in kinds and "gate" in kinds, kinds
+        gate = next(x for x in lane["then"] if x.get("type") == "gate")
+        assert gate["context"]["records"] == [f".adlc/drafts/{cls}/*.md"], gate
+
+
+def test_each_gate_has_its_own_verdict_input():
+    """One verdict never approves two classes."""
+    doc = load_workflow()
+    gates = [s for s in steps_by_id(doc).values() if s.get("type") == "gate"]
+    names = [g["verdict_input"] for g in gates]
+    assert len(names) == len(set(names)) == 5, names
+    for n in names:
+        assert n in doc["inputs"], f"verdict input {n} not declared"
+
+
+def test_record_ids_reach_inventory_and_leaf_commands():
+    doc = load_workflow()
+    steps = steps_by_id(doc)
+    inv = steps["inventory"]
+    assert inv.get("env", {}).get("RECORD_IDS") == "{{ inputs.record_ids }}", inv
+    assert "{{" not in inv["run"], "never template inputs into run: (shell source)"
+    for cls, step in (("adr", "clarify-adr"), ("pdr", "clarify-pdr"),
+                      ("chdr", "clarify-chdr"), ("evals", "clarify-evals")):
+        args = steps[step].get("input", {}).get("args", "")
+        assert f"steps.inventory.output.{cls}_ids" in args, (step, args)
+
+
+def test_chdr_publishes_after_its_gate_and_nothing_implements():
+    doc = load_workflow()
+    lane = next(s for s in top_steps(doc) if s.get("id") == "chdr-lane")
+    ids = [x["id"] for x in lane["then"]]
+    assert ids.index("publish-chdr") > ids.index("gate-chdr"), ids
+    publish = next(x for x in lane["then"] if x["id"] == "publish-chdr")
+    assert publish["type"] == "command" and publish["command"] == "change-publish"
+    commands = [s.get("command", "") for s in steps_by_id(doc).values()]
+    assert not [c for c in commands if c.endswith("-implement")], commands
+
+
+def test_shell_steps_resolve_scripts_from_the_workflow_dir():
+    """Shell steps run from the project root; the skill is installed
+    elsewhere, so scripts resolve from $ADLC_WORKFLOW_DIR."""
+    doc = load_workflow()
+    shells = [s for s in steps_by_id(doc).values() if s.get("type") == "shell"]
+    assert shells
+    for s in shells:
+        assert s["run"].startswith('bash "$ADLC_WORKFLOW_DIR/scripts/bash/'), s["run"]
+        assert "skills/factory/" not in s["run"], s["run"]

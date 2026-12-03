@@ -17,7 +17,9 @@ $Indexes = @('adr.md', 'cdr.md', 'chdr.md', 'pdr.md')
 
 $files = @()
 if (Test-Path $Dir) {
-    $files = Get-ChildItem -Path $Dir -Filter '*.md' -File -Recurse |
+    # Same depth as bash `find -maxdepth 2`: the drafts dir and its class dirs.
+    $files = @(Get-ChildItem -Path $Dir -Filter '*.md' -File) +
+        @(Get-ChildItem -Path $Dir -Directory | ForEach-Object { Get-ChildItem -Path $_.FullName -Filter '*.md' -File }) |
         Where-Object { $Indexes -notcontains $_.Name } |
         Sort-Object FullName
 }

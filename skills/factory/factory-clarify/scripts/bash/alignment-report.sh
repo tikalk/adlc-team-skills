@@ -6,10 +6,12 @@
 #
 # Compares the newest accepted record under docs/adlc/memory/{adr,pdr}/
 # (dual-read: docs/adlc/memory first, legacy .adlc/memory fallback) against
-# the compiled AD.md / PRD.md mtimes. A newer accepted ADR → the AD.md
-# factory-intent architecture-lane refresh (workflow-architecture.yml); a
-# newer accepted PDR → the PRD.md factory-intent product-lane refresh
-# (workflow-product.yml). Reports only — never writes AD.md or PRD.md.
+# the compiled docs/adlc/architect/AD.md and docs/adlc/product/PRD.md
+# mtimes. A newer accepted ADR → the factory-intent architecture-lane
+# refresh (workflow-architecture.yml); a newer accepted PDR → the
+# factory-intent product-lane refresh (workflow-product.yml). Index files
+# (adr.md, pdr.md) are regenerated, not accepted, and are ignored. Reports
+# only — never writes AD.md or PRD.md.
 set -euo pipefail
 
 root="${1:-.}"
@@ -20,6 +22,7 @@ newest() {
   local d="$1" latest=""
   [ -d "$d" ] || { echo ""; return 0; }
   while IFS= read -r f; do
+    case "$(basename "$f")" in adr.md|pdr.md) continue;; esac
     if [ -z "$latest" ] || [ "$f" -nt "$latest" ]; then latest="$f"; fi
   done < <(find "$d" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort)
   printf '%s' "$latest"
@@ -27,20 +30,21 @@ newest() {
 
 report_lane() {
   local class="$1" compiled="$2" lane="$3"
-  local latest
+  local latest name
+  name="$(basename "$compiled")"
   latest="$(newest "$mem/$class")"
-  [ -n "$latest" ] || { echo "$class: no accepted records — $compiled fresh"; return 0; }
+  [ -n "$latest" ] || { echo "$class: no accepted records — $name fresh"; return 0; }
   if [ ! -f "$root/$compiled" ]; then
-    echo "$class: $compiled missing — run factory-intent $lane refresh after accepting $(basename "$latest")"
+    echo "$class: $compiled missing — run the factory-intent $lane refresh to compile it"
     return 0
   fi
   if [ "$latest" -nt "$root/$compiled" ]; then
-    echo "$class: $(basename "$latest") accepted newer than $compiled → $compiled stale — run factory-intent $lane refresh ($lane)"
+    echo "$class: $(basename "$latest") accepted newer than $name → $name stale — run the factory-intent $lane refresh"
   else
-    echo "$class: $compiled fresh (newest accepted: $(basename "$latest"))"
+    echo "$class: $name fresh (newest accepted: $(basename "$latest"))"
   fi
 }
 
-report_lane adr AD.md workflow-architecture.yml
-report_lane pdr PRD.md workflow-product.yml
+report_lane adr docs/adlc/architect/AD.md "architecture-lane (workflow-architecture.yml)"
+report_lane pdr docs/adlc/product/PRD.md "product-lane (workflow-product.yml)"
 echo "factory-intent owns the recompile; factory-clarify reports only (never writes AD.md or PRD.md)"

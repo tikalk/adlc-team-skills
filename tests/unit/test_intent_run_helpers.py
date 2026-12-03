@@ -544,6 +544,40 @@ def test_open_mr_with_kind_code_creates_code_mr_for_mission_branch(repo):
     assert body["squash"] is False
 
 
+def on_code_branch(repo):
+    git(repo["work"], "switch", "-q", "-c", "factory/mission/adlc-workspace-12")
+    (repo["work"] / "code.txt").write_text("code\n")
+    git(repo["work"], "add", "-A")
+    git(repo["work"], "commit", "-q", "-m", "code")
+
+
+def test_open_mr_code_mr_in_the_issue_project_closes_the_issue(repo):
+    # The MR whose merge finishes the mission closes the issue; the close
+    # Sensor then settles `done` (adlc-argo-wf !116 review).
+    on_code_branch(repo)
+    env, log, out = open_mr_env(repo)
+    r = run(OPEN_MR, repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert posted_body(log)["description"].endswith("\n\nCloses #12")
+
+
+def test_open_mr_code_mr_in_a_child_repo_carries_no_close_keyword(repo):
+    # A workspace mission's child-repo MR: the pointer bump closes the issue.
+    on_code_branch(repo)
+    env, log, out = open_mr_env(repo, {"ADLC_ISSUE_REF": "g/other-workspace#12"})
+    r = run(OPEN_MR, repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Closes #" not in posted_body(log)["description"]
+
+
+def test_open_mr_intent_mr_carries_no_close_keyword(repo):
+    on_run_branch(repo)
+    env, log, out = open_mr_env(repo)
+    r = run(OPEN_MR, repo["work"], env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Closes #" not in posted_body(log)["description"]
+
+
 def test_open_mr_with_kind_code_refuses_intent_branch(repo):
     on_run_branch(repo)
     env, log, out = open_mr_env(repo)
@@ -1159,6 +1193,19 @@ def test_open_mr_cross_host_opens_a_github_pr_for_a_gitlab_issue(repo):
     assert len(assigned) == 1 and "assignees[]=runner-bot" in assigned[0]  # runner, not the initiator
     assert not (repo["tmp"] / "glab.log").exists()  # no GitLab call from the publish step
     assert json.loads(out.read_text())["mr_url"].endswith("/pull/9")
+
+
+def test_open_mr_cross_host_code_pr_carries_no_close_keyword(repo):
+    # GitHub cannot close a GitLab issue: the keyword would be noise.
+    git(repo["work"], "remote", "set-url", "origin", "https://github.com/g/adlc-workspace.git")
+    git(repo["work"], "config", f"url.{repo['bare']}.insteadOf", "https://github.com/g/adlc-workspace.git")
+    on_code_branch(repo)
+    env, log, out = github_env(repo, {"ISSUE_PROVIDER": "gitlab"})
+    r = run(OPEN_MR, repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
+    assert "Issue: https://gl.test/g/adlc-workspace/-/issues/12" in create
+    assert "Closes #" not in create
 
 
 def test_open_mr_same_host_github_still_propagates_the_issue_milestone(repo):

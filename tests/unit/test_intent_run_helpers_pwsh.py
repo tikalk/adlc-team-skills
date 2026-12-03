@@ -396,6 +396,22 @@ def test_open_mr_with_kind_code_creates_code_mr_for_mission_branch(repo):
     assert body["squash"] is False
 
 
+def test_open_mr_code_mr_closes_the_issue_only_in_the_issue_project(repo):
+    git(repo["work"], "switch", "-q", "-c", "factory/mission/adlc-workspace-12")
+    (repo["work"] / "code.txt").write_text("code\n")
+    git(repo["work"], "add", "-A")
+    git(repo["work"], "commit", "-q", "-m", "code")
+    env, log, out = open_mr_env(repo)
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert posted_body(log)["description"].endswith("\n\nCloses #12")
+    log.unlink()
+    env, log, out = open_mr_env(repo, {"ADLC_ISSUE_REF": "g/other-workspace#12"})
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Closes #" not in posted_body(log)["description"]
+
+
 def test_open_mr_with_kind_code_refuses_intent_branch(repo):
     on_run_branch(repo)
     env, log, out = open_mr_env(repo)

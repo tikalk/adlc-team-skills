@@ -412,6 +412,14 @@ def test_open_mr_code_mr_closes_the_issue_only_in_the_issue_project(repo):
     assert "Closes #" not in posted_body(log)["description"]
 
 
+def test_open_mr_intent_mr_carries_no_close_keyword(repo):
+    on_run_branch(repo)
+    env, log, out = open_mr_env(repo)
+    r = run(PS / "open-mr.ps1", repo["work"], env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Closes #" not in posted_body(log)["description"]
+
+
 def test_open_mr_with_kind_code_refuses_intent_branch(repo):
     on_run_branch(repo)
     env, log, out = open_mr_env(repo)
@@ -752,6 +760,34 @@ def test_open_mr_cross_host_opens_a_github_pr_for_a_gitlab_issue(repo):
     assert len(assigned) == 1 and "assignees[]=runner-bot" in assigned[0]
     assert not (repo["tmp"] / "glab.log").exists()
     assert json.loads(out.read_text())["mr_url"].endswith("/pull/9")
+
+
+def ps_on_code_branch_on_github(repo):
+    git(repo["work"], "remote", "set-url", "origin", "https://github.com/g/adlc-workspace.git")
+    git(repo["work"], "config", f"url.{repo['bare']}.insteadOf", "https://github.com/g/adlc-workspace.git")
+    git(repo["work"], "switch", "-q", "-c", "factory/mission/adlc-workspace-12")
+    (repo["work"] / "code.txt").write_text("code\n")
+    git(repo["work"], "add", "-A")
+    git(repo["work"], "commit", "-q", "-m", "code")
+
+
+def test_open_mr_cross_host_code_pr_carries_no_close_keyword(repo):
+    # GitHub cannot close a GitLab issue: the keyword would be noise.
+    ps_on_code_branch_on_github(repo)
+    env, log, out = ps_github_env(repo, {"ISSUE_PROVIDER": "gitlab"})
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
+    assert "Closes #" not in log.read_text()  # the body spans log lines
+
+
+def test_open_mr_same_host_github_code_pr_closes_the_issue(repo):
+    ps_on_code_branch_on_github(repo)
+    env, log, out = ps_github_env(repo, {"ISSUE_PROVIDER": "github"})
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
+    assert "Closes #12" in log.read_text()  # the body spans log lines
 
 
 def test_open_mr_same_host_github_still_propagates_the_issue_milestone(repo):

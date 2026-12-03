@@ -1205,7 +1205,19 @@ def test_open_mr_cross_host_code_pr_carries_no_close_keyword(repo):
     assert r.returncode == 0, r.stderr
     create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
     assert "Issue: https://gl.test/g/adlc-workspace/-/issues/12" in create
-    assert "Closes #" not in create
+    assert "Closes #" not in log.read_text()  # the body spans log lines
+
+
+def test_open_mr_same_host_github_code_pr_closes_the_issue(repo):
+    # A GitHub issue and a code PR in its own repository: GitHub honours it.
+    git(repo["work"], "remote", "set-url", "origin", "https://github.com/g/adlc-workspace.git")
+    git(repo["work"], "config", f"url.{repo['bare']}.insteadOf", "https://github.com/g/adlc-workspace.git")
+    on_code_branch(repo)
+    env, log, out = github_env(repo, {"ISSUE_PROVIDER": "github"})
+    r = run(OPEN_MR, repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
+    assert "Closes #12" in log.read_text()  # the body spans log lines
 
 
 def test_open_mr_same_host_github_still_propagates_the_issue_milestone(repo):

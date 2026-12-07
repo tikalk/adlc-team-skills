@@ -11,6 +11,15 @@ $DOCS_ADLC_ARCHITECT = if ($env:DOCS_ADLC_ARCHITECT) { $env:DOCS_ADLC_ARCHITECT 
 $ADLC_DRAFTS = if ($env:ADLC_DRAFTS) { $env:ADLC_DRAFTS } else { ".adlc/drafts" }
 
 function Resolve-ProjectRoot {
+    # Anchor on the caller's cwd first (bash twin resolves from pwd), so an
+    # explicit fixture/test cwd wins over the script's home checkout.
+    $dir = (Get-Location).Path
+    while ($dir -ne "") {
+        if (Test-Path (Join-Path $dir ".adlc")) { return $dir }
+        $parent = Split-Path $dir -Parent
+        if ($parent -eq $dir) { break }
+        $dir = $parent
+    }
     $dir = $PSScriptRoot
     while ($dir -ne "") {
         if (Test-Path (Join-Path $dir ".adlc")) { return $dir }

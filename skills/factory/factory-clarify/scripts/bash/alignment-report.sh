@@ -14,14 +14,19 @@
 #
 # Time of a file: its last commit time when it is tracked and unmodified
 # (stable across clones and checkouts), else its mtime (uncommitted work is
-# as new as it looks). A record newer than the compiled
+# as new as it looks). In a shallow clone a tie is reported as unknown, not
+# fresh. A record newer than the compiled
 # docs/adlc/architect/AD.md (ADR) or docs/adlc/product/PRD.md (PDR) names
 # the factory-intent lane refresh. Reports only — never writes AD.md or PRD.md.
 set -euo pipefail
 # shellcheck source=ledger-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ledger-lib.sh"
 
-root="${1:-.}"
+# Absolute root: file paths below are built from it and passed to `git -C
+# "$root"`, which would re-resolve a relative path against itself.
+root="$(cd "${1:-.}" && pwd)"
+shallow=false
+[ "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null || true)" = true ] && shallow=true
 mem="$root/docs/adlc/memory"
 [ -d "$mem" ] || mem="$root/.adlc/memory"
 
@@ -54,7 +59,7 @@ newest_accepted() { # class → "epoch<TAB>path" of the newest accepted record, 
 
 report_lane() {
   local class="$1" compiled="$2" lane="$3"
-  local found latest latest_t name
+  local found latest latest_t compiled_t name
   name="$(basename "$compiled")"
   found="$(newest_accepted "$class")"
   [ -n "$found" ] || { echo "$class: no accepted records — $name fresh"; return 0; }
@@ -64,7 +69,14 @@ report_lane() {
     echo "$class: $compiled missing — run the factory-intent $lane refresh to compile it"
     return 0
   fi
-  if [ "$latest_t" -gt "$(file_time "$root/$compiled")" ]; then
+  compiled_t="$(file_time "$root/$compiled")"
+  # A shallow clone stamps every file in its boundary commit with that
+  # commit's time, so a tie there says nothing about which is newer.
+  if [ "$shallow" = true ] && [ "$latest_t" -eq "$compiled_t" ]; then
+    echo "$class: cannot tell whether $name is stale — shallow clone gives $(basename "$latest") and $name the same commit time (run git fetch --unshallow)"
+    return 0
+  fi
+  if [ "$latest_t" -gt "$compiled_t" ]; then
     echo "$class: $(basename "$latest") accepted newer than $name → $name stale — run the factory-intent $lane refresh"
   else
     echo "$class: $name fresh (newest accepted: $(basename "$latest"))"

@@ -3,8 +3,10 @@
 #
 # Record files: <PREFIX>-<slug>.md per class (ADR-, PDR-, CDR-, ChDR-, EVAL-);
 # indexes and other files in a class dir are not records.
-# Status (first word of frontmatter `status:`, lowercased, comment dropped):
-#   pending  — proposed, draft, discovered (no status is not pending)
+# Status: a `### Status: **X**` heading when present (wins), else the first
+# word of frontmatter `status:`; lowercased, comment dropped.
+#   pending (ADR/PDR/ChDR/Eval) — proposed, draft, discovered (no status is not pending)
+#   pending (CDR) — anything not accepted or rejected, including no status
 #   accepted — accepted, completed (legacy), published (ChDR after publish)
 
 $LedgerClasses = @('adr', 'pdr', 'cdr', 'chdr', 'evals')
@@ -41,12 +43,19 @@ function Get-FrontmatterField([string]$Path, [string]$Key) {
 }
 
 function Get-RecordStatus([string]$Path) {
-    $v = (Get-FrontmatterField $Path 'status').Trim()
+    $v = ''
+    foreach ($line in [System.IO.File]::ReadLines($Path)) {
+        $m = [regex]::Match($line, '^### Status: \*\*([A-Za-z-]+)\*\*')
+        if ($m.Success) { $v = $m.Groups[1].Value; break }
+    }
+    if (-not $v) { $v = (Get-FrontmatterField $Path 'status').Trim() }
     if (-not $v) { return '' }
     return (($v -split '\s+')[0].ToLower() -replace '[^a-z-]', '')
 }
 
-function Test-PendingStatus([string]$Status) {
+function Test-PendingStatus([string]$Status, [string]$Class = '') {
+    # CDR: team-boot's pending-unless-decided rule (bash twin parity).
+    if ($Class -eq 'cdr') { return -not (@('accepted', 'rejected') -contains $Status) }
     return @('proposed', 'draft', 'discovered') -contains $Status
 }
 

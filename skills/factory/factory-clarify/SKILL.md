@@ -31,10 +31,13 @@ Three steps:
    file mtime). One vocabulary, in `scripts/bash/ledger-lib.sh` (PowerShell
    twin alongside), governs every script: records are the files the leaf
    skills write (`ADR-`, `PDR-`, `CDR-`, `ChDR-`, `EVAL-*.md`), so indexes
-   and stray files are never drafts; a record is pending while its
-   `status:` is `proposed`, `draft` or `discovered` (the same set
-   `change-clarify` counts; a record with no status is not pending); drafts already ruled on wait for promotion,
-   not clarify. The
+   and stray files are never drafts; a record's status is its
+   `### Status: **X**` heading when it has one (the form `change-init`
+   writes), else its frontmatter `status:`. An ADR, PDR, ChDR or eval is
+   pending while that status is `proposed`, `draft` or `discovered` (the set
+   the leaf clarify skills count; no status is not pending); a CDR is pending
+   unless it is `accepted` or `rejected` (team-boot's rule for CDR drafts).
+   Drafts already ruled on wait for promotion, not clarify. The
    workflow passes `record_ids` to the inventory, which writes per-class
    counts and ids to the step output: explicit record IDs drain exactly
    those records, no IDs drains everything. A class with nothing pending
@@ -44,11 +47,20 @@ Three steps:
 2. **Clarify** — one `type: command` step per class delegating to the owning
    leaf skill (`architect-clarify`, `product-clarify`, `change-clarify`,
    `team-levelup` for CDRs, `evals-clarify`), then `commit-drafts.sh <class>`,
-   then a scope-pinned `context.records` gate on that class's record glob
-   (`.adlc/drafts/adr/ADR-*.md`, …; `records`/`since` only). The leaves do not
-   commit and a context gate halts on uncommitted records, so the commit
-   step commits exactly the gate's glob, leaves every other path alone, and
-   is a no-op when nothing changed (a resumed lane re-runs it safely).
+   then, as a separate top-level step, a scope-pinned `context.records` gate
+   on that class's record glob (`.adlc/drafts/adr/ADR-*.md`, …;
+   `records`/`since` only). The leaves do not commit and a context gate halts
+   on uncommitted records, so the commit step commits exactly the gate's
+   glob, leaves every other path alone, and is a no-op when nothing changed.
+   The commit lands on the branch that is checked out (the default branch
+   too, in a plain local session), runs the repo's commit hooks, needs a git
+   identity, and is never pushed: run on a work branch and push it yourself.
+   The gate is its own `if` step because the engine re-runs a paused step's
+   whole parent body on resume; inside the lane, a resume would re-run the
+   clarify agent, move the head, and refuse the approval. A reject aborts
+   the run; re-clarify by running the workflow again (the class's records
+   are still pending). The workflow calls the bash scripts; the PowerShell
+   twins are for plain Windows sessions and are kept in parity by tests.
    Each gate has its own verdict input (`adr_verdict`, `pdr_verdict`,
    `chdr_verdict`, `cdr_verdict`, `evals_verdict`), so approving one class
    never approves another. ChDR is the one two-step class: `change-publish`

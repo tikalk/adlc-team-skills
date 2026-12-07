@@ -7,7 +7,8 @@
 #
 # Scans .adlc/drafts/{adr,pdr,cdr,chdr,evals}/ and counts pending drafts:
 # record files (ADR-/PDR-/CDR-/ChDR-/EVAL-*.md) whose status is pending per
-# ledger-lib.sh (proposed, draft, discovered). Drafts a human already
+# ledger-lib.sh (proposed, draft, discovered; CDR: anything not accepted or
+# rejected). Drafts a human already
 # ruled on wait for promotion, not for clarify, and are not counted; index
 # files and other non-record files are never drafts. With record ids, only
 # drafts whose file stem matches an id are counted.
@@ -15,7 +16,7 @@
 # Prints one pending-by-class table with the oldest pending draft's age per
 # class (frontmatter `date:`, else file mtime). When ADLC_STEP_OUTPUT is set
 # (a workflow step), also writes {"<class>": "<count>", "<class>_ids": "<stems>",
-# "total": "<n>"} there (the engine accepts string values only); the workflow
+# "chdr_slugs": "<ChDR stems without the ChDR- prefix>", "total": "<n>"} there (the engine accepts string values only); the workflow
 # opens a class's clarify step and gate only when its count is above zero.
 # Empty drafts → all zeros, exit 0.
 set -euo pipefail
@@ -27,7 +28,7 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then dir="$1"; shift; fi
 ids="$* ${RECORD_IDS:-}"
 ids="$(printf '%s' "$ids" | tr ',' ' ' | xargs || true)"
 
-is_pending() { is_pending_status "$(record_status "$1")"; }
+is_pending() { is_pending_status "$1" "$(record_status "$2")"; } # class file
 
 wanted() {
   [ -z "$ids" ] && return 0
@@ -59,7 +60,7 @@ for cls in $ledger_classes; do
       is_record_file "$cls" "$base" || continue
       stem="${base%.md}"
       wanted "$stem" || continue
-      is_pending "$f" || continue
+      is_pending "$cls" "$f" || continue
       count=$((count + 1))
       stems="${stems:+$stems }$stem"
       e="$(epoch_of "$f")"
@@ -71,6 +72,8 @@ for cls in $ledger_classes; do
   total=$((total + count))
   printf '%s: %d (oldest pending age: %s)\n' "$cls" "$count" "$age"
   pairs+=("$cls" "$count" "${cls}_ids" "$stems")
+  # change-publish takes bare slugs (ChDR-<slug> → <slug>), not file stems.
+  [ "$cls" = chdr ] && pairs+=("chdr_slugs" "$(printf '%s' "$stems" | sed -E 's/(^| )ChDR-/\1/g')")
 done
 printf 'total pending: %d\n' "$total"
 if [ "$total" -eq 0 ]; then

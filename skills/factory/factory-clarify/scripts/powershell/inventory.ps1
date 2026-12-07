@@ -39,7 +39,7 @@ foreach ($cls in $LedgerClasses) {
         $pending = @(Get-ChildItem -Path $clsDir -Filter '*.md' -File |
             Where-Object { Test-RecordFile $cls $_.Name } |
             Where-Object { $Ids.Count -eq 0 -or $Ids -contains $_.BaseName } |
-            Where-Object { Test-PendingStatus (Get-RecordStatus $_.FullName) } |
+            Where-Object { Test-PendingStatus (Get-RecordStatus $_.FullName) $cls } |
             Sort-Object Name)
     }
     $age = '—'
@@ -52,6 +52,10 @@ foreach ($cls in $LedgerClasses) {
     Write-Output "${cls}: $($pending.Count) (oldest pending age: $age)"
     $Out[$cls] = "$($pending.Count)"
     $Out["${cls}_ids"] = (@($pending | ForEach-Object { $_.BaseName }) -join ' ')
+    # change-publish takes bare slugs (ChDR-<slug> → <slug>), bash twin parity.
+    if ($cls -eq 'chdr') {
+        $Out['chdr_slugs'] = (@($pending | ForEach-Object { $_.BaseName.Substring(5) }) -join ' ')
+    }
 }
 Write-Output "total pending: $Total"
 if ($Total -eq 0) {

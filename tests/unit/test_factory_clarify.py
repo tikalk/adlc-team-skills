@@ -306,13 +306,16 @@ def test_inventory_counts_only_unruled_drafts(tmp_path):
     drafts = tmp_path / ".adlc" / "drafts"
     write_draft(drafts / "adr" / "ADR-pending.md", "proposed")
     write_draft(drafts / "adr" / "ADR-done.md", "accepted")
+    write_draft(drafts / "adr" / "ADR-nostatus.md", "")
     write_draft(drafts / "cdr" / "CDR-draft.md", "draft")
-    # No status is not pending: change-clarify's tested contract.
+    write_draft(drafts / "cdr" / "CDR-done.md", "accepted")
+    # CDR: team-boot's pending-unless-decided rule — no status still owes
+    # /team-levelup. ADR/PDR/ChDR/Eval: no status is not pending.
     write_draft(drafts / "cdr" / "CDR-nostatus.md", "")
     _, data = run_inventory(drafts, tmp_path=tmp_path)
     assert data["adr"] == "1" and data["adr_ids"] == "ADR-pending", data
-    assert data["cdr"] == "1" and data["cdr_ids"] == "CDR-draft", data
-    assert data["total"] == "2", data
+    assert data["cdr"] == "2" and data["cdr_ids"] == "CDR-draft CDR-nostatus", data
+    assert data["total"] == "3", data
 
 
 def test_inventory_record_ids_select_exactly(tmp_path):
@@ -358,12 +361,12 @@ def test_every_class_lane_is_guarded_by_its_inventory_count():
         if s.get("type") == "if":
             lanes[s["id"]] = s
     for cls in CLASS_DIRS:
-        lane = lanes.get(f"{cls}-lane")
-        assert lane, f"missing {cls}-lane"
-        assert f"steps.inventory.output.{cls} > 0" in lane["condition"], lane["condition"]
-        kinds = [x.get("type") for x in lane["then"]]
-        assert "command" in kinds and "gate" in kinds, kinds
-        gate = next(x for x in lane["then"] if x.get("type") == "gate")
+        lane, gate_step = lanes.get(f"{cls}-lane"), lanes.get(f"{cls}-gate")
+        assert lane and gate_step, f"missing {cls}-lane or {cls}-gate"
+        for s in (lane, gate_step):
+            assert f"steps.inventory.output.{cls} > 0" in s["condition"], s["condition"]
+        assert "command" in [x.get("type") for x in lane["then"]], lane
+        gate = next(x for x in gate_step["then"] if x.get("type") == "gate")
         # Record files only: a `*.md` glob would also match the class index.
         assert gate["context"]["records"] == [f".adlc/drafts/{cls}/{PREFIX[cls]}*.md"], gate
 
@@ -392,7 +395,7 @@ def test_record_ids_reach_inventory_and_leaf_commands():
 
 def test_chdr_publishes_after_its_gate_and_nothing_implements():
     doc = load_workflow()
-    lane = next(s for s in top_steps(doc) if s.get("id") == "chdr-lane")
+    lane = next(s for s in top_steps(doc) if s.get("id") == "chdr-gate")
     ids = [x["id"] for x in lane["then"]]
     assert ids.index("publish-chdr") > ids.index("gate-chdr"), ids
     publish = next(x for x in lane["then"] if x["id"] == "publish-chdr")
@@ -548,14 +551,17 @@ def test_commit_drafts_commits_exactly_the_gate_glob(tmp_path, interpreter):
 
 
 def test_every_lane_commits_its_drafts_between_clarify_and_gate():
-    """Iter-3 Important 2: clarify → commit-<class> → gate in every lane,
+    """Iter-3 Important 2: clarify → commit-<class> → gate for every class,
     and the commit step commits that class (the same glob as the gate)."""
     doc = load_workflow()
-    lanes = {s["id"]: s for s in top_steps(doc) if s.get("type") == "if"}
+    top = top_steps(doc)
+    lanes = {s["id"]: s for s in top if s.get("type") == "if"}
+    order = [s["id"] for s in top]
     for cls in CLASS_DIRS:
         ids = [x["id"] for x in lanes[f"{cls}-lane"]["then"]]
-        assert ids.index(f"clarify-{cls}") < ids.index(f"commit-{cls}") < ids.index(f"gate-{cls}"), ids
-        assert ids.index(f"gate-{cls}") == ids.index(f"commit-{cls}") + 1, ids
+        assert ids == [f"clarify-{cls}", f"commit-{cls}"], ids
+        assert order.index(f"{cls}-gate") == order.index(f"{cls}-lane") + 1, order
+        assert lanes[f"{cls}-gate"]["then"][0]["id"] == f"gate-{cls}", lanes[f"{cls}-gate"]
         step = next(x for x in lanes[f"{cls}-lane"]["then"] if x["id"] == f"commit-{cls}")
         assert step["type"] == "shell", step
         assert step["run"] == f'bash "$ADLC_WORKFLOW_DIR/scripts/bash/commit-drafts.sh" {cls}', step
@@ -565,7 +571,7 @@ def test_publish_chdr_is_scoped_to_the_selected_records():
     """Iter-3 nit 5: a scoped run publishes the selected ChDRs only."""
     steps = steps_by_id(load_workflow())
     args = steps["publish-chdr"].get("input", {}).get("args", "")
-    assert args == "{{ steps.inventory.output.chdr_ids }}", args
+    assert args == "{{ steps.inventory.output.chdr_slugs }}", args
 
 
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
@@ -589,16 +595,131 @@ def test_inventory_vocabulary_and_naming(tmp_path, interpreter):
     assert data["adr"] == "0" and data["total"] == "3", data
 
 
-def test_change_clarify_counts_the_same_pending_statuses():
-    """Iter-3 nit 2: the ChDR leaf counts the orchestrator's pending
-    statuses, so a ChDR lane never opens on drafts the leaf ignores."""
-    for path, pattern in (
-        (ROOT / "skills/change/change-clarify/scripts/bash/setup-change-clarify.sh",
-         r"^\s*discovered\|proposed\|draft\)"),
-        (ROOT / "skills/change/change-clarify/scripts/powershell/setup-change-clarify.ps1",
-         r'@\("discovered", "proposed", "draft"\) -contains \$status'),
-    ):
-        assert re.search(pattern, path.read_text(encoding="utf-8"), re.M), path
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_change_clarify_and_inventory_agree_on_pending_chdrs(tmp_path, interpreter):
+    """Re-review Important 2: run change-clarify's loader and the inventory
+    on the same drafts, both record forms (frontmatter and the
+    `### Status: **X**` heading change-init writes), and compare counts."""
+    drafts = tmp_path / ".adlc/drafts/chdr"
+    write_draft(drafts / "ChDR-fm-proposed.md", "proposed")
+    write_draft(drafts / "ChDR-fm-accepted.md", "accepted")
+    write_draft(drafts / "ChDR-nostatus.md", "")
+    drafts.joinpath("ChDR-heading-discovered.md").write_text(
+        "# ChDR: mined\n\n### Status: **Discovered**\n", encoding="utf-8")
+    # The heading wins over the template frontmatter the accept flow leaves.
+    drafts.joinpath("ChDR-heading-accepted.md").write_text(
+        "---\nstatus: discovered\n---\n# ChDR: done\n\n### Status: **Accepted**\n",
+        encoding="utf-8")
+    out = tmp_path / "out.json"
+    run_twin("inventory", interpreter, str(tmp_path / ".adlc/drafts"),
+             env={"ADLC_STEP_OUTPUT": str(out)})
+    data = json.loads(out.read_text(encoding="utf-8-sig"))
+    assert sorted(data["chdr_ids"].split()) == ["ChDR-fm-proposed", "ChDR-heading-discovered"], data
+    assert sorted(data["chdr_slugs"].split()) == ["fm-proposed", "heading-discovered"], data
+
+    leaf = ROOT / "skills/change/change-clarify/scripts"
+    if interpreter == "bash":
+        cmd = ["bash", str(leaf / "bash/setup-change-clarify.sh")]
+    else:
+        cmd = ["pwsh", "-NoProfile", "-File", str(leaf / "powershell/setup-change-clarify.ps1")]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    leaf_count = json.loads(r.stdout[r.stdout.index("{"):])["PENDING_CHDRS"]
+    assert str(leaf_count) == data["chdr"], (leaf_count, data)
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_cdr_pending_matches_team_boot_rule(tmp_path, interpreter):
+    """Re-review Important 2: team-boot counts a CDR draft as owed unless it
+    is accepted or rejected (PENDING_DECISION_CLOSE); the inventory agrees."""
+    drafts = tmp_path / ".adlc/drafts"
+    for st in ("proposed", "captured", "clarified", "", "accepted", "rejected"):
+        write_draft(drafts / "cdr" / f"CDR-{st or 'none'}.md", st)
+    out = tmp_path / "out.json"
+    run_twin("inventory", interpreter, str(drafts), env={"ADLC_STEP_OUTPUT": str(out)})
+    data = json.loads(out.read_text(encoding="utf-8-sig"))
+    assert sorted(data["cdr_ids"].split()) == [
+        "CDR-captured", "CDR-clarified", "CDR-none", "CDR-proposed"], data
+
+
+def test_gates_sit_outside_the_clarify_lane():
+    """Re-review Important 1: the engine re-runs a paused step's whole parent
+    body on resume. A gate sharing a body with a command or commit step
+    would re-run the clarify agent on every resume, move the head and
+    refuse the approval (adlc-cli gate.mjs caveat S4). Every gate's parent
+    body holds no command or shell step before it."""
+    def walk(steps):
+        for s in steps or []:
+            body = s.get("then") or []
+            for k, x in enumerate(body):
+                if x.get("type") == "gate":
+                    before = [y["id"] for y in body[:k] if y.get("type") in ("command", "shell", "agent")]
+                    assert before == [], (s["id"], x["id"], before)
+            walk(body)
+            walk(s.get("else"))
+    walk(top_steps(load_workflow()))
+    for x in flatten_steps(top_steps(load_workflow())):
+        if x.get("type") == "gate":
+            # retry would re-pause without re-running clarify: a reject aborts.
+            assert x.get("on_reject") == "abort", x
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_commit_drafts_commits_on_a_moved_head(tmp_path, interpreter):
+    """Re-review Important 1: when the head moved between runs (another
+    commit landed), the commit step commits on the current HEAD, never a
+    stale one, and commits only the class glob."""
+    init_repo(tmp_path)
+    write_draft(tmp_path / ".adlc/drafts/adr/ADR-a.md", "proposed")
+    run_twin("commit-drafts", interpreter, "adr", cwd=tmp_path)
+    (tmp_path / "elsewhere.txt").write_text("x\n", encoding="utf-8")
+    git(tmp_path, "add", "elsewhere.txt")
+    git(tmp_path, "commit", "-qm", "moved")
+    moved = git(tmp_path, "rev-parse", "HEAD").strip()
+    write_draft(tmp_path / ".adlc/drafts/adr/ADR-a.md", "accepted")
+    r = run_twin("commit-drafts", interpreter, "adr", cwd=tmp_path)
+    assert "adr: committed" in r.stdout, r.stdout
+    assert git(tmp_path, "rev-parse", "HEAD~1").strip() == moved
+    assert git(tmp_path, "diff", "--name-only", "HEAD~1..HEAD").split() == [".adlc/drafts/adr/ADR-a.md"]
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_alignment_report_relative_root_uses_commit_time(tmp_path, interpreter):
+    """Re-review nit 1: a relative repo-root still compares commit times
+    (it used to miss every `git -C` lookup and fall back to mtimes)."""
+    init_repo(tmp_path)
+    rec = tmp_path / "docs/adlc/memory/adr/ADR-a.md"
+    write_draft(rec, "accepted")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "record", date="2024-01-01T00:00:00Z")
+    compiled_docs(tmp_path)
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "compile", date="2024-02-01T00:00:00Z")
+    os.utime(rec, None)
+    r = run_twin("alignment-report", interpreter, os.path.relpath(tmp_path, ROOT), cwd=ROOT)
+    assert "adr: AD.md fresh (newest accepted: ADR-a.md)" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_alignment_report_shallow_clone_tie_is_unknown(tmp_path, interpreter):
+    """Re-review nit 1: a shallow clone stamps every file with its boundary
+    commit's time; a tie is reported as unknown, never as fresh."""
+    src = tmp_path / "src"
+    src.mkdir()
+    init_repo(src)
+    write_draft(src / "docs/adlc/memory/adr/ADR-a.md", "accepted")
+    git(src, "add", "-A")
+    git(src, "commit", "-qm", "record", date="2024-01-01T00:00:00Z")
+    compiled_docs(src)
+    git(src, "add", "-A")
+    git(src, "commit", "-qm", "compile", date="2024-01-02T00:00:00Z")
+    write_draft(src / "docs/adlc/memory/adr/ADR-b.md", "accepted")
+    git(src, "add", "-A")
+    git(src, "commit", "-qm", "later record", date="2024-03-01T00:00:00Z")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{src}", str(clone)], check=True)
+    r = run_twin("alignment-report", interpreter, str(clone))
+    assert "adr: cannot tell whether AD.md is stale" in r.stdout, r.stdout
 
 
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
@@ -627,7 +748,7 @@ def test_inventory_and_select_records_twins_agree(tmp_path, interpreter):
     data = json.loads(out.read_text(encoding="utf-8-sig"))
     assert data == {"adr": "1", "adr_ids": "ADR-one", "pdr": "0", "pdr_ids": "",
                     "cdr": "1", "cdr_ids": "CDR-one", "chdr": "0", "chdr_ids": "",
-                    "evals": "0", "evals_ids": "", "total": "2"}, data
+                    "chdr_slugs": "", "evals": "0", "evals_ids": "", "total": "2"}, data
     r = run_twin("select-records", interpreter, str(drafts), "ADR-two", "EVAL-one")
     got = sorted(Path(p).name for p in r.stdout.split())
     assert got == ["ADR-two.md", "EVAL-one.md"], r.stdout

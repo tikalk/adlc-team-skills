@@ -12,6 +12,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ledger-lib.ps1')
 
 $Root = if ($args.Count -ge 1) { $args[0] } else { '.' }
+# Absolute root: paths built from it go to `git -C $Root` (bash twin parity).
+$Root = (Resolve-Path -LiteralPath $Root).Path
+$Shallow = ((& git -C $Root rev-parse --is-shallow-repository 2>$null) -eq 'true')
 $Mem = Join-Path $Root 'docs/adlc/memory'
 if (-not (Test-Path $Mem)) { $Mem = Join-Path $Root '.adlc/memory' }
 
@@ -62,7 +65,13 @@ function Report-Lane([string]$Class, [string]$Compiled, [string]$Lane) {
         Write-Output "${Class}: $Compiled missing — run the factory-intent $Lane refresh to compile it"
         return
     }
-    if ($latest.Time -gt (Get-FileTime $compiledPath)) {
+    $compiledT = Get-FileTime $compiledPath
+    # Shallow clone: a tie is the boundary commit's time, not an ordering.
+    if ($Shallow -and $latest.Time -eq $compiledT) {
+        Write-Output "${Class}: cannot tell whether $name is stale — shallow clone gives $($latest.File.Name) and $name the same commit time (run git fetch --unshallow)"
+        return
+    }
+    if ($latest.Time -gt $compiledT) {
         Write-Output "${Class}: $($latest.File.Name) accepted newer than $name → $name stale — run the factory-intent $Lane refresh"
     } else {
         Write-Output "${Class}: $name fresh (newest accepted: $($latest.File.Name))"

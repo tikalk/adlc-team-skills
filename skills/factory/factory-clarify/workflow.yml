@@ -14,6 +14,12 @@
 # zero opens no clarify step and no gate, so empty drafts open no gate at
 # all. `team-levelup` takes no record ids, so CDR selection is class-wide.
 #
+# Each lane is clarify → commit → gate: the leaf skills do not commit, and a
+# context gate halts on uncommitted records under its glob, so
+# `commit-drafts.sh` commits exactly the gate's glob first (idempotent: a
+# lane re-run on resume commits nothing new). Gate globs name record files
+# only (ADR-/PDR-/ChDR-/CDR-/EVAL-*.md, ledger-lib.sh), never the indexes.
+#
 # Each gate has its own verdict input: approving one class never approves
 # another. Scripts resolve from $ADLC_WORKFLOW_DIR (the directory holding
 # this file), so the workflow runs wherever the skill is installed.
@@ -21,7 +27,7 @@ schema_version: "1.0"
 workflow:
   id: factory-clarify
   name: Cross-Class Decision-Ledger Reconciler
-  version: "1.1.0"
+  version: "1.2.0"
 inputs:
   record_ids:
     type: string
@@ -56,6 +62,9 @@ steps:
         command: architect-clarify
         input:
           args: "{{ steps.inventory.output.adr_ids }}"
+      - id: commit-adr
+        type: shell
+        run: bash "$ADLC_WORKFLOW_DIR/scripts/bash/commit-drafts.sh" adr
       - id: gate-adr
         type: gate
         message: "Approve ADRs before they join the ledger?"
@@ -63,7 +72,7 @@ steps:
         on_reject: retry
         verdict_input: adr_verdict
         context:
-          records: [".adlc/drafts/adr/*.md"]
+          records: [".adlc/drafts/adr/ADR-*.md"]
           since: "last_approved"
   - id: pdr-lane
     type: if
@@ -74,6 +83,9 @@ steps:
         command: product-clarify
         input:
           args: "{{ steps.inventory.output.pdr_ids }}"
+      - id: commit-pdr
+        type: shell
+        run: bash "$ADLC_WORKFLOW_DIR/scripts/bash/commit-drafts.sh" pdr
       - id: gate-pdr
         type: gate
         message: "Approve PDRs before they join the ledger?"
@@ -81,7 +93,7 @@ steps:
         on_reject: retry
         verdict_input: pdr_verdict
         context:
-          records: [".adlc/drafts/pdr/*.md"]
+          records: [".adlc/drafts/pdr/PDR-*.md"]
           since: "last_approved"
   - id: chdr-lane
     type: if
@@ -92,6 +104,9 @@ steps:
         command: change-clarify
         input:
           args: "{{ steps.inventory.output.chdr_ids }}"
+      - id: commit-chdr
+        type: shell
+        run: bash "$ADLC_WORKFLOW_DIR/scripts/bash/commit-drafts.sh" chdr
       - id: gate-chdr
         type: gate
         message: "Approve ChDRs before they join the ledger?"
@@ -99,13 +114,17 @@ steps:
         on_reject: retry
         verdict_input: chdr_verdict
         context:
-          records: [".adlc/drafts/chdr/*.md"]
+          records: [".adlc/drafts/chdr/ChDR-*.md"]
           since: "last_approved"
       # ChDR is the one two-step class: publish runs only after the gate
       # approves (a reject retries clarify and never reaches this step).
+      # It promotes the selected ChDRs only; with no record_ids the selection
+      # is every pending ChDR, never ChDRs accepted outside this run.
       - id: publish-chdr
         type: command
         command: change-publish
+        input:
+          args: "{{ steps.inventory.output.chdr_ids }}"
   - id: cdr-lane
     type: if
     condition: "{{ steps.inventory.output.cdr > 0 }}"
@@ -113,6 +132,9 @@ steps:
       - id: clarify-cdr
         type: command
         command: team-levelup
+      - id: commit-cdr
+        type: shell
+        run: bash "$ADLC_WORKFLOW_DIR/scripts/bash/commit-drafts.sh" cdr
       - id: gate-cdr
         type: gate
         message: "Approve CDRs before they join the ledger?"
@@ -120,7 +142,7 @@ steps:
         on_reject: retry
         verdict_input: cdr_verdict
         context:
-          records: [".adlc/drafts/cdr/*.md"]
+          records: [".adlc/drafts/cdr/CDR-*.md"]
           since: "last_approved"
   - id: evals-lane
     type: if
@@ -131,6 +153,9 @@ steps:
         command: evals-clarify
         input:
           args: "{{ steps.inventory.output.evals_ids }}"
+      - id: commit-evals
+        type: shell
+        run: bash "$ADLC_WORKFLOW_DIR/scripts/bash/commit-drafts.sh" evals
       - id: gate-evals
         type: gate
         message: "Approve eval criteria before they join the ledger?"
@@ -138,7 +163,7 @@ steps:
         on_reject: retry
         verdict_input: evals_verdict
         context:
-          records: [".adlc/drafts/evals/*.md"]
+          records: [".adlc/drafts/evals/EVAL-*.md"]
           since: "last_approved"
   - id: alignment-report
     type: shell

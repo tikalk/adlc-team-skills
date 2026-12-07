@@ -18,7 +18,7 @@
 # `isolate-worktree` FIRST (`run_id = intent-<repo>-<iid>` from
 # `ADLC_ISSUE_REF`, reuse under `ADLC_RUN_ID`, clone-path guard); tail step
 # `tail-merge-reindex` AFTER the gate (fetch→merge→regen 4 indexes
-# incl. ADR drafts `.adlc/drafts/adr/*.md` →commit→AD publish; renumber loser).
+# incl. ADR drafts `.adlc/drafts/adr/*.md` →commit→publish sequence (draft MR); renumber loser).
 #
 # Records-only end state: the lane stops at gate approval. A stale derived
 # `AD.md` is refreshed outside this workflow by its explicit implement call

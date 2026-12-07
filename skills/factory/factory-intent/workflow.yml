@@ -69,7 +69,8 @@ steps:
     type: gate
     # First line is the Slack title (adlc-workspace#22): ask, never claim a change.
     message: |-
-      Approve PDRs before PRD generation?
+      Approve PDRs?
+      PRD.md is refreshed separately by an explicit implement call.
       Cross-lane acceptance is a contract violation.
     options: [approve, reject]
     on_reject: retry
@@ -81,7 +82,8 @@ steps:
   - id: gate-architecture-decisions
     type: gate
     message: |-
-      Approve ADRs before AD generation?
+      Approve ADRs?
+      AD.md is refreshed separately by an explicit implement call.
       Cross-lane acceptance is a contract violation.
     options: [approve, reject]
     on_reject: retry

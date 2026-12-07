@@ -50,7 +50,9 @@ steps:
     command: product-clarify
   - id: gate-decisions
     type: gate
-    message: "Approve PDRs before PRD.md generation?"
+    message: |-
+      Approve PDRs?
+      PRD.md is refreshed separately by an explicit implement call.
     options: [approve, reject]
     on_reject: retry
     verdict_input: verdict

@@ -115,9 +115,8 @@ enforced at dispatch, not by a gate in that file).
 
 ## Shared Executor Overrides
 
-1. **Publish Target**: Fixed to `local` (`docs/adlc/memory/` + PRD/AD).
-2. **Output Types**: `specify`/`init` → `draft`; `clarify`⭐ → `decision`;
-   `implement` → `artifact-ref`; `analyze` → `findings`.
+1. **Publish Target**: Fixed to `local` (`docs/adlc/memory/` records). The derived `PRD.md`/`AD.md` renderings are refreshed only by an explicit implement call outside this records-only DAG.
+2. **Output Types**: `specify`/`init` → `draft`; `clarify`⭐ → `decision`. An adaptive refresh route may add `implement` → `artifact-ref` and `analyze` → `findings` outside the checked-in DAG.
 3. **Correction Loop**: per-lane HIGH/CRITICAL routes that lane back to its
    clarify, bounded by `max_corrections` (default 2); if exceeded, halt for
    human review. (Adaptive executor behavior only — the checked-in
@@ -145,7 +144,7 @@ path → resolve at merge time (renumber loser) → regenerate index from the
 agreed file set.
 
 1. **Branch:** `factory/intent/<repo>-<iid>` (from `ADLC_ISSUE_REF`) — shared by both lanes and with re-dispatches; continues from `origin`. In a run with a target branch (`ADLC_TARGET_BRANCH` set — `factory-runbook/references/run-context.md`, "Target branch") the helpers start it from and catch it up with `origin/<target>` and open the MR into `<target>`; the tail merge's merge head is that branch too, never the default branch.
-2. **Step commits** (`specify`/`init`, `clarify`, `implement`, `analyze` fixes): every path the step wrote, moved or deleted (a promoted draft's old path too), restricted to the lifecycle write allowlists (`.adlc/drafts/pdr/`, `docs/adlc/memory/pdr/`, `docs/adlc/product/PRD.md`, `.adlc/product/sections/`, `.adlc/product/state.json`, `.adlc/drafts/adr/`, `docs/adlc/memory/adr/`, `docs/adlc/architect/AD.md`, `docs/adlc/architect/views/`, `.adlc/architect/state.json`). Put the returned `sha` in the step's bus marker (the bus carries pointers, not content). Never stage `.adlc/workflows/**`.
+2. **Step commits** (`specify`/`init`, `clarify`, and any adaptive refresh route's `implement`/`analyze` fixes): every path the step wrote, moved or deleted (a promoted draft's old path too), restricted to the lifecycle write allowlists (`.adlc/drafts/pdr/`, `docs/adlc/memory/pdr/`, `docs/adlc/product/PRD.md`, `.adlc/product/sections/`, `.adlc/product/state.json`, `.adlc/drafts/adr/`, `docs/adlc/memory/adr/`, `docs/adlc/architect/AD.md`, `docs/adlc/architect/views/`, `.adlc/architect/state.json`). Put the returned `sha` in the step's bus marker (the bus carries pointers, not content). Never stage `.adlc/workflows/**`.
 3. **Draft MR + conclusion:** Call it whatever the outcome — even when nothing was committed (`sha: none`, an analyze-only pass): with no commits on the run branch it opens nothing and the gate shows there is nothing to review. In a factory run the engine's gate after this step **is** the approval: do not ask for approval yourself — finish the steps the issue needs, state the conclusion and return.
 
 Outside a factory run the runbook helpers do nothing unless the user opted in (`adlc.commit_steps: true` in `.adlc/init-options.json`, or `--commit` passed to this skill and forwarded); a helper's non-zero exit (refused path, missing committer identity, tracker scope) stops the run — report it, do not work around it.

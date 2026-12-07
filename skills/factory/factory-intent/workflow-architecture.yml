@@ -51,7 +51,9 @@ steps:
     command: architect-clarify
   - id: gate-decisions
     type: gate
-    message: "Approve ADRs before AD.md generation?"
+    message: |-
+      Approve ADRs?
+      AD.md is refreshed separately by an explicit implement call.
     options: [approve, reject]
     on_reject: retry
     verdict_input: verdict

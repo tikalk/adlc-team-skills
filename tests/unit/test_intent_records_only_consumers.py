@@ -20,9 +20,8 @@ Covers spec AC4/AC5/AC6/AC7/AC12 (run factory-mission-intent-records-only):
     not — pre-change grep for "eval" near those phases returns zero).
 (e) AC12: factory-mission SKILL.md no longer pairs promotion as
     "clarify + implement" (clarify owns move_*; the contract test
-    tests/unit/test_record_capture_contract.py:404-413 still pins the old
-    pairing — this suite asserts the SKILL.md text, which Change 2 GREEN
-    updates).
+    tests/unit/test_record_capture_contract.py is updated in this change to
+    pin the clarify-owned wording).
 
 RED gate: this suite FAILS on the pre-Change-2 tree and PASSES once the
 consumer repointing + eval-evidence relocation + AC12 wording land.
@@ -101,6 +100,25 @@ def test_intent_workflows_have_no_build_step():
             f"factory-intent/{name} must not route through build-and-verify "
             f"(steps: {ids})"
         )
+
+
+def test_intent_gate_messages_do_not_promise_generation():
+    """AC12: intent gate messages ask about the records, not a following
+    PRD/AD generation stage (the DAG ends at the gate)."""
+    import yaml
+
+    for name in ("workflow.yml", "workflow-product.yml", "workflow-architecture.yml"):
+        path = INTENT / name
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        steps = doc.get("steps") or doc.get("workflow", {}).get("steps", [])
+        gates = [s for s in steps if s.get("type") == "gate"]
+        assert gates, f"factory-intent/{name} must carry at least one gate"
+        for gate in gates:
+            msg = str(gate.get("message", ""))
+            assert not re.search(r"before\s+(PRD|AD)(\.md)?\s+generation", msg, re.I), (
+                f"factory-intent/{name} {gate.get('id')}: gate message still "
+                f"promises generation: {msg!r}"
+            )
 
 
 # ── (b) AC5: consumers read records, not generated documents ────────────────

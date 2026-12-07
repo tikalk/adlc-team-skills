@@ -41,7 +41,7 @@ def steps_by_id(doc):
 # Change-2 RED inversion: was "two lanes and joint build-and-verify".
 
 
-def test_workflow_has_two_lanes_and_joint_build():
+def test_workflow_has_two_lanes_and_no_joint_build():
     """factory-intent has product + architecture specify lanes and NO joint
     build-and-verify step (Change 2 records-only: intent ends at gate
     approval; documents are derived renderings, not a DAG stage)."""

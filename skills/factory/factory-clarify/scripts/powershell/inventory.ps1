@@ -6,12 +6,13 @@
 # Usage: inventory.ps1 [drafts-dir] [record-id ...]   (default dir: .adlc/drafts)
 #        $env:RECORD_IDS = "ADR-x CDR-y"; inventory.ps1
 #
-# Counts *.md drafts whose frontmatter `status:` is `proposed`, `draft` or
-# absent; index files (adr.md, cdr.md, chdr.md, pdr.md) are never drafts.
-# Age comes from frontmatter `date:`, else the file mtime. When
-# $env:ADLC_STEP_OUTPUT is set, writes string-valued per-class counts and ids.
+# Counts record files (ledger-lib.ps1 naming) whose status is pending
+# (proposed, draft, discovered). Age comes from frontmatter `date:`,
+# else the file mtime. When $env:ADLC_STEP_OUTPUT is set, writes
+# string-valued per-class counts and ids.
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ledger-lib.ps1')
 
 $Dir = '.adlc/drafts'
 $Rest = @($args)
@@ -20,21 +21,6 @@ if ($Rest.Count -ge 1 -and (Test-Path $Rest[0] -PathType Container)) {
     $Rest = @($Rest | Select-Object -Skip 1)
 }
 $Ids = @((($Rest -join ' ') + ' ' + $env:RECORD_IDS) -split '[,\s]+' | Where-Object { $_ })
-$Classes = @('adr', 'pdr', 'cdr', 'chdr', 'evals')
-$Indexes = @('adr.md', 'cdr.md', 'chdr.md', 'pdr.md')
-
-function Get-FrontmatterField([string]$Path, [string]$Key) {
-    $lines = Get-Content -Path $Path -TotalCount 40
-    if ($lines.Count -eq 0 -or $lines[0] -ne '---') { return '' }
-    for ($i = 1; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -eq '---') { break }
-        if ($lines[$i].StartsWith("${Key}:")) {
-            $v = $lines[$i].Substring($Key.Length + 1) -replace '#.*$', ''
-            return $v.Trim().Trim('"')
-        }
-    }
-    return ''
-}
 
 function Get-DraftDate($File) {
     $d = Get-FrontmatterField $File.FullName 'date'
@@ -46,14 +32,14 @@ function Get-DraftDate($File) {
 $Now = Get-Date
 $Total = 0
 $Out = [ordered]@{}
-foreach ($cls in $Classes) {
+foreach ($cls in $LedgerClasses) {
     $pending = @()
     $clsDir = Join-Path $Dir $cls
     if (Test-Path $clsDir) {
         $pending = @(Get-ChildItem -Path $clsDir -Filter '*.md' -File |
-            Where-Object { $Indexes -notcontains $_.Name } |
+            Where-Object { Test-RecordFile $cls $_.Name } |
             Where-Object { $Ids.Count -eq 0 -or $Ids -contains $_.BaseName } |
-            Where-Object { @('', 'proposed', 'draft') -contains (Get-FrontmatterField $_.FullName 'status').ToLower() } |
+            Where-Object { Test-PendingStatus (Get-RecordStatus $_.FullName) } |
             Sort-Object Name)
     }
     $age = '—'

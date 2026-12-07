@@ -6,11 +6,11 @@
 #        RECORD_IDS="ADR-x CDR-y" inventory.sh       (the workflow passes ids this way)
 #
 # Scans .adlc/drafts/{adr,pdr,cdr,chdr,evals}/ and counts pending drafts:
-# *.md files whose frontmatter `status:` is `proposed` or absent. Drafts a
-# human already ruled on (accepted, rejected, superseded, deprecated) wait
-# for promotion, not for clarify, and are not counted. Index files (adr.md,
-# cdr.md, chdr.md, pdr.md) are never drafts. With record ids, only drafts
-# whose file stem matches an id are counted.
+# record files (ADR-/PDR-/CDR-/ChDR-/EVAL-*.md) whose status is pending per
+# ledger-lib.sh (proposed, draft, discovered). Drafts a human already
+# ruled on wait for promotion, not for clarify, and are not counted; index
+# files and other non-record files are never drafts. With record ids, only
+# drafts whose file stem matches an id are counted.
 #
 # Prints one pending-by-class table with the oldest pending draft's age per
 # class (frontmatter `date:`, else file mtime). When ADLC_STEP_OUTPUT is set
@@ -19,31 +19,15 @@
 # opens a class's clarify step and gate only when its count is above zero.
 # Empty drafts → all zeros, exit 0.
 set -euo pipefail
+# shellcheck source=ledger-lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ledger-lib.sh"
 
 dir=".adlc/drafts"
 if [ "$#" -ge 1 ] && [ -d "$1" ]; then dir="$1"; shift; fi
 ids="$* ${RECORD_IDS:-}"
 ids="$(printf '%s' "$ids" | tr ',' ' ' | xargs || true)"
 
-classes="adr pdr cdr chdr evals"
-
-is_index() {
-  case "$1" in adr.md|cdr.md|chdr.md|pdr.md) return 0;; *) return 1;; esac
-}
-
-frontmatter_field() { # file field → value of the first `field:` in the leading --- block
-  awk -v k="$2" '
-    NR == 1 && $0 != "---" { exit }
-    NR > 1 && $0 == "---" { exit }
-    NR > 1 && index($0, k ":") == 1 { v = substr($0, length(k) + 2); sub(/#.*/, "", v); gsub(/^[ \t"]+|[ \t"]+$/, "", v); print v; exit }
-  ' "$1"
-}
-
-is_pending() {
-  local s
-  s="$(frontmatter_field "$1" status | tr '[:upper:]' '[:lower:]')"
-  case "$s" in ""|proposed|draft) return 0;; *) return 1;; esac
-}
+is_pending() { is_pending_status "$(record_status "$1")"; }
 
 wanted() {
   [ -z "$ids" ] && return 0
@@ -63,7 +47,7 @@ epoch_of() { # file → epoch seconds of frontmatter date, else mtime
 now="$(date +%s)"
 total=0
 pairs=()
-for cls in $classes; do
+for cls in $ledger_classes; do
   count=0
   stems=""
   oldest_epoch=""
@@ -72,7 +56,7 @@ for cls in $classes; do
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       base="$(basename "$f")"
-      is_index "$base" && continue
+      is_record_file "$cls" "$base" || continue
       stem="${base%.md}"
       wanted "$stem" || continue
       is_pending "$f" || continue

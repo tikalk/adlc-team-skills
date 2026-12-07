@@ -49,7 +49,7 @@ if ($ExistingChdrs -gt 0) {
             $status = $Matches[1].ToLower()
         }
         if ($status -eq "accepted" -or $status -eq "published") { $AcceptedChdrs++ }
-        elseif ($status -eq "discovered" -or $status -eq "proposed") { $PendingChdrs++ }
+        elseif (@("discovered", "proposed", "draft") -contains $status) { $PendingChdrs++ }
     }
 }
 

@@ -4,21 +4,25 @@
 #
 # Usage: select-records.sh [drafts-dir] <id> [<id> ...]
 #
-# Prints the absolute-ish paths of files under drafts-dir whose basename
-# (minus .md) matches one of the requested IDs, one per line. No IDs →
-# drains everything (all draft files, index files still excluded). Matching
-# is exact on the stem; nothing else is emitted.
+# Prints the paths of record files under drafts-dir/{adr,pdr,cdr,chdr,evals}/
+# (ledger-lib.sh naming: ADR-/PDR-/CDR-/ChDR-/EVAL-*.md) whose stem matches
+# one of the requested IDs, one per line. No IDs → drains everything (every
+# record file; index and other non-record files never listed). Matching is
+# exact on the stem; nothing else is emitted.
 set -euo pipefail
+# shellcheck source=ledger-lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ledger-lib.sh"
 
 dir="${1:-.adlc/drafts}"
 if [ "${1:-}" != "" ] && [ -d "${1:-}" ]; then shift; else dir=".adlc/drafts"; fi
 
 list_all() {
-  find "$dir" -maxdepth 2 -name '*.md' -type f 2>/dev/null | sort | while IFS= read -r f; do
-    case " $(basename "$f") " in
-      *' adr.md '*|*' cdr.md '*|*' chdr.md '*|*' pdr.md '*) continue;;
-    esac
-    printf '%s\n' "$f"
+  local cls
+  for cls in $ledger_classes; do
+    [ -d "$dir/$cls" ] || continue
+    find "$dir/$cls" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort | while IFS= read -r f; do
+      is_record_file "$cls" "$(basename "$f")" && printf '%s\n' "$f"
+    done
   done
 }
 

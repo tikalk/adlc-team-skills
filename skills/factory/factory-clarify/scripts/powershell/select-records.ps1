@@ -4,8 +4,10 @@
 # keep in lockstep.
 #
 # Usage: select-records.ps1 [drafts-dir] <id> [<id> ...]
+# Lists record files (ledger-lib.ps1 naming) under drafts-dir/<class>/.
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ledger-lib.ps1')
 
 $Dir = '.adlc/drafts'
 $Ids = @($args)
@@ -13,21 +15,16 @@ if ($args.Count -ge 1 -and (Test-Path $args[0] -PathType Container)) {
     $Dir = $args[0]
     $Ids = @($args | Select-Object -Skip 1)
 }
-$Indexes = @('adr.md', 'cdr.md', 'chdr.md', 'pdr.md')
 
-$files = @()
-if (Test-Path $Dir) {
-    # Same depth as bash `find -maxdepth 2`: the drafts dir and its class dirs.
-    $files = @(Get-ChildItem -Path $Dir -Filter '*.md' -File) +
-        @(Get-ChildItem -Path $Dir -Directory | ForEach-Object { Get-ChildItem -Path $_.FullName -Filter '*.md' -File }) |
-        Where-Object { $Indexes -notcontains $_.Name } |
-        Sort-Object FullName
-}
-if ($Ids.Count -eq 0) {
-    foreach ($f in $files) { Write-Output $f.FullName }
-    exit 0
-}
-foreach ($f in $files) {
-    $stem = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
-    if ($Ids -contains $stem) { Write-Output $f.FullName }
+foreach ($cls in $LedgerClasses) {
+    $clsDir = Join-Path $Dir $cls
+    if (-not (Test-Path $clsDir)) { continue }
+    $files = @(Get-ChildItem -Path $clsDir -Filter '*.md' -File |
+        Where-Object { Test-RecordFile $cls $_.Name } |
+        Sort-Object Name)
+    foreach ($f in $files) {
+        if ($Ids.Count -eq 0 -or $Ids -contains $f.BaseName) {
+            Write-Output (Join-Path $clsDir $f.Name)
+        }
+    }
 }

@@ -234,7 +234,7 @@ Promotion is reachable ONLY from a gate answer whose gate glob lists `.adlc/draf
 
 #### factory-clarify post-gate hook
 
-`skills/factory/factory-clarify` does not exist in this checkout (absent-case). This section is the named post-gate hook where its future post-gate ADR/PDR promotion steps will land: when `factory-clarify` appears, the gate-triggered `move_pdr` promotion step moves there; until then it lives here.
+`skills/factory/factory-clarify` is not present at this change's base (absent-case). This section is the named post-gate hook where its future post-gate ADR/PDR promotion steps will land: when `factory-clarify` appears, the gate-triggered `move_pdr` promotion step moves there; until then it lives here.
 
 ## Key Rules
 

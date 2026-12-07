@@ -3,25 +3,56 @@
 # PowerShell twin of bash/alignment-report.sh. One behavior, two platform scripts;
 # keep in lockstep.
 #
-# Compiled documents: docs/adlc/architect/AD.md and docs/adlc/product/PRD.md.
-# Index files (adr.md, pdr.md) are regenerated, not accepted, and are ignored.
+# Accepted records come from .adlc/drafts/{adr,pdr}/ (accepted in place) and
+# docs/adlc/memory/{adr,pdr}/ (legacy .adlc/memory fallback); only record
+# files with an accepted status count. File time: last commit time when
+# tracked and unmodified, else mtime.
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ledger-lib.ps1')
 
 $Root = if ($args.Count -ge 1) { $args[0] } else { '.' }
 $Mem = Join-Path $Root 'docs/adlc/memory'
 if (-not (Test-Path $Mem)) { $Mem = Join-Path $Root '.adlc/memory' }
 
-function Newest([string]$Dir) {
-    if (-not (Test-Path $Dir)) { return $null }
-    return Get-ChildItem -Path $Dir -Filter '*.md' -File |
-        Where-Object { @('adr.md', 'pdr.md') -notcontains $_.Name } |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+function Get-FileTime([string]$Path) {
+    $t = $null
+    $null = & git -C $Root rev-parse --is-inside-work-tree 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        $null = & git -C $Root ls-files --error-unmatch -- $Path 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $null = & git -C $Root diff --quiet HEAD -- $Path 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $ct = & git -C $Root log -1 --format=%ct -- $Path 2>$null
+                if ($LASTEXITCODE -eq 0 -and $ct) { $t = [long]$ct }
+            }
+        }
+    }
+    $global:LASTEXITCODE = 0
+    if ($null -eq $t) { $t = [DateTimeOffset]::new((Get-Item $Path).LastWriteTimeUtc).ToUnixTimeSeconds() }
+    return $t
+}
+
+function Get-NewestAccepted([string]$Class) {
+    $best = $null
+    $bestT = -1
+    foreach ($d in @((Join-Path $Root ".adlc/drafts/$Class"), (Join-Path $Mem $Class))) {
+        if (-not (Test-Path $d)) { continue }
+        $files = Get-ChildItem -Path $d -Filter '*.md' -File | Sort-Object FullName
+        foreach ($f in $files) {
+            if (-not (Test-RecordFile $Class $f.Name)) { continue }
+            if (-not (Test-AcceptedStatus (Get-RecordStatus $f.FullName))) { continue }
+            $t = Get-FileTime $f.FullName
+            if ($t -gt $bestT) { $bestT = $t; $best = $f }
+        }
+    }
+    if ($null -eq $best) { return $null }
+    return @{ Time = $bestT; File = $best }
 }
 
 function Report-Lane([string]$Class, [string]$Compiled, [string]$Lane) {
     $name = Split-Path $Compiled -Leaf
-    $latest = Newest (Join-Path $Mem $Class)
+    $latest = Get-NewestAccepted $Class
     if ($null -eq $latest) {
         Write-Output "${Class}: no accepted records — $name fresh"
         return
@@ -31,11 +62,10 @@ function Report-Lane([string]$Class, [string]$Compiled, [string]$Lane) {
         Write-Output "${Class}: $Compiled missing — run the factory-intent $Lane refresh to compile it"
         return
     }
-    $compiledItem = Get-Item $compiledPath
-    if ($latest.LastWriteTime -gt $compiledItem.LastWriteTime) {
-        Write-Output "${Class}: $($latest.Name) accepted newer than $name → $name stale — run the factory-intent $Lane refresh"
+    if ($latest.Time -gt (Get-FileTime $compiledPath)) {
+        Write-Output "${Class}: $($latest.File.Name) accepted newer than $name → $name stale — run the factory-intent $Lane refresh"
     } else {
-        Write-Output "${Class}: $name fresh (newest accepted: $($latest.Name))"
+        Write-Output "${Class}: $name fresh (newest accepted: $($latest.File.Name))"
     }
 }
 

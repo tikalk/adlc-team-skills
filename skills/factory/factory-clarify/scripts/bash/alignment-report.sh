@@ -4,41 +4,67 @@
 #
 # Usage: alignment-report.sh [repo-root]   (default: .)
 #
-# Compares the newest accepted record under docs/adlc/memory/{adr,pdr}/
-# (dual-read: docs/adlc/memory first, legacy .adlc/memory fallback) against
-# the compiled docs/adlc/architect/AD.md and docs/adlc/product/PRD.md
-# mtimes. A newer accepted ADR → the factory-intent architecture-lane
-# refresh (workflow-architecture.yml); a newer accepted PDR → the
-# factory-intent product-lane refresh (workflow-product.yml). Index files
-# (adr.md, pdr.md) are regenerated, not accepted, and are ignored. Reports
-# only — never writes AD.md or PRD.md.
+# Accepted records are read from BOTH places the decision model keeps them:
+# the drafts the class gates just approved (.adlc/drafts/{adr,pdr}/ —
+# accepted in place until the factory-intent refresh promotes them) and the
+# promoted memory (docs/adlc/memory/{adr,pdr}/, legacy .adlc/memory
+# fallback). Only record files (ADR-*/PDR-*.md) whose frontmatter status is
+# accepted per ledger-lib.sh count; superseded, rejected and pending records
+# never mark a document stale.
+#
+# Time of a file: its last commit time when it is tracked and unmodified
+# (stable across clones and checkouts), else its mtime (uncommitted work is
+# as new as it looks). A record newer than the compiled
+# docs/adlc/architect/AD.md (ADR) or docs/adlc/product/PRD.md (PDR) names
+# the factory-intent lane refresh. Reports only — never writes AD.md or PRD.md.
 set -euo pipefail
+# shellcheck source=ledger-lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ledger-lib.sh"
 
 root="${1:-.}"
 mem="$root/docs/adlc/memory"
 [ -d "$mem" ] || mem="$root/.adlc/memory"
 
-newest() {
-  local d="$1" latest=""
-  [ -d "$d" ] || { echo ""; return 0; }
-  while IFS= read -r f; do
-    case "$(basename "$f")" in adr.md|pdr.md) continue;; esac
-    if [ -z "$latest" ] || [ "$f" -nt "$latest" ]; then latest="$f"; fi
-  done < <(find "$d" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort)
-  printf '%s' "$latest"
+file_time() { # path → epoch seconds (commit time when tracked + clean, else mtime)
+  local f="$1" t=""
+  if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    && git -C "$root" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 \
+    && git -C "$root" diff --quiet HEAD -- "$f" 2>/dev/null; then
+    t="$(git -C "$root" log -1 --format=%ct -- "$f" 2>/dev/null || true)"
+  fi
+  [ -n "$t" ] || t="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)"
+  echo "$t"
+}
+
+newest_accepted() { # class → "epoch<TAB>path" of the newest accepted record, or ""
+  local cls="$1" d f best="" best_t=-1 t
+  for d in "$root/.adlc/drafts/$cls" "$mem/$cls"; do
+    [ -d "$d" ] || continue
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      is_record_file "$cls" "$(basename "$f")" || continue
+      is_accepted_status "$(record_status "$f")" || continue
+      t="$(file_time "$f")"
+      if [ "$t" -gt "$best_t" ]; then best_t="$t"; best="$f"; fi
+    done < <(find "$d" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort)
+  done
+  [ -n "$best" ] && printf '%s\t%s' "$best_t" "$best"
+  return 0
 }
 
 report_lane() {
   local class="$1" compiled="$2" lane="$3"
-  local latest name
+  local found latest latest_t name
   name="$(basename "$compiled")"
-  latest="$(newest "$mem/$class")"
-  [ -n "$latest" ] || { echo "$class: no accepted records — $name fresh"; return 0; }
+  found="$(newest_accepted "$class")"
+  [ -n "$found" ] || { echo "$class: no accepted records — $name fresh"; return 0; }
+  latest_t="${found%%$'\t'*}"
+  latest="${found#*$'\t'}"
   if [ ! -f "$root/$compiled" ]; then
     echo "$class: $compiled missing — run the factory-intent $lane refresh to compile it"
     return 0
   fi
-  if [ "$latest" -nt "$root/$compiled" ]; then
+  if [ "$latest_t" -gt "$(file_time "$root/$compiled")" ]; then
     echo "$class: $(basename "$latest") accepted newer than $name → $name stale — run the factory-intent $lane refresh"
   else
     echo "$class: $name fresh (newest accepted: $(basename "$latest"))"

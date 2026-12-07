@@ -44,13 +44,13 @@ It operates as a **Kind-A DAG orchestrator** in alignment with the shared execut
 | Partial state | Bootstrap with **per-layer skip** (below) |
 | No code | Halt: greenfield — use `factory-intent` specify routes |
 
-**Per-layer skip** — each track classifies independently; a layer whose memory AND compiled artifact both exist skips its init/implement and runs only its analyze:
+**Per-layer skip** — each track classifies independently; a layer whose implement document exists skips its init/implement and runs only its analyze. The implement-document check is independent of record state — record existence never keeps or skips a build:
 
 | Layer | Skip init/implement when | Always runs |
 |--|--|--|
-| product | `docs/adlc/memory/pdr/` (legacy `.adlc/memory/pdr/` fallback — either non-empty) AND `docs/adlc/product/PRD.md` exists | product-analyze |
-| architecture | `docs/adlc/memory/adr/` (legacy `.adlc/memory/adr/` fallback — either non-empty) AND `docs/adlc/architect/AD.md` exists | architect-analyze |
-| change | `docs/adlc/memory/chdr/` (legacy `.adlc/memory/chdr/` fallback — either non-empty) AND `docs/adlc/memory/chdr.md` exists | (ChDRs feed the sweep directly) |
+| product | `docs/adlc/product/PRD.md` exists | product-analyze |
+| architecture | `docs/adlc/architect/AD.md` exists | architect-analyze |
+| change | `docs/adlc/memory/chdr.md` exists | (ChDRs feed the sweep directly) |
 
 ---
 
@@ -64,10 +64,10 @@ It operates as a **Kind-A DAG orchestrator** in alignment with the shared execut
 |--|--|--|--|--|
 | 1 | `product-init` | product-init | generate | draft (`.adlc/drafts/pdr/`) |
 | 2 | `product-clarify`⭐ | product-clarify | clarify | decision |
-| 3 | `product-implement` | product-implement | build | artifact-ref (`docs/adlc/product/PRD.md`) |
+| 3 | `product-implement` | product-implement | build | artifact-ref — derived rendering (`docs/adlc/product/PRD.md`) |
 | 4 | `architect-init` | architect-init | generate | draft (`.adlc/drafts/adr/`) |
 | 5 | `architect-clarify`⭐ | architect-clarify (reads accepted PDR list) | clarify | decision |
-| 6 | `architect-implement` | architect-implement | build | artifact-ref (`docs/adlc/architect/AD.md`) |
+| 6 | `architect-implement` | architect-implement | build | artifact-ref — derived rendering (`docs/adlc/architect/AD.md`) |
 | 7 | `change-init` | change-init | generate | draft (`.adlc/drafts/chdr/`) |
 | 8 | `change-clarify`⭐ | change-clarify | clarify | decision |
 | 9 | `change-publish` | change-publish | build | artifact-ref (`docs/adlc/memory/chdr/`) |
@@ -98,7 +98,7 @@ The sweep is executed by this orchestrator (step `skill: factory-init`, prompt =
 |--|
 | `product-init` + `architect-init` setup scripts (re-run; idempotent JSON scanners) | sub-systems, feature-areas, tech stack |
 | `docs/adlc/memory/{pdr,adr,chdr}/` (legacy `.adlc/memory/` fallback, + indexes) | accepted decisions per layer |
-| `docs/adlc/product/PRD.md`, `docs/adlc/architect/AD.md` | compiled artifacts |
+| `docs/adlc/product/PRD.md`, `docs/adlc/architect/AD.md` | compiled artifacts (derived renderings — a stale rendering is refreshed by its explicit implement call, `product-implement` / `architect-implement`, never by record promotion) |
 | `.adlc/coverage/coverage.md` (if exists) | previous matrix → drift diff |
 
 ### Output: `.adlc/coverage/coverage.md` (+ `history/<date>-<run_id>.md`)

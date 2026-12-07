@@ -1,6 +1,6 @@
 ---
 name: factory-intent
-description: Use when orchestrating an intent lifecycle (product + architecture lanes, two scope-pinned gates, joint build-and-verify) to generate PRD.md and AD.md from one Mission Brief.
+description: Use when orchestrating an intent lifecycle (product + architecture lanes, two scope-pinned gates, records-only) to capture accepted PDRs/ADRs from one Mission Brief.
 disable-model-invocation: true
 ---
 
@@ -20,10 +20,13 @@ Only this orchestrator runs the publish sequence, and only by reading the runboo
 
 `factory-intent` orchestrates the intent lifecycle over two lanes. It
 coordinates the product lifecycle skills (`product-init`, `product-specify`,
-`product-clarify`, `product-implement`, `product-analyze`) and the
+`product-clarify`) and the
 architecture lifecycle skills (`architect-init`, `architect-specify`,
-`architect-clarify`, `architect-implement`, `architect-analyze`) to maintain
-a consistent `PRD.md` and `AD.md` from a single Mission Brief.
+`architect-clarify`) to capture accepted PDRs/ADRs from a single Mission Brief.
+Intent ends at gate approval (records-only): `PRD.md`/`AD.md` are derived
+renderings refreshed by an explicit implement call outside intent, and the
+eval-evidence obligation on agent-mediated record decisions now lives in the
+clarify quality check (see the clarify-owned `move_*` promotion sections).
 
 It operates as a **Kind-A DAG orchestrator** in alignment with the shared
 executor engine contract in `factory-runbook/references/executor.md`. It
@@ -48,7 +51,7 @@ When the brief needs one lane only, run that lane's entry workflow instead
 of the both-lanes `workflow.yml`:
 
 - Product only → `workflow-product.yml` (`specify` → `clarify` →
-  `gate-decisions` → `build-and-verify`, product commands, PDR-scoped gate).
+  `gate-decisions`, product commands, PDR-scoped gate).
 - Architecture only → `workflow-architecture.yml` (same shape, architecture
   commands, ADR-scoped gate).
 
@@ -82,11 +85,9 @@ with one step per lane per phase:
    checks; each lane marks its own drafts accepted at its own gate.
 3. **`gate-product-decisions` / `gate-architecture-decisions`** — separate
    scope-pinned human gates. Neither gate can accept the other lane's
-   artifacts; a lane blocked at its gate does not block the other lane's
-   drafting — only the joint implement waits for both gates.
-4. **`build-and-verify`** — joint implement (`product-implement`,
-   `architect-implement`) then joint analyze (`product-analyze`,
-   `architect-analyze`).
+   records; a lane blocked at its gate does not block the other lane's
+   drafting. Intent ends here: no implement or analyze stage runs in this
+   DAG (derived documents are refreshed outside intent).
 
 ### Brownfield / Refresh Routes
 Per-lane route inputs (`product_route`, `architecture_route`) select
@@ -105,8 +106,8 @@ business metrics, NFR targets). Anything answering HOW (stack, pattern,
 interface, NFR mechanism) is recorded as a handoff note to the architecture
 lane, never as a product decision. Overlap disputes escalate to a named
 human; the ruling is posted to the comment bus as a `decision` output
-(human tiebreak — no auto-resolution). The adaptive executor must not run
-the joint implement until the human ruling lands (the checked-in
+(human tiebreak — no auto-resolution). The adaptive executor must not treat
+either lane as complete until the human ruling lands (the checked-in
 `workflow.yml` encodes the greenfield two-gate default; the tiebreak wait is
 enforced at dispatch, not by a gate in that file).
 
@@ -114,13 +115,12 @@ enforced at dispatch, not by a gate in that file).
 
 ## Shared Executor Overrides
 
-1. **Publish Target**: Fixed to `local` (`docs/adlc/memory/` + PRD/AD).
-2. **Output Types**: `specify`/`init` → `draft`; `clarify`⭐ → `decision`;
-   `implement` → `artifact-ref`; `analyze` → `findings`.
+1. **Publish Target**: Fixed to `local` (`docs/adlc/memory/` records). The derived `PRD.md`/`AD.md` renderings are refreshed only by an explicit implement call outside this records-only DAG.
+2. **Output Types**: `specify`/`init` → `draft`; `clarify`⭐ → `decision`. An adaptive refresh route may add `implement` → `artifact-ref` and `analyze` → `findings` outside the checked-in DAG.
 3. **Correction Loop**: per-lane HIGH/CRITICAL routes that lane back to its
    clarify, bounded by `max_corrections` (default 2); if exceeded, halt for
-   human review. (Adaptive executor behavior — the checked-in `workflow.yml`
-   headless loop below is a bounded re-implementation only.)
+   human review. (Adaptive executor behavior only — the checked-in
+   `workflow.yml` carries no implement stage.)
 4. **Supervision Default**: `hybrid` — human gates at both clarifies and at
    final review. Merge sign-off is always human.
 5. **Pre-flight Check**: Verifies both `product-*` and `architect-*`
@@ -144,7 +144,7 @@ path → resolve at merge time (renumber loser) → regenerate index from the
 agreed file set.
 
 1. **Branch:** `factory/intent/<repo>-<iid>` (from `ADLC_ISSUE_REF`) — shared by both lanes and with re-dispatches; continues from `origin`. In a run with a target branch (`ADLC_TARGET_BRANCH` set — `factory-runbook/references/run-context.md`, "Target branch") the helpers start it from and catch it up with `origin/<target>` and open the MR into `<target>`; the tail merge's merge head is that branch too, never the default branch.
-2. **Step commits** (`specify`/`init`, `clarify`, `implement`, `analyze` fixes): every path the step wrote, moved or deleted (a promoted draft's old path too), restricted to the lifecycle write allowlists (`.adlc/drafts/pdr/`, `docs/adlc/memory/pdr/`, `docs/adlc/product/PRD.md`, `.adlc/product/sections/`, `.adlc/product/state.json`, `.adlc/drafts/adr/`, `docs/adlc/memory/adr/`, `docs/adlc/architect/AD.md`, `docs/adlc/architect/views/`, `.adlc/architect/state.json`). Put the returned `sha` in the step's bus marker (the bus carries pointers, not content). Never stage `.adlc/workflows/**`.
+2. **Step commits** (`specify`/`init`, `clarify`, and any adaptive refresh route's `implement`/`analyze` fixes): every path the step wrote, moved or deleted (a promoted draft's old path too), restricted to the lifecycle write allowlists (`.adlc/drafts/pdr/`, `docs/adlc/memory/pdr/`, `docs/adlc/product/PRD.md`, `.adlc/product/sections/`, `.adlc/product/state.json`, `.adlc/drafts/adr/`, `docs/adlc/memory/adr/`, `docs/adlc/architect/AD.md`, `docs/adlc/architect/views/`, `.adlc/architect/state.json`). Put the returned `sha` in the step's bus marker (the bus carries pointers, not content). Never stage `.adlc/workflows/**`.
 3. **Draft MR + conclusion:** Call it whatever the outcome — even when nothing was committed (`sha: none`, an analyze-only pass): with no commits on the run branch it opens nothing and the gate shows there is nothing to review. In a factory run the engine's gate after this step **is** the approval: do not ask for approval yourself — finish the steps the issue needs, state the conclusion and return.
 
 Outside a factory run the runbook helpers do nothing unless the user opted in (`adlc.commit_steps: true` in `.adlc/init-options.json`, or `--commit` passed to this skill and forwarded); a helper's non-zero exit (refused path, missing committer identity, tracker scope) stops the run — report it, do not work around it.

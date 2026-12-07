@@ -1,10 +1,14 @@
-"""factory-intent merged two-lane DAG (issue #19).
+"""factory-intent merged two-lane DAG (issue #19) — records-only (Change 2).
 
-Covers: one brief in, product + architecture lanes, two scope-pinned gates,
-joint build-and-verify, human tiebreak, no aliases, gate-context contract.
+One brief in, product + architecture lanes, two scope-pinned gates; intent
+ends at gate approval (no joint build-and-verify: documents are derived
+renderings). Covers: two lanes + records-only end state, gate independence,
+gate-context contract, human tiebreak, boundary + bounded loop, lane entries
+that stop at the gate, no aliases, neutral gate messages.
 
-RED gate: this suite FAILS on the pre-implementation tree and PASSES once
-the skill lands. No record IDs in skill files; tests reference prose/globs.
+Change-2 RED inversion (per plan file #15): the pins that asserted
+build-and-verify EXISTS now assert its ABSENCE. Gate/scope/tiebreak pins
+below are unchanged.
 """
 
 import re
@@ -33,25 +37,37 @@ def steps_by_id(doc):
     return {s.get("id"): s for s in steps}
 
 
-# ── Row 1 (B): one brief in, two lanes, joint build-and-verify ─────────────
+# ── Row 1 (B): one brief in, two lanes, records-only end (no build) ─────────
+# Change-2 RED inversion: was "two lanes and joint build-and-verify".
+
 
 def test_workflow_has_two_lanes_and_joint_build():
-    """factory-intent has product + architecture specify lanes and a joint
-    build-and-verify step waiting for both gates."""
+    """factory-intent has product + architecture specify lanes and NO joint
+    build-and-verify step (Change 2 records-only: intent ends at gate
+    approval; documents are derived renderings, not a DAG stage)."""
     assert WORKFLOW.exists(), "skills/factory/factory-intent/workflow.yml must exist"
     doc = load_workflow()
     steps = steps_by_id(doc)
     ids = " ".join(steps.keys())
     assert "product" in ids, f"product lane missing in {list(steps)}"
     assert "architect" in ids, f"architecture lane missing in {list(steps)}"
-    assert any("build" in k and "verify" in k for k in steps), (
-        f"joint build-and-verify step missing in {list(steps)}"
+    assert not any("build" in k and "verify" in k for k in steps), (
+        f"joint build-and-verify step must be gone in {list(steps)}"
+    )
+    blob = WORKFLOW.read_text(encoding="utf-8")
+    assert "product-implement" not in blob, (
+        "workflow.yml must not reference product-implement"
+    )
+    assert "architect-implement" not in blob, (
+        "workflow.yml must not reference architect-implement"
     )
 
 
 def test_lanes_use_same_step_shape_as_twins():
-    """Each lane runs specify → clarify → gate → implement → analyze with the
-    same step types as the removed twins (structure, not behavior parity)."""
+    """Each lane keeps its own lane commands (product-* in the product lane,
+    architect-* in the architecture lane); no lane mixes the other lane's
+    commands (Change 2 records-only: implement stages are gone, the
+    separation pin remains)."""
     doc = load_workflow()
     steps = steps_by_id(doc)
     # product lane commands are product-* only, arch lane architect-* only
@@ -200,8 +216,9 @@ def test_lane_entry_workflows_exist():
 
 
 def test_lane_entry_covers_single_lane_steps():
-    """Each lane entry runs specify → clarify → gate → build-and-verify for
-    its own lane only (no cross-lane steps)."""
+    """Each lane entry runs specify → clarify → gate and STOPS at gate
+    approval (Change 2 records-only: no build-and-verify; no cross-lane
+    steps)."""
     for lane, path in LANE_FILES.items():
         doc = load_lane(lane)
         steps = steps_by_id(doc)
@@ -211,8 +228,12 @@ def test_lane_entry_covers_single_lane_steps():
         assert any("specify" in k for k in steps), f"{lane}: specify missing in {ids}"
         assert any("clarify" in k for k in steps), f"{lane}: clarify missing in {ids}"
         assert any("gate" in k for k in steps), f"{lane}: gate missing in {ids}"
-        assert any("build" in k and "verify" in k for k in steps), (
-            f"{lane}: build-and-verify missing in {ids}"
+        assert not any("build" in k and "verify" in k for k in steps), (
+            f"{lane}: build-and-verify must be gone in {ids}"
+        )
+        blob = path.read_text(encoding="utf-8")
+        assert f"{prefix}-implement" not in blob, (
+            f"{lane}: lane entry must not reference {prefix}-implement"
         )
         for sid in steps:
             assert other not in sid, (
@@ -259,9 +280,10 @@ def test_lane_entry_inputs_are_declared():
 
 
 def test_lane_entry_matches_twin_structure():
-    """Each lane entry mirrors the removed twin's step shape: specify →
-    clarify → gate-decisions → build-and-verify(implement → analyze), with
-    the lane's own commands and no twin-skill invokables."""
+    """Each lane entry keeps the lane's step shape but STOPS at gate approval:
+    specify → clarify → gate-decisions (records-only, no
+    build-and-verify(implement → analyze) joint stage), with the lane's own
+    commands and no twin-skill invokables."""
     for lane, path in LANE_FILES.items():
         doc = load_lane(lane)
         steps = steps_by_id(doc)
@@ -269,14 +291,15 @@ def test_lane_entry_matches_twin_structure():
         assert "specify" in steps, f"{lane}: specify missing"
         assert "clarify" in steps, f"{lane}: clarify missing"
         assert "gate-decisions" in steps, f"{lane}: gate-decisions missing"
-        assert "build-and-verify" in steps, f"{lane}: build-and-verify missing"
+        assert "build-and-verify" not in steps, (
+            f"{lane}: build-and-verify must be gone"
+        )
         assert steps["specify"].get("command") == f"{prefix}-specify"
         assert steps["clarify"].get("command") == f"{prefix}-clarify"
-        joint = steps["build-and-verify"]
-        nested = {s.get("id"): s for s in joint.get("steps", [])}
-        assert nested.get("implement", {}).get("command") == f"{prefix}-implement"
-        assert nested.get("analyze", {}).get("command") == f"{prefix}-analyze"
         text = path.read_text(encoding="utf-8")
+        assert f"command: {prefix}-implement" not in text, (
+            f"{lane}: lane entry must not invoke {prefix}-implement"
+        )
         assert not re.search(r"command:\s*factory-product", text)
         assert not re.search(r"command:\s*factory-architect", text)
 

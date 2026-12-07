@@ -232,6 +232,8 @@ Run `/product-implement` to generate PRD.md.
 
 Promotion is reachable ONLY from a gate answer whose gate glob lists `.adlc/drafts/pdr/` paths — the second clarify pass after the gate, never during the initial clarify run. When that gate answer arrives, run the `move_pdr` promotion for each Accepted PDR (scope `drafts memory`), which regenerates both scopes' indexes. Promotion never fires on the initial clarify pass: no gate answer, no promotion.
 
+**Eval-evidence quality check:** when the promoted PDRs govern agent-mediated behavior (skill/hook/prompt behavior rather than deterministic code), each such record must cite its eval evidence — an eval criterion plus a grader via `/evals-specify` (split and seed admissibility: `factory-learn/references/eval-seed-taxonomy.md`). A promotion that approves agent-mediated decisions without eval evidence is incomplete: hold those records at their current status and route them back through clarification.
+
 #### factory-clarify post-gate hook
 
 `skills/factory/factory-clarify` does not exist in this checkout (absent-case). This section is the named post-gate hook where its future post-gate ADR/PDR promotion steps will land: when `factory-clarify` appears, the gate-triggered `move_pdr` promotion step moves there; until then it lives here.

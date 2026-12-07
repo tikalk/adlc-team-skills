@@ -47,8 +47,9 @@ See `factory-runbook/references/project-contract.md` for what a consumer project
 
  1. Read the `REVIEW.md` file from the repository root. If absent, create a default template (see `references/review-policy.md`).
  2. The policy defines:
-    - **Review passes**: Bugs & logical errors, security vulnerabilities, compliance against design documents (`docs/adlc/product/PRD.md`/`docs/adlc/architect/AD.md`), and issue-brief conformance (`pass: issue-conformance` — the PR judged against its governing issue's Mission Brief, per-criterion met/not-met/unverified accounting).
+    - **Review passes**: Bugs & logical errors, security vulnerabilities, compliance against the accepted PDRs/ADRs (decision records are the authority), and issue-brief conformance (`pass: issue-conformance` — the PR judged against its governing issue's Mission Brief, per-criterion met/not-met/unverified accounting).
    - **Severity weights**: What constitutes an *Important* block (e.g., memory leak, security risk, spec deviation) vs. a *Nit* (formatting, style).
+   - **Derived documents are never authority**: `docs/adlc/product/PRD.md` and `docs/adlc/architect/AD.md` are derived renderings, not a compliance source.
    - **Skip lists**: Generated paths, vendor files, and CI-validated paths.
 
 **Team index fallback:** when no team record-class index was injected at session start, read the binding records directly from `docs/adlc/memory/` (dual-read order: `docs/adlc/memory` first, legacy `.adlc/memory` fallback) and state that fallback in one line. Never block on the missing injection.

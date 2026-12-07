@@ -15,16 +15,13 @@
 # (derive `run_id = intent-<repo>-<iid>` from `ADLC_ISSUE_REF`, worktree path
 # `<worktree_root>/<run_id>/` default `.adlc/worktrees`; reuse under
 # `ADLC_RUN_ID`, clone-path guard, never checkout in user checkout).
-# Tail step `tail-merge-reindex` runs AFTER `build-and-verify`, BEFORE publish
+# Tail step `tail-merge-reindex` runs AFTER both gates, BEFORE publish
 # (fetch merge head → merge into run branch → regen all four indexes from disk
 # via clarify skills → commit → publish sequence; conflict rule: renumber loser).
 #
-# Correction loop: each lane's `analyze` ends with a terminal
-# `VERDICT: OK | HIGH | CRITICAL` line; HIGH/CRITICAL re-runs that lane's
-# bounded build-and-verify cycle (max_iterations = 1 + mission
-# max_corrections, default 2). The adaptive executor may route a correction
-# back through that lane's clarify before re-implementing; the headless loop
-# is a bounded re-implementation.
+# Records-only end state: intent stops at gate approval. Documents
+# (`PRD.md`/`AD.md`) are derived renderings refreshed by an explicit
+# implement call, never a DAG stage here.
 #
 # Tiebreak note: overlap disputes escalate to a named human whose ruling is
 # posted to the comment bus as a `decision`. That wait is enforced at
@@ -93,26 +90,6 @@ steps:
       records: [".adlc/drafts/adr/*.md"]
       since: "last_approved"
       link: "{{ inputs.mr_url }}"
-  - id: build-and-verify
-    # Joint loop: the OR-condition re-runs both lanes' implement+analyze when
-    # either lane reports HIGH/CRITICAL (a one-lane HIGH rebuilds the healthy
-    # lane too — accepted coupling: commits are no-ops, `max_iterations` bounds it).
-    type: do-while
-    condition: "{{ steps.product-analyze.output.stdout | contains('VERDICT: CRITICAL') or steps.product-analyze.output.stdout | contains('VERDICT: HIGH') or steps.architecture-analyze.output.stdout | contains('VERDICT: CRITICAL') or steps.architecture-analyze.output.stdout | contains('VERDICT: HIGH') }}"
-    max_iterations: 3
-    steps:
-      - id: product-implement
-        type: command
-        command: product-implement
-      - id: architecture-implement
-        type: command
-        command: architect-implement
-      - id: product-analyze
-        type: command
-        command: product-analyze
-      - id: architecture-analyze
-        type: command
-        command: architect-analyze
   - id: tail-merge-reindex
     type: command
     command: tail-merge-reindex

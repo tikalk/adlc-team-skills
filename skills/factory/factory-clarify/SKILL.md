@@ -28,9 +28,13 @@ Three steps:
 1. **Inventory** — `scripts/bash/inventory.sh` (PowerShell twin alongside)
    scans `.adlc/drafts/{adr,pdr,cdr,chdr,evals}/`, emitting one pending-by-class
    table with the oldest pending age per class (frontmatter `date:`, else
-   file mtime). A draft is pending while its `status:` is `proposed` or
-   absent; drafts already ruled on wait for promotion, not clarify. Index
-   files (`adr.md`, `cdr.md`, `chdr.md`, `pdr.md`) are never drafts. The
+   file mtime). One vocabulary, in `scripts/bash/ledger-lib.sh` (PowerShell
+   twin alongside), governs every script: records are the files the leaf
+   skills write (`ADR-`, `PDR-`, `CDR-`, `ChDR-`, `EVAL-*.md`), so indexes
+   and stray files are never drafts; a record is pending while its
+   `status:` is `proposed`, `draft` or `discovered` (the same set
+   `change-clarify` counts; a record with no status is not pending); drafts already ruled on wait for promotion,
+   not clarify. The
    workflow passes `record_ids` to the inventory, which writes per-class
    counts and ids to the step output: explicit record IDs drain exactly
    those records, no IDs drains everything. A class with nothing pending
@@ -39,21 +43,30 @@ Three steps:
    session.
 2. **Clarify** — one `type: command` step per class delegating to the owning
    leaf skill (`architect-clarify`, `product-clarify`, `change-clarify`,
-   `team-levelup` for CDRs, `evals-clarify`), each followed by a scope-pinned
-   `context.records` gate on that class's drafts glob (`records`/`since` only).
+   `team-levelup` for CDRs, `evals-clarify`), then `commit-drafts.sh <class>`,
+   then a scope-pinned `context.records` gate on that class's record glob
+   (`.adlc/drafts/adr/ADR-*.md`, …; `records`/`since` only). The leaves do not
+   commit and a context gate halts on uncommitted records, so the commit
+   step commits exactly the gate's glob, leaves every other path alone, and
+   is a no-op when nothing changed (a resumed lane re-runs it safely).
    Each gate has its own verdict input (`adr_verdict`, `pdr_verdict`,
    `chdr_verdict`, `cdr_verdict`, `evals_verdict`), so approving one class
    never approves another. ChDR is the one two-step class: `change-publish`
-   runs after its gate approves. `team-levelup` takes no record ids, so CDR
+   runs after its gate approves, on the selected ChDR ids only. `team-levelup` takes no record ids, so CDR
    selection is class-wide. Workflow scripts resolve from
    `$ADLC_WORKFLOW_DIR`, so the workflow runs wherever the skill is installed.
    All five leaves declare `disable-model-invocation: true`, so delegation
    goes through `workflow.yml` `type: command` steps (the
    `factory-intent/workflow-architecture.yml` precedent) — never through the
    Skill tool, never by reimplementing a validator.
-3. **Alignment report** — `scripts/bash/alignment-report.sh` diffs accepted
-   records under `docs/adlc/memory/` (legacy `.adlc/memory` fallback)
-   against `docs/adlc/architect/AD.md` / `docs/adlc/product/PRD.md` mtimes and names the follow-up: a newer
+3. **Alignment report** — `scripts/bash/alignment-report.sh` reads accepted
+   records from both places they live: `.adlc/drafts/{adr,pdr}/` (accepted in
+   place by the gates, before the factory-intent refresh promotes them) and
+   `docs/adlc/memory/` (legacy `.adlc/memory` fallback). Only record files
+   with status `accepted` (or legacy `completed`) count; superseded and
+   pending records never do. Times are last-commit times for tracked,
+   unmodified files (stable across clones), else mtimes. It compares the
+   newest against `docs/adlc/architect/AD.md` / `docs/adlc/product/PRD.md` and names the follow-up: a newer
    accepted ADR → `AD.md` stale → `factory-intent` architecture-lane refresh
    (`workflow-architecture.yml`); a newer accepted PDR → `PRD.md` stale →
    product-lane refresh (`workflow-product.yml`), else `factory-init`

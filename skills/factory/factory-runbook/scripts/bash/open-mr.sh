@@ -152,6 +152,20 @@ fi
 if [ -n "$run_target" ]; then
   description="${description} Target branch: \`${run_target}\` (this run was dispatched against it; it is not the default branch)."
 fi
+# Close keyword (adlc-argo-wf !116 review): a code MR in the issue's own
+# project is the MR whose merge finishes the mission, so it closes the issue
+# and the close Sensor settles `done`. Child-repo MRs of a workspace mission
+# carry none (the workspace pointer bump closes it), and a cross-host MR
+# cannot close an issue on the other tracker. A workspace code MR that
+# merges before its child MRs closes the issue early; the close step then
+# reopens it and keeps `validation` (partial close, ADR in adlc-workspace
+# !191). The host only honours it on a merge into the default branch.
+if [ "$kind" = "code" ] && [ -n "$iid" ] && [ "$cross_host" = 0 ] \
+  && [ "$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$issue_project" | tr '[:upper:]' '[:lower:]')" ]; then
+  description="${description}
+
+Closes #${iid}"
+fi
 
 # An empty run opens nothing: with no commits on the run branch beyond the
 # base there is nothing to review, so no push, no MR and no mr_url (the gate

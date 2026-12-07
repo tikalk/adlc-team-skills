@@ -1122,9 +1122,9 @@ AD.md is a derived view of the accepted records, regenerated on explicit call �
 **Conflicts Resolved**: M
 **ADR Coverage**: X/Y ADRs incorporated
 
-**ADR Lifecycle**:
-- Promoted to canonical: N ADRs
-- Remaining in drafts: M ADRs
+**ADR Source**:
+- Accepted ADRs in memory (source of AD.md): N
+- Drafts still awaiting clarification: M
 
 **Recommended Next Steps**:
 1. Review generated AD.md for accuracy
@@ -1145,8 +1145,8 @@ Run this 10-point verification checklist:
 | 2. AD.md exists | Yes, at project root | Check file existence | ☐ |
 | 3. AD.md content size | >200 lines | Count lines in AD.md | ☐ |
 | 4. AD.md has all views | N sections (## 3.x headers) | Parse AD.md headers | ☐ |
-| 5. Memory ADRs promoted | N Accepted ADRs | Count files in `{REPO_ROOT}/docs/adlc/memory/adr/` | ☐ |
-| 6. Drafts cleaned | No duplicates | Compare drafts vs memory | ☐ |
+| 5. Memory ADRs present (precondition) | N Accepted ADRs | Count files in `{REPO_ROOT}/docs/adlc/memory/adr/` — promoted by `/architect-clarify`; this phase never promotes | ☐ |
+| 6. Draft/memory consistency | No duplicates | Compare drafts vs memory read-only — this phase never moves or deletes drafts | ☐ |
 | 7. state.json consistent | All views "completed" | Verify progress field | ☐ |
 | 8. Subsystem links (if applicable) | Links in AD.md (if 2+ subsystems) | Scan AD.md for "Subsystem Details" | ☐ |
 | 9. Viewpoint-organized (Constraint 8) | No `## N. Sub-System:` sections | Scan AD.md for per-subsystem top-level headers | ☐ |
@@ -1154,7 +1154,7 @@ Run this 10-point verification checklist:
 
 **Gate Rule:**
 - If **ALL checks pass** (☑): Mark phase as "completed" in state.json
-- If **ANY check fails** (☒): Do NOT mark as completed. Fix the issue and re-verify.
+- If **ANY check fails** (☒): Do NOT mark as completed. Fix the issue and re-verify. A missing memory record means the records were not clarified yet: return to `/architect-clarify`; this phase never promotes.
 
 **Output to User:**
 ```
@@ -1166,8 +1166,8 @@ Verification Results:
 ├── Subsystem links: [N] links (if applicable) ✓
 ├── Viewpoint-organized: ✓
 ├── Mermaid diagrams: ✓
-├── ADRs promoted: [N] to memory ✓
-├── Drafts cleaned: [N] remaining ✓
+├── ADRs in memory: [N] (promoted by architect-clarify) ✓
+├── Draft/memory duplicates: none ✓
 └── State consistent: ✓
 
 Status: READY FOR USE
@@ -1243,8 +1243,8 @@ After implement completes, run `/architect-analyze` to validate consistency and 
 - **AD.md exists** at `{REPO_ROOT}/docs/adlc/architect/AD.md` with more than 200 lines and all viewpoint sections (`## 3.x` headers).
 - **Per-subsystem view files** exist at `{REPO_ROOT}/docs/adlc/architect/views/{subsystem}/{view}.md` for every completed view.
 - **state.json is consistent**: all generated views are marked `"completed"` and the phase is `"completed"`.
-- **Accepted ADRs promoted**: all ADRs with status `"Accepted"` are moved to `{REPO_ROOT}/docs/adlc/memory/adr/`; the memory index is regenerated at `{REPO_ROOT}/docs/adlc/memory/adr/adr.md`.
-- **Drafts cleaned up**: promoted ADR files moved from `{REPO_ROOT}/.adlc/drafts/adr/` to `{REPO_ROOT}/docs/adlc/memory/adr/`; no duplicates remain; any remaining drafts are Proposed/Discovered only.
+- **Accepted ADRs are already in memory**: `{REPO_ROOT}/docs/adlc/memory/adr/` holds the accepted records (promoted by `/architect-clarify`); implement reads them to render AD.md and never moves or deletes drafts.
+- **No draft/memory duplicates**: compare `{REPO_ROOT}/.adlc/drafts/adr/` with `{REPO_ROOT}/docs/adlc/memory/adr/` read-only; remaining drafts are Proposed/Discovered and stay untouched.
 - **AD.md is viewpoint-organized**: sections are grouped by viewpoint (`## 3. Architectural Views → ### 3.1 Context View`, etc.), not by subsystem.
 - **Mermaid-only diagrams**: no ASCII box-drawing characters (`┌`, `└`, `├`, `│`, `═`, `───`) are used for architectural diagrams.
 - **Placeholder validation passed**: no critical placeholders (`[TBD]`, `[STAKEHOLDER_*]`, `[ENTITY_*]`, `[COMPONENT_*]`, `[SUB_SYSTEM_NAME]`) remain unfilled in view files.

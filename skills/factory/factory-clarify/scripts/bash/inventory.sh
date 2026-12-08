@@ -28,7 +28,7 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then dir="$1"; shift; fi
 ids="$* ${RECORD_IDS:-}"
 ids="$(printf '%s' "$ids" | tr ',' ' ' | xargs || true)"
 
-is_pending() { is_pending_status "$1" "$(record_status "$2")"; } # class file
+is_pending() { is_pending_status "$1" "$(record_status "$2" "$1")"; } # class file
 
 wanted() {
   [ -z "$ids" ] && return 0

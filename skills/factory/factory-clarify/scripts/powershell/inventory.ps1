@@ -39,7 +39,7 @@ foreach ($cls in $LedgerClasses) {
         $pending = @(Get-ChildItem -Path $clsDir -Filter '*.md' -File |
             Where-Object { Test-RecordFile $cls $_.Name } |
             Where-Object { $Ids.Count -eq 0 -or $Ids -contains $_.BaseName } |
-            Where-Object { Test-PendingStatus (Get-RecordStatus $_.FullName) $cls } |
+            Where-Object { Test-PendingStatus (Get-RecordStatus $_.FullName $cls) $cls } |
             Sort-Object Name)
     }
     $age = '—'

@@ -22,8 +22,8 @@
 # inside the lane, every resume re-ran the clarify agent, any byte it
 # changed made a new commit, the head moved, and the approval was refused
 # (adlc-cli gate.mjs caveat S4). Split, a resume re-runs the gate only.
-# A reject aborts the run (`on_reject: abort`): re-clarifying is a fresh
-# run, whose inventory still finds the class's records pending. Gate globs
+# A reject aborts the run (`on_reject: abort`); the class's clarify commit
+# stays on the branch, so revert it before a re-run re-clarifies that class. Gate globs
 # name record files only (ADR-/PDR-/ChDR-/CDR-/EVAL-*.md, ledger-lib.sh),
 # never the indexes.
 #

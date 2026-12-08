@@ -58,8 +58,10 @@ Three steps:
    The gate is its own `if` step because the engine re-runs a paused step's
    whole parent body on resume; inside the lane, a resume would re-run the
    clarify agent, move the head, and refuse the approval. A reject aborts
-   the run; re-clarify by running the workflow again (the class's records
-   are still pending). The workflow calls the bash scripts; the PowerShell
+   the run (`on_reject: abort`), but the class's clarify commit stays on the
+   branch: its records already carry their new status, so a plain re-run
+   finds nothing pending for that class. To re-clarify, revert that commit
+   (`git revert <commit-<class> sha>`) and run the workflow again. The workflow calls the bash scripts; the PowerShell
    twins are for plain Windows sessions and are kept in parity by tests.
    Each gate has its own verdict input (`adr_verdict`, `pdr_verdict`,
    `chdr_verdict`, `cdr_verdict`, `evals_verdict`), so approving one class

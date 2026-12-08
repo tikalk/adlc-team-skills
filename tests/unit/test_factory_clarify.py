@@ -629,6 +629,30 @@ def test_change_clarify_and_inventory_agree_on_pending_chdrs(tmp_path, interpret
 
 
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_adr_pdr_frontmatter_status_wins_over_heading(tmp_path, interpreter):
+    """Re-review I-2: heading-first is ChDR-only. For ADR/PDR the frontmatter
+    `status:` wins; a `### Status:` heading is only a fallback."""
+    drafts = tmp_path / ".adlc/drafts"
+    for cls, pre in (("adr", "ADR"), ("pdr", "PDR")):
+        d = drafts / cls
+        d.mkdir(parents=True)
+        # Frontmatter proposed, stray accepted heading → still pending.
+        d.joinpath(f"{pre}-fm-wins.md").write_text(
+            "---\nstatus: proposed\n---\n# x\n\n### Status: **Accepted**\n", encoding="utf-8")
+        # Frontmatter accepted, stray proposed heading → not pending.
+        d.joinpath(f"{pre}-fm-accepted.md").write_text(
+            "---\nstatus: accepted\n---\n# x\n\n### Status: **Proposed**\n", encoding="utf-8")
+        # No frontmatter → the heading is the fallback.
+        d.joinpath(f"{pre}-heading-only.md").write_text(
+            "# x\n\n### Status: **Proposed**\n", encoding="utf-8")
+    out = tmp_path / "out.json"
+    run_twin("inventory", interpreter, str(drafts), env={"ADLC_STEP_OUTPUT": str(out)})
+    data = json.loads(out.read_text(encoding="utf-8-sig"))
+    assert sorted(data["adr_ids"].split()) == ["ADR-fm-wins", "ADR-heading-only"], data
+    assert sorted(data["pdr_ids"].split()) == ["PDR-fm-wins", "PDR-heading-only"], data
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
 def test_cdr_pending_matches_team_boot_rule(tmp_path, interpreter):
     """Re-review Important 2: team-boot counts a CDR draft as owed unless it
     is accepted or rejected (PENDING_DECISION_CLOSE); the inventory agrees."""

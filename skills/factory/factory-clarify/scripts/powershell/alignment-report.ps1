@@ -44,7 +44,7 @@ function Get-NewestAccepted([string]$Class) {
         $files = Get-ChildItem -Path $d -Filter '*.md' -File | Sort-Object FullName
         foreach ($f in $files) {
             if (-not (Test-RecordFile $Class $f.Name)) { continue }
-            if (-not (Test-AcceptedStatus (Get-RecordStatus $f.FullName))) { continue }
+            if (-not (Test-AcceptedStatus (Get-RecordStatus $f.FullName $Class))) { continue }
             $t = Get-FileTime $f.FullName
             if ($t -gt $bestT) { $bestT = $t; $best = $f }
         }

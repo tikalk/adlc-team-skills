@@ -48,7 +48,7 @@ newest_accepted() { # class → "epoch<TAB>path" of the newest accepted record, 
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       is_record_file "$cls" "$(basename "$f")" || continue
-      is_accepted_status "$(record_status "$f")" || continue
+      is_accepted_status "$(record_status "$f" "$cls")" || continue
       t="$(file_time "$f")"
       if [ "$t" -gt "$best_t" ]; then best_t="$t"; best="$f"; fi
     done < <(find "$d" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort)

@@ -42,13 +42,24 @@ function Get-FrontmatterField([string]$Path, [string]$Key) {
     return ''
 }
 
-function Get-RecordStatus([string]$Path) {
-    $v = ''
+function Get-StatusHeading([string]$Path) {
     foreach ($line in [System.IO.File]::ReadLines($Path)) {
         $m = [regex]::Match($line, '^### Status: \*\*([A-Za-z-]+)\*\*')
-        if ($m.Success) { $v = $m.Groups[1].Value; break }
+        if ($m.Success) { return $m.Groups[1].Value }
     }
-    if (-not $v) { $v = (Get-FrontmatterField $Path 'status').Trim() }
+    return ''
+}
+
+function Get-RecordStatus([string]$Path, [string]$Class = '') {
+    # ChDR: the `### Status:` heading wins; every other class: frontmatter wins (bash twin parity).
+    $fm = (Get-FrontmatterField $Path 'status').Trim()
+    if ($Class -eq 'chdr') {
+        $v = Get-StatusHeading $Path
+        if (-not $v) { $v = $fm }
+    } else {
+        $v = $fm
+        if (-not $v) { $v = Get-StatusHeading $Path }
+    }
     if (-not $v) { return '' }
     return (($v -split '\s+')[0].ToLower() -replace '[^a-z-]', '')
 }

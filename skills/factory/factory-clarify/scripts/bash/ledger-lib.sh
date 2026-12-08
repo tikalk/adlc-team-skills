@@ -52,11 +52,22 @@ frontmatter_field() { # file field → value of the first `field:` in the leadin
   ' "$1"
 }
 
-record_status() { # file → normalized status word ("" when absent)
+status_heading() { # file → word from the first `### Status: **word**` heading
+  { grep -m1 -oE '^### Status: \*\*[A-Za-z-]+\*\*' "$1" 2>/dev/null || true; } \
+    | sed -E 's/^### Status: \*\*//; s/\*\*$//'
+}
+
+record_status() { # file [class] → normalized status word ("" when absent)
+  # ChDR: the `### Status:` heading wins (change-clarify writes it there).
+  # Every other class: frontmatter `status:` wins; the heading is a fallback.
   local s
-  s="$( { grep -m1 -oE '^### Status: \*\*[A-Za-z-]+\*\*' "$1" 2>/dev/null || true; } \
-    | sed -E 's/^### Status: \*\*//; s/\*\*$//')"
-  [ -n "$s" ] || s="$(frontmatter_field "$1" status)"
+  if [ "${2:-}" = chdr ]; then
+    s="$(status_heading "$1")"
+    [ -n "$s" ] || s="$(frontmatter_field "$1" status)"
+  else
+    s="$(frontmatter_field "$1" status)"
+    [ -n "$s" ] || s="$(status_heading "$1")"
+  fi
   printf '%s\n' "$s" | awk '{ print tolower($1) }' | tr -cd 'a-z-'
 }
 

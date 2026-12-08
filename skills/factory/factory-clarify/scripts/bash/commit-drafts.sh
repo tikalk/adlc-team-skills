@@ -11,8 +11,8 @@
 # paths are left as they are.
 #
 # Idempotent: nothing differing from HEAD under the glob → no commit, exit 0.
-# A nested pause re-runs the whole lane on resume, so this step can run
-# again on a head that moved since; it always commits on the current HEAD.
+# Gates run outside the lane, so a gate resume never re-runs this step; a
+# re-run of the whole workflow still commits on the current HEAD.
 set -euo pipefail
 # shellcheck source=ledger-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ledger-lib.sh"

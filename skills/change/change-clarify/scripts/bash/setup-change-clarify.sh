@@ -78,7 +78,7 @@ for f in "$CHDR_DRAFTS_DIR"/ChDR-*.md; do
     [ -f "$f" ] || continue
     case "$(chdr_status "$f")" in
         accepted|published) ACCEPTED_CHDRS=$((ACCEPTED_CHDRS + 1)) ;;
-        discovered|proposed) PENDING_CHDRS=$((PENDING_CHDRS + 1)) ;;
+        discovered|proposed|draft) PENDING_CHDRS=$((PENDING_CHDRS + 1)) ;;
     esac
 done
 EXISTING_CHDRS=$( { ls -1 "$CHDR_DRAFTS_DIR"/ChDR-*.md 2>/dev/null || true; } | wc -l | tr -d ' ')

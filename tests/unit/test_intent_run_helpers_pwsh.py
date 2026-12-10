@@ -252,6 +252,23 @@ def test_commit_step_refuses_paths_outside_the_allowlist(repo, path):
     assert git(w, "diff", "--cached", "--name-only") == ""
 
 
+@pytest.mark.parametrize("path", [
+    ".adlc/Drafts/PDR/PDR-1.md",
+    "Docs/ADLC/Product/PRD.md",
+])
+def test_commit_step_allowlist_is_case_sensitive(repo, path):
+    """The bash twin's `case` is case-sensitive; a mixed-case path must not
+    slip through the pwsh allowlist where its Linux twin would refuse it."""
+    w = repo["work"]
+    write(w, path, "x\n")
+    head = git(w, "rev-parse", "HEAD")
+    r = run(PS / "commit-step.ps1", w, *STEP_ARGS, path, env=RUN_ENV)
+    assert r.returncode != 0
+    assert "allowlist" in r.stderr
+    assert git(w, "rev-parse", "HEAD") == head
+    assert git(w, "diff", "--cached", "--name-only") == ""
+
+
 def test_commit_step_rejects_a_multiline_summary_and_bad_output_type(repo):
     w = repo["work"]
     write(w, ".adlc/drafts/pdr/PDR-1.md", "a\n")

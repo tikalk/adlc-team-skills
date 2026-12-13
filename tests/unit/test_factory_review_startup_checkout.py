@@ -10,7 +10,7 @@ SKILL = (Path(__file__).parent.parent.parent / "skills/factory/factory-review/SK
 
 
 def step2() -> str:
-    m = re.search(r"\n2\. \*\*Exact-head checkout\*\*.*?\n 3\. Fetch the PR diff", SKILL, re.S)
+    m = re.search(r"\n2\. \*\*Exact-head checkout\*\*.*?\n\s*3\. Fetch the PR diff", SKILL, re.S)
     assert m, "§2 step 2 not found"
     return m.group(0)
 
@@ -29,5 +29,15 @@ def test_other_worktrees_are_off_limits_and_invariants_kept():
     s = step2()
     assert "Do not touch any other worktree" in s
     assert "Do not edit source code in this checkout" in s
-    assert "If the head moves during review" in s
+    assert "head moves" not in s, "a checkout is a fixed commit; nothing to handle"
     assert "not the user's working tree, the base branch, or a rendered GitHub diff alone" in s
+
+
+def test_local_session_derives_ref_and_head_then_runs_sync_mr():
+    s = step2()
+    assert "In a local session no startup ran" in s
+    assert "from `--pr` or the MR/PR URL" in s
+    assert "git ls-remote <repo-url> refs/merge-requests/<iid>/head" in s
+    assert "refs/pull/<n>/head" in s
+    assert "adlc-cli workspace sync-mr <ref> <head-sha>" in s
+    assert "If the PR does not exist, stop and report it" in s

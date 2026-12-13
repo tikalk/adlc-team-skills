@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A code MR in the issue's own project now closes the issue** (adlc-argo-wf !116 review; adlc-workspace#36 shape). `factory-runbook/scripts/bash/open-mr.sh --kind code` (+ PowerShell twin) wrote only the run line (and `Issue: <url>` cross-host), never a close keyword, so a single-repo mission's merge left the issue open in `validation` until someone closed it by hand. The created MR/PR description now ends with `Closes #<iid>` when the MR is in the issue's project on the same tracker. Child-repo MRs (the workspace pointer bump closes the issue), cross-host PRs (cannot close an issue on the other tracker) and intent MRs get none. An MR reused from an earlier run keeps its description. The host acts on the keyword only on a merge into its default branch, so a run against another target branch still needs a manual close. Documented in `tracker-integration.md`; pinned in `tests/unit/test_intent_run_helpers.py` and `_pwsh.py`.
+
 ## [0.37.0] - 2026-11-30
 
 ### Changed

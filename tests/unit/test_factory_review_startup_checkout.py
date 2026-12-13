@@ -31,3 +31,7 @@ def test_other_worktrees_are_off_limits_and_invariants_kept():
     assert "Do not edit source code in this checkout" in s
     assert "head moves" not in s, "a checkout is a fixed commit; nothing to handle"
     assert "not the user's working tree, the base branch, or a rendered GitHub diff alone" in s
+
+
+def test_project_outside_the_workspace_stops():
+    assert "startup made no checkout: stop and report it" in step2()

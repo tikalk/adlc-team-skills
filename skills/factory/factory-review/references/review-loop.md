@@ -63,7 +63,7 @@ The loop controller does **not** review, fix, or judge — it only orchestrates.
 
 **Identity:** Review Agent — own validated login.
 
-**Worktree:** Detached checkout at exact head SHA. The checkout is unique to this head — never reused from another run or dispatch. Define the reviewed revision as `(head SHA, base SHA, merge base)`.
+**Worktree:** Detached checkout at exact head SHA. The checkout is unique to this head: the one startup created for this run, never one left by another run or head. Define the reviewed revision as `(head SHA, base SHA, merge base)`.
 
 **Permissions:**
 | src/ | tests/ | spec.md | REVIEW.md | Can push? | Can approve? |
@@ -364,9 +364,9 @@ Before posting any comment, the loop controller searches the PR/MR/issue thread 
 
 ## Worktree Management
 
-- **Review and converge dispatches:** The first review dispatch uses the checkout pod startup created for the PR head (`.adlc/worktrees/factory-review-<sha7>/`, or the submodule folder for a child repo). After a fix push moves the head, the controller creates a new detached checkout at the new head SHA for each later dispatch (`adlc-cli workspace sync-mr <ref> <head-sha>`). Previous iteration's checkouts are discarded. Never reuse another dispatch's checkout — its tree moves under you mid-review.
+- **Review and converge dispatches:** The first review dispatch uses the checkout pod startup created for the PR head (`.adlc/worktrees/factory-review-<sha7>/`, or the submodule folder for a child repo). After a fix push moves the head, the controller moves the checkout to the new head SHA for each later dispatch (`adlc-cli workspace sync-mr <ref> <head-sha>`): a new detached worktree for the workspace's own repo, the same submodule folder moved in place for a child repo. Previous iteration's checkouts are discarded. Never reuse another dispatch's checkout — its tree moves under you mid-review.
 - **Fix dispatch:** Uses its own worktree with writeable src/. The worktree may persist across iterations if the loop controller passes the same worktree path to successive fix dispatches (same as factory-mission's worktree persistence under parent-held lease).
-- **Cleanup:** On loop exit (`DONE`, circuit-breaker trip, or `SPEC_CORRECTION_NEEDED`), all checkouts and worktrees are cleaned up. If a worktree holds unpushed work, it is retained and the path is reported.
+- **Cleanup:** On loop exit (`DONE`, circuit-breaker trip, or `SPEC_CORRECTION_NEEDED`), all checkouts and worktrees are cleaned up (a child repo's submodule folder stays; it is the submodule). If a worktree holds unpushed work, it is retained and the path is reported.
 
 ---
 

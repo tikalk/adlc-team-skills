@@ -63,7 +63,7 @@ The loop controller does **not** review, fix, or judge — it only orchestrates.
 
 **Identity:** Review Agent — own validated login.
 
-**Worktree:** Detached checkout at exact head SHA. The checkout is unique to this dispatch — never reused from another run or dispatch. Define the reviewed revision as `(head SHA, base SHA, merge base)`.
+**Worktree:** Detached checkout at exact head SHA. The checkout is unique to this head — never reused from another run or dispatch. Define the reviewed revision as `(head SHA, base SHA, merge base)`.
 
 **Permissions:**
 | src/ | tests/ | spec.md | REVIEW.md | Can push? | Can approve? |

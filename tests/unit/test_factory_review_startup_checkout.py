@@ -35,3 +35,9 @@ def test_other_worktrees_are_off_limits_and_invariants_kept():
 
 def test_project_outside_the_workspace_stops():
     assert "startup made no checkout: stop and report it" in step2()
+
+
+def test_loop_and_rereview_text_matches_startup_checkouts():
+    loop = (Path(__file__).parent.parent.parent / "skills/factory/factory-review/references/review-loop.md").read_text()
+    assert "Never reuse a checkout left by another run or head" in loop
+    assert "pod startup creates the checkout for the new head" in SKILL

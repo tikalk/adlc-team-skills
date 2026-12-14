@@ -28,20 +28,30 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# True for a value that only means something on one machine: /…, ~… or C:…
+function Test-MachinePath {
+  param([string]$Value)
+  return $Value -match '^([/\\~]|[A-Za-z]:)'
+}
+
+# The team_ai_directives stored in a JSON file; "" when unset or unreadable.
+function Get-TeamAiDirectivesValue {
+  param([string]$File)
+  try { $v = (Get-Content $File -Raw -ErrorAction Stop | ConvertFrom-Json).team_ai_directives } catch { return "" }
+  if (-not $v -or $v -eq "null") { return "" }
+  return $v
+}
+
 # Returns team_ai_directives from the untracked .adlc/init-options.local.json,
 # else from the tracked .adlc/init-options.json; "" when unset. A relative value
 # is relative to the project root; with -Resolve it is returned absolute
-# (rooted and ~ values are returned as stored).
+# (a machine path is returned as stored).
 function Read-TeamAiDirectives {
   param([string]$Root, [bool]$Resolve = $true)
   foreach ($name in 'init-options.local.json', 'init-options.json') {
-    $f = Join-Path $Root ".adlc" $name
-    if (-not (Test-Path $f)) { continue }
-    try {
-      $v = (Get-Content $f -Raw | ConvertFrom-Json).team_ai_directives
-    } catch { continue }
-    if (-not $v -or $v -eq "null") { continue }
-    if ($Resolve -and -not ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~'))) {
+    $v = Get-TeamAiDirectivesValue (Join-Path $Root ".adlc" $name)
+    if (-not $v) { continue }
+    if ($Resolve -and -not (Test-MachinePath $v)) {
       $v = Join-Path $Root ($v -replace '^\./', '')
     }
     return $v
@@ -63,14 +73,26 @@ function Get-PhysicalPath {
   return $cur
 }
 
-# Removes team_ai_directives from a JSON object file when $When is true for its
-# current value; other keys are kept.
+# $Path relative to the project root, with "/" separators ("." for the root
+# itself); $null when it is not an absolute path inside it.
+function Get-ProjectRelativePath {
+  param([string]$Path, [string]$Root)
+  if (-not [System.IO.Path]::IsPathRooted($Path)) { return $null }
+  foreach ($r in (Get-PhysicalPath $Root), $Root) {
+    $rel = [System.IO.Path]::GetRelativePath($r, $Path)
+    if ($rel -ne '..' -and -not $rel.StartsWith("..$([System.IO.Path]::DirectorySeparatorChar)") -and -not [System.IO.Path]::IsPathRooted($rel)) {
+      return $rel -replace '\\', '/'
+    }
+  }
+  return $null
+}
+
+# Removes team_ai_directives from a JSON object file; other keys are kept.
 function Remove-TeamAiDirectivesKey {
-  param([string]$File, [scriptblock]$When)
+  param([string]$File)
   if (-not (Test-Path $File)) { return }
   try { $cfg = Get-Content $File -Raw | ConvertFrom-Json -AsHashtable } catch { return }
   if ($cfg -isnot [hashtable] -or -not $cfg.ContainsKey("team_ai_directives")) { return }
-  if (-not (& $When $cfg["team_ai_directives"])) { return }
   $cfg.Remove("team_ai_directives")
   $cfg | ConvertTo-Json -Depth 10 | Set-Content -Path $File -Encoding UTF8
 }
@@ -244,14 +266,12 @@ function Invoke-TeamAiDirectivesWire {
       exit 1
     }
   }
-  $rootReal = Get-PhysicalPath $ProjectRoot
-  $rel = [System.IO.Path]::GetRelativePath($rootReal, $abs)
-  if (-not ($rel -eq '..' -or $rel.StartsWith("..$([System.IO.Path]::DirectorySeparatorChar)")) -and -not [System.IO.Path]::IsPathRooted($rel)) {
+  $stored = Get-ProjectRelativePath -Path $abs -Root $ProjectRoot
+  if ($null -ne $stored) {
     # inside the project: project-relative path in the tracked file
-    $stored = $rel -replace '\\', '/'
     Set-TeamAiDirectivesKey -File $InitOptions -Value $stored
     # a stale local override would shadow the new tracked value
-    Remove-TeamAiDirectivesKey -File $LocalOptions -When { $true }
+    Remove-TeamAiDirectivesKey -File $LocalOptions
   } else {
     # outside the project: absolute path in the untracked local file only
     $stored = $abs
@@ -262,7 +282,8 @@ function Invoke-TeamAiDirectivesWire {
     Set-TeamAiDirectivesKey -File $LocalOptions -Value $stored
     # drop a machine path (or opt-out marker) left in the tracked file; a
     # relative value is valid for the whole team and stays
-    Remove-TeamAiDirectivesKey -File $InitOptions -When { param($v) -not $v -or $v -match '^(/|~|[A-Za-z]:)' }
+    $old = Get-TeamAiDirectivesValue $InitOptions
+    if (-not $old -or (Test-MachinePath $old)) { Remove-TeamAiDirectivesKey -File $InitOptions }
     git -C $ProjectRoot check-ignore -q ".adlc/init-options.local.json" 2>$null
     if ($LASTEXITCODE -eq 1) {
       Write-Warning ".adlc/init-options.local.json is not git-ignored — add it to .gitignore so the machine path is not committed"
@@ -493,13 +514,8 @@ function Invoke-ProjectAgentsInjection {
   param([string]$ProjectRoot = ".")
 
   # AGENTS.md is shared: the tracked file's relative value beats a personal override
-  $TeamDirective = ""
-  try {
-    $Tracked = (Get-Content (Join-Path $ProjectRoot ".adlc" "init-options.json") -Raw -ErrorAction Stop | ConvertFrom-Json).team_ai_directives
-    if ($Tracked -and $Tracked -ne "null" -and -not ([System.IO.Path]::IsPathRooted($Tracked) -or $Tracked.StartsWith('~'))) {
-      $TeamDirective = $Tracked
-    }
-  } catch { }
+  $TeamDirective = Get-TeamAiDirectivesValue (Join-Path $ProjectRoot ".adlc" "init-options.json")
+  if (Test-MachinePath $TeamDirective) { $TeamDirective = "" }
   if (-not $TeamDirective) {
     $TeamDirective = Read-TeamAiDirectives -Root $ProjectRoot -Resolve $false
   }
@@ -511,18 +527,14 @@ function Invoke-ProjectAgentsInjection {
 
   # Fallback to default path
   if (-not $TeamDirective) {
-    $TeamDirective = Join-Path $ProjectRoot "team-ai-directives"
+    $TeamDirective = "team-ai-directives"
   }
 
   # AGENTS.md is tracked: never write a machine path into it
-  foreach ($r in (Get-PhysicalPath $ProjectRoot), $ProjectRoot) {
-    if ($TeamDirective -eq $r) { $TeamDirective = "." }
-    elseif ($TeamDirective.StartsWith($r + [System.IO.Path]::DirectorySeparatorChar)) {
-      $TeamDirective = $TeamDirective.Substring($r.Length + 1) -replace '\\', '/'
-    }
-  }
+  $Rel = Get-ProjectRelativePath -Path $TeamDirective -Root $ProjectRoot
+  if ($null -ne $Rel) { $TeamDirective = $Rel }
   $Where = "at ``$TeamDirective``"
-  if ([System.IO.Path]::IsPathRooted($TeamDirective) -or $TeamDirective.StartsWith('~')) {
+  if (Test-MachinePath $TeamDirective) {
     $Where = "outside this project (this machine's path: ``TEAM_AI_DIRECTIVES`` or ``.adlc/init-options.local.json``)"
   }
 

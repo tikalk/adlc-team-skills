@@ -114,19 +114,45 @@ validate_structure_cli() {
   return 0
 }
 
+# True for a value that only means something on one machine: /…, ~… or C:…
+is_machine_path() {
+  case "$1" in /*|'~'*|[A-Za-z]:*) return 0 ;; esac
+  return 1
+}
+
+# Prints $1 relative to the project root $2 ("." for the root itself);
+# fails when $1 is not inside it.
+project_relative() {
+  local path="$1" root
+  for root in "$(cd "$2" && pwd -P)" "$2"; do
+    case "$path" in
+      "$root") echo "."; return 0 ;;
+      "$root"/*) printf '%s\n' "${path#"$root"/}"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Prints the team_ai_directives stored in JSON file $1; nothing when unset.
+td_value() {
+  local v
+  v=$(jq -r '.team_ai_directives // empty' "$1" 2>/dev/null || true)
+  [[ "$v" == "null" ]] || printf '%s' "$v"
+}
+
 # Prints team_ai_directives from the untracked .adlc/init-options.local.json,
 # else from the tracked .adlc/init-options.json; prints nothing when unset.
 # A relative value is relative to the project root; with $2 = 1 it is printed
-# absolute (absolute, ~ and drive-letter values are always printed as stored).
+# absolute (a machine path is always printed as stored).
 read_team_ai_directives() {
   local root="$1" resolve="${2:-1}" f v
   for f in "${root}/.adlc/init-options.local.json" "${root}/.adlc/init-options.json"; do
     [[ -f "$f" ]] || continue
     require_jq || return 1
-    v=$(jq -r '.team_ai_directives // empty' "$f" 2>/dev/null || true)
-    [[ -n "$v" && "$v" != "null" ]] || continue
-    if [[ "$resolve" == 1 ]]; then
-      case "$v" in /*|'~'*|[A-Za-z]:*) ;; *) v="${root}/${v#./}" ;; esac
+    v=$(td_value "$f")
+    [[ -n "$v" ]] || continue
+    if [[ "$resolve" == 1 ]] && ! is_machine_path "$v"; then
+      v="${root}/${v#./}"
     fi
     printf '%s\n' "$v"
     return 0
@@ -149,12 +175,11 @@ set_team_ai_directives_key() {
   rm -f "${f}.tmp"
 }
 
-# Removes .team_ai_directives from a JSON object file when the jq condition $2
-# holds for its current value; other keys and the file mode are kept.
+# Removes .team_ai_directives from a JSON object file; other keys and the file
+# mode are kept.
 del_team_ai_directives_key() {
-  local f="$1" when="$2"
-  [[ -f "$f" ]] || return 0
-  jq -e "has(\"team_ai_directives\") and (.team_ai_directives | ${when})" "$f" >/dev/null 2>&1 || return 0
+  local f="$1"
+  jq -e 'type == "object" and has("team_ai_directives")' "$f" >/dev/null 2>&1 || return 0
   jq 'del(.team_ai_directives)' "$f" > "${f}.tmp" && cat "${f}.tmp" > "$f"
   rm -f "${f}.tmp"
 }
@@ -205,15 +230,11 @@ wire_team_ai_directives() {
     return 1
   fi
   local local_path="${init_dir}/init-options.local.json"
-  local root_real stored
-  root_real="$(cd "$project_root" && pwd -P)"
-  if [[ "$abs" == "$root_real" || "$abs" == "$root_real"/* ]]; then
-    stored="${abs#"$root_real"}"
-    stored="${stored#/}"
-    stored="${stored:-.}"
+  local stored old
+  if stored=$(project_relative "$abs" "$project_root"); then
     set_team_ai_directives_key "$init_path" "$stored" || return 1
     # a stale local override would shadow the new tracked value
-    del_team_ai_directives_key "$local_path" 'true'
+    del_team_ai_directives_key "$local_path"
   else
     stored="$abs"
     # the tracked file must exist (team-boot reads it first)
@@ -221,7 +242,10 @@ wire_team_ai_directives() {
     set_team_ai_directives_key "$local_path" "$stored" || return 1
     # drop a machine path (or opt-out marker) left in the tracked file; a
     # relative value is valid for the whole team and stays
-    del_team_ai_directives_key "$init_path" '. == null or . == "" or (type == "string" and test("^(/|~|[A-Za-z]:)"))'
+    old=$(td_value "$init_path")
+    if [[ -z "$old" ]] || is_machine_path "$old"; then
+      del_team_ai_directives_key "$init_path"
+    fi
     if (cd "$project_root" && git check-ignore -q ".adlc/init-options.local.json"; [[ $? -eq 1 ]]); then
       echo "WARN: .adlc/init-options.local.json is not git-ignored — add it to .gitignore so the machine path is not committed" >&2
     fi
@@ -478,10 +502,8 @@ inject_project_agents() {
   # Resolve team_ai_directives if not provided
   if [[ -z "$team_directive" ]]; then
     # AGENTS.md is shared: the tracked file's relative value beats a personal override
-    team_directive=$(jq -r '.team_ai_directives // empty' "${project_root}/.adlc/init-options.json" 2>/dev/null || true)
-    case "$team_directive" in
-      null|/*|'~'*|[A-Za-z]:*) team_directive="" ;;
-    esac
+    team_directive=$(td_value "${project_root}/.adlc/init-options.json")
+    if is_machine_path "$team_directive"; then team_directive=""; fi
   fi
   if [[ -z "$team_directive" ]]; then
     team_directive=$(read_team_ai_directives "$project_root" 0) || return 1
@@ -494,21 +516,17 @@ inject_project_agents() {
 
   # Fallback to default path
   if [[ -z "$team_directive" ]]; then
-    team_directive="${project_root}/team-ai-directives"
+    team_directive="team-ai-directives"
   fi
 
   # AGENTS.md is tracked: never write a machine path into it.
-  local root_real where
-  root_real="$(cd "$project_root" && pwd -P)"
-  case "$team_directive" in
-    "$root_real"|"$project_root") team_directive="." ;;
-    "$root_real"/*) team_directive="${team_directive#"$root_real"/}" ;;
-    "$project_root"/*) team_directive="${team_directive#"$project_root"/}" ;;
-  esac
-  case "$team_directive" in
-    /*|'~'*|[A-Za-z]:*) where="outside this project (this machine's path: \`TEAM_AI_DIRECTIVES\` or \`.adlc/init-options.local.json\`)" ;;
-    *) where="at \`${team_directive}\`" ;;
-  esac
+  local rel where
+  if rel=$(project_relative "$team_directive" "$project_root"); then team_directive="$rel"; fi
+  if is_machine_path "$team_directive"; then
+    where="outside this project (this machine's path: \`TEAM_AI_DIRECTIVES\` or \`.adlc/init-options.local.json\`)"
+  else
+    where="at \`${team_directive}\`"
+  fi
 
   local agents_file="${project_root}/AGENTS.md"
   local marker_start="<!-- TEAM_AI_DIRECTIVES START -->"

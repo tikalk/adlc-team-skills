@@ -40,7 +40,8 @@ Two sides, two repos:
 **`team-boot`'s `scripts/boot.sh` / `boot.ps1`** — the handler:
 
 - **Input**: CWD = project root; reads `.adlc/init-options.json`
-  (relative path) and resolves `team_ai_directives`.
+  (relative path), preferring the untracked `.adlc/init-options.local.json`,
+  and resolves `team_ai_directives` (`TEAM_AI_DIRECTIVES` overrides both).
 - **Output** (stdout): the lean directives index wrapped in
   `<EXTREMELY_IMPORTANT>` tags — constitution titles, scope counts, the CDR
   count + topic map with one "Use when" trigger per record (no CDR rows), the skills registry, MCP servers and

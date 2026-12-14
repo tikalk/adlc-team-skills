@@ -3,8 +3,9 @@
 These flags are the non-interactive half of the team-setup skill. They let a
 headless caller (adlc-cli `team setup --directives <path>`) run the skill's
 Mode 2 (point to existing local path) without an LLM session: the script
-validates the team-ai-directives structure and writes the absolute path into
-.adlc/init-options.json. The interactive skill (mode selection + confirmation)
+validates the team-ai-directives structure and records where it is: a project-relative
+path in .adlc/init-options.json when inside the project, else the absolute path in the
+untracked .adlc/init-options.local.json (portability: test_init_options_portable.py). The interactive skill (mode selection + confirmation)
 stays the in-session path; the script is the single source of the validation
 and wiring logic for both.
 
@@ -12,8 +13,8 @@ Pins:
 - bash + powershell twins expose the same flags (twin parity).
 - --validate: exit 0 for a complete structure, exit 1 with MISSING lines for an
   incomplete one.
-- --wire: merges team_ai_directives (absolute path) into an existing
-  .adlc/init-options.json without clobbering other keys; refuses an invalid
+- --wire: merges team_ai_directives into an existing init-options file
+  (tracked when inside the project, local when outside) without clobbering other keys; refuses an invalid
   structure without writing; rejects a nonexistent directory.
 """
 
@@ -110,7 +111,7 @@ def test_validate_rejects_incomplete_structure(tmp_path):
 
 
 @pytest.mark.requires_bash
-def test_wire_writes_absolute_path_and_preserves_existing_keys(tmp_path):
+def test_wire_outside_project_writes_absolute_path_to_local_file_and_preserves_existing_keys(tmp_path):
     d = _make_valid_directives(tmp_path)
     project = tmp_path / "proj"
     (project / ".adlc").mkdir(parents=True)
@@ -121,10 +122,13 @@ def test_wire_writes_absolute_path_and_preserves_existing_keys(tmp_path):
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
     assert f"WIRED team_ai_directives={d.resolve()}" in r.stdout
 
+    # outside the project: the machine path stays out of the tracked file
     cfg = json.loads(init.read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert "team_ai_directives" not in cfg
     assert cfg["agent"] == "opencode", "existing keys must survive the merge"
     assert cfg["skills_source"] == "tikalk/adlc-team-skills"
+    local = json.loads((project / ".adlc" / "init-options.local.json").read_text())
+    assert local["team_ai_directives"] == str(d.resolve())
 
 
 @pytest.mark.requires_bash
@@ -135,7 +139,8 @@ def test_wire_creates_missing_init_options(tmp_path):
 
     r = _run_bash(["--wire", str(d)], cwd=project, project_root=project)
     assert r.returncode == 0, r.stderr
-    cfg = json.loads((project / ".adlc" / "init-options.json").read_text())
+    assert json.loads((project / ".adlc" / "init-options.json").read_text()) == {}
+    cfg = json.loads((project / ".adlc" / "init-options.local.json").read_text())
     assert cfg["team_ai_directives"] == str(d.resolve())
 
 
@@ -212,7 +217,7 @@ def test_wire_without_project_root_falls_back(tmp_path):
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
     assert "unbound variable" not in r.stderr
     assert f"WIRED team_ai_directives={d.resolve()}" in r.stdout
-    cfg = json.loads((project / ".adlc" / "init-options.json").read_text())
+    cfg = json.loads((project / ".adlc" / "init-options.local.json").read_text())
     assert cfg["team_ai_directives"] == str(d.resolve())
 
 
@@ -227,7 +232,7 @@ def test_wire_resolves_symlinked_directives(tmp_path):
 
     r = _run_bash(["--wire", str(link)], cwd=project, project_root=project)
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
-    cfg = json.loads((project / ".adlc" / "init-options.json").read_text())
+    cfg = json.loads((project / ".adlc" / "init-options.local.json").read_text())
     assert cfg["team_ai_directives"] == str(d.resolve())
 
 
@@ -254,8 +259,10 @@ def test_powershell_wire_matches_bash_contract(tmp_path):
     )
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
     cfg = json.loads(init.read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert "team_ai_directives" not in cfg
     assert cfg["agent"] == "opencode"
+    local = json.loads((project / ".adlc" / "init-options.local.json").read_text())
+    assert local["team_ai_directives"] == str(d.resolve())
 
 
 # ── inject/uninstall regression (PR #133 review Important 1+2, Nit 1) ──

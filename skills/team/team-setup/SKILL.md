@@ -21,7 +21,7 @@ The skill is non-destructive: it never overwrites existing files or directories.
 - Your team already has a directives repo on GitHub and you want to clone it locally.
 - You have a local team AI directives directory already (e.g., from a previous project) and want to wire it up.
 - You're unsure whether the team AI directives is already configured and want a quick check.
-- When the project isn't yet wired to a team AI directives (no `.adlc/init-options.json` `team_ai_directives` field).
+- When the project isn't yet wired to a team AI directives (no `team_ai_directives` value anywhere, see Where the path is stored).
 - Automatically via `team-boot` when it detects an unconfigured project at session start (self-install).
 
 ## Decline Handling (when model-invoked by team-boot)
@@ -68,7 +68,7 @@ If any value fails validation, report which value and why, and re-ask. Never
 interpolate a user value into a Python/eval source string — pass it through the
 environment (see Mode 2).
 
-**Fast path:** if `.adlc/init-options.json` already contains a valid `team_ai_directives` path, skip to Mode 4 (Already Configured) — do not re-clone, re-point, or re-scaffold.
+**Fast path:** if `team_ai_directives` already resolves to a valid path (see Where the path is stored), skip to Mode 4 (Already Configured) — do not re-clone, re-point, or re-scaffold.
 
 ### Modes at a Glance
 
@@ -123,17 +123,16 @@ setup --directives <path>`) run the same checks without an LLM session:
 - `scripts/powershell/team-helpers.ps1 [-Validate DIR] [-Wire DIR]`
 
 `--validate DIR` runs the Verification structure check (exit 0 when complete,
-exit 1 with `MISSING:` lines when not). `--wire DIR` validates, then merges
-the absolute path into the project's `.adlc/init-options.json` as
+exit 1 with `MISSING:` lines when not). `--wire DIR` validates, then records
 `team_ai_directives` (existing keys preserved; refuses to wire an invalid
-structure). Both twins behave identically. Interactive sessions still go
+structure; see Where the path is stored). Both twins behave identically. Interactive sessions still go
 through Mode Selection above; the in-session path and the headless path share
 the same implementation.
 ### Post-Setup Configuration
 
 After any mode completes successfully, update the project configuration:
 
-1. Write `team_ai_directives` to `.adlc/init-options.json`
+1. Record the path with `--wire` (see Where the path is stored)
 2. Verify the team AI directives is accessible by running a quick health check:
    - `{TEAM_AI_DIRECTIVES}/context_modules/constitution.md` exists
    - `{TEAM_AI_DIRECTIVES}/.skills.json` exists and is valid JSON
@@ -142,6 +141,20 @@ After any mode completes successfully, update the project configuration:
 5. Install MCP config — copy-once contract (seed the project's `.mcp.json`
    only when absent; an existing project file wins and is never merged into)
    in `references/post-setup-mcp.md`.
+
+#### Where the path is stored
+
+`.adlc/init-options.json` is committed, so it must not hold a machine path.
+Readers resolve `team_ai_directives` in this order: the `TEAM_AI_DIRECTIVES`
+environment variable, then `.adlc/init-options.local.json` (untracked), then
+`.adlc/init-options.json`, then `<project>/team-ai-directives` (team-boot has no
+such default: with no value it asks for `/team-setup`). A relative value
+is relative to the project root; an absolute value (older projects) is used as
+is, so nothing needs migrating. `--wire` (above) picks the file: inside the
+project the relative path goes in the tracked file (and any stale local override
+is removed); outside it the absolute path goes in the local file, which the
+`.adlc/*` rule in the allowlist below already ignores (`--wire` warns when it
+does not).
 
 #### Gitignore Convention Check
 
@@ -187,7 +200,7 @@ never leave a wholesale `.adlc/` ignore in place (it would hide the tracked
 - **Pointing to a non-existent path** — Mode 2 validates the path exists before proceeding.
 - **Scaffolding without required dirs being writable** — Mode 3 creates directories with `mkdir -p` but will fail on permission errors; check permissions first.
 - **Skipping the `team_ai_directives` config write** — without this field in `init-options.json`, agents cannot discover the team AI directives.
-- **Using a relative path in `init-options.json`** — always resolve to an absolute path so the config is portable across working directories.
+- **Committing a machine path in `init-options.json`** — it is tracked, so an absolute path breaks every teammate's clone. Inside the project store it relative to the project root; outside it, store it only in the untracked `.adlc/init-options.local.json`. Use `--wire` rather than writing the key by hand.
 - **Skipping `git init` in Mode 3** — a scaffolded team AI directives without git cannot be used by `/team-levelup` (branch/commit/PR flow). Mode 3 runs `git init` automatically; if you skip it, run `git init` manually before `/team-levelup`.
 - **Skipping the project-level AGENTS.md injection** — without the `<!-- TEAM_AI_DIRECTIVES START -->` managed section in the project's `AGENTS.md`, agents without event support have no session-start instruction to load team context. The `.adlc/init-options.json` config alone is insufficient — it tells skills where the team AI directives is, but nothing tells the agent to check. (For agents with event support, the session-start hook injects the orientation regardless, but AGENTS.md remains the fallback and the source of the Team Context in Use output contract.)
 - **Interpolating user input into Python/shell source strings** — pass paths through the environment (`os.environ`) instead; string interpolation of `$ABSOLUTE_PATH` into a Python one-liner is a command-injection vector.
@@ -206,7 +219,7 @@ never leave a wholesale `.adlc/` ignore in place (it would hide the tracked
 - [ ] `{TEAM_AI_DIRECTIVES}/context_modules/examples/` exists.
 - [ ] `{TEAM_AI_DIRECTIVES}/CDR.md` exists.
 - [ ] `{TEAM_AI_DIRECTIVES}/.skills.json` exists and is valid JSON.
-- [ ] `.adlc/init-options.json` contains a `team_ai_directives` field with the absolute path.
+- [ ] `team_ai_directives` is set where it belongs: a project-relative path in `.adlc/init-options.json` (folder inside the project) or an absolute path in `.adlc/init-options.local.json` (folder outside it); the tracked file holds no machine-specific path, and `.adlc/init-options.local.json` is git-ignored.
 - [ ] `.gitignore` follows the layout allowlist (no wholesale `.adlc/` ignore; tracked exceptions `!.adlc/init-options.json`, `!.adlc/workspace.yml`, `!.adlc/drafts/`, `!.adlc/evals/`, `!.adlc/memory/evals/holdout.json` present).
 - [ ] Project-level `AGENTS.md` exists and contains the `<!-- TEAM_AI_DIRECTIVES START -->` managed section with the event-hook awareness note, fallback `team-boot` invocation, and the Team Context in Use output contract.
 - [ ] (Mode 3 only) `git rev-parse --is-inside-work-tree` succeeds inside `{TEAM_AI_DIRECTIVES}`.

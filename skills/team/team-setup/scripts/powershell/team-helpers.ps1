@@ -5,8 +5,9 @@
 #   -Json              Output path info as JSON (default: key=value)
 #   -Scaffold DIR      Create a fresh 11-file team AI directives scaffold at DIR
 #   -Validate DIR      Validate the team AI directives structure at DIR (exit 1 if incomplete)
-#   -Wire DIR          Validate DIR, then write team_ai_directives (absolute path) into
-#                      the project's .adlc/init-options.json — the deterministic Mode 2
+#   -Wire DIR          Validate DIR, then record team_ai_directives: project-relative in
+#                      .adlc/init-options.json, or (folder outside the project) absolute
+#                      in the untracked init-options.local.json — the deterministic Mode 2
 #                      wiring used headless (adlc-cli team setup --directives)
 #   -AgentsOnly DIR    Create only AGENTS.md at DIR (for repair use)
 #   -InjectAgents DIR  Inject team-boot directive into project-level AGENTS.md at DIR
@@ -27,6 +28,75 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Returns team_ai_directives from the untracked .adlc/init-options.local.json,
+# else from the tracked .adlc/init-options.json; "" when unset. A relative value
+# is relative to the project root; with -Resolve it is returned absolute
+# (rooted and ~ values are returned as stored).
+function Read-TeamAiDirectives {
+  param([string]$Root, [bool]$Resolve = $true)
+  foreach ($name in 'init-options.local.json', 'init-options.json') {
+    $f = Join-Path $Root ".adlc" $name
+    if (-not (Test-Path $f)) { continue }
+    try {
+      $v = (Get-Content $f -Raw | ConvertFrom-Json).team_ai_directives
+    } catch { continue }
+    if (-not $v -or $v -eq "null") { continue }
+    if ($Resolve -and -not ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~'))) {
+      $v = Join-Path $Root ($v -replace '^\./', '')
+    }
+    return $v
+  }
+  return ""
+}
+
+# Physical path with every symlinked segment resolved (the bash twin's `pwd -P`).
+function Get-PhysicalPath {
+  param([string]$Path)
+  $full = (Resolve-Path $Path).Path
+  $cur = [System.IO.Path]::GetPathRoot($full)
+  $seps = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+  foreach ($seg in $full.Substring($cur.Length).Split($seps, [System.StringSplitOptions]::RemoveEmptyEntries)) {
+    $cur = Join-Path $cur $seg
+    $target = [System.IO.Directory]::ResolveLinkTarget($cur, $true)
+    if ($target) { $cur = Get-PhysicalPath $target.FullName }
+  }
+  return $cur
+}
+
+# Removes team_ai_directives from a JSON object file when $When is true for its
+# current value; other keys are kept.
+function Remove-TeamAiDirectivesKey {
+  param([string]$File, [scriptblock]$When)
+  if (-not (Test-Path $File)) { return }
+  try { $cfg = Get-Content $File -Raw | ConvertFrom-Json -AsHashtable } catch { return }
+  if ($cfg -isnot [hashtable] -or -not $cfg.ContainsKey("team_ai_directives")) { return }
+  if (-not (& $When $cfg["team_ai_directives"])) { return }
+  $cfg.Remove("team_ai_directives")
+  $cfg | ConvertTo-Json -Depth 10 | Set-Content -Path $File -Encoding UTF8
+}
+
+# Sets team_ai_directives in a JSON object file (created as {} when missing).
+# Refuses a file that is not a JSON object.
+function Set-TeamAiDirectivesKey {
+  param([string]$File, [string]$Value)
+  $Config = @{}
+  if (Test-Path $File) {
+    try {
+      $raw = Get-Content $File -Raw
+      if ([string]::IsNullOrWhiteSpace($raw)) { throw "empty" }
+      $parsed = $raw | ConvertFrom-Json -AsHashtable
+      if ($parsed -isnot [hashtable]) { throw "not an object" }
+      $Config = $parsed
+    } catch {
+      Write-Error "$(Split-Path $File -Leaf) is not valid JSON or not an object — not wired"
+      exit 1
+    }
+  }
+  $Config["team_ai_directives"] = $Value
+  $null = New-Item -ItemType Directory -Force -Path (Split-Path $File)
+  $Config | ConvertTo-Json -Depth 10 | Set-Content -Path $File -Encoding UTF8
+}
+
 # 1. PATH RESOLUTION
 $ProjectRoot = if ($env:PROJECT_ROOT) { $env:PROJECT_ROOT } else {
   $gitRoot = git rev-parse --show-toplevel 2>$null
@@ -45,17 +115,9 @@ if ($env:TEAM_AI_DIRECTIVES) {
   $TeamAiDirectives = $env:TEAM_AI_DIRECTIVES
 }
 
-# 2. Check .adlc/init-options.json
+# 2. Check .adlc/init-options.local.json (untracked), then .adlc/init-options.json
 if (-not $TeamAiDirectives) {
-  $InitOptions = Join-Path $ProjectRoot ".adlc" "init-options.json"
-  if (Test-Path $InitOptions) {
-    try {
-      $Config = Get-Content $InitOptions -Raw | ConvertFrom-Json
-      if ($Config.team_ai_directives) {
-        $TeamAiDirectives = $Config.team_ai_directives
-      }
-    } catch {}
-  }
+  $TeamAiDirectives = Read-TeamAiDirectives -Root $ProjectRoot -Resolve $true
 }
 
 # 3. Fallback to default path
@@ -140,7 +202,8 @@ function Invoke-TeamAiDirectivesValidation {
 }
 
 # -Wire DIR — deterministic Mode 2 (point to existing local path): validate
-# the structure, then merge the absolute path into .adlc/init-options.json.
+# the structure, then record where it is: project-relative in the tracked file,
+# or absolute in the untracked init-options.local.json when outside the project.
 function Invoke-TeamAiDirectivesWire {
   param([string]$Dir)
   if (-not $Dir) {
@@ -152,7 +215,7 @@ function Invoke-TeamAiDirectivesWire {
     exit 1
   }
 
-  $abs = (Resolve-Path $Dir).Path
+  $abs = Get-PhysicalPath $Dir
 
   # NOTE: Test-TeamAiDirectivesStructure emits MISSING lines to the output
   # stream AND returns the count, so the call captures an array whose last
@@ -172,23 +235,40 @@ function Invoke-TeamAiDirectivesWire {
   }
 
   $InitOptions = Join-Path $ProjectRoot ".adlc" "init-options.json"
-  $Config = @{}
+  $LocalOptions = Join-Path $ProjectRoot ".adlc" "init-options.local.json"
   if (Test-Path $InitOptions) {
-    try {
-      $raw = Get-Content $InitOptions -Raw
-      if ([string]::IsNullOrWhiteSpace($raw)) { throw "empty" }
-      $parsed = $raw | ConvertFrom-Json -AsHashtable
-      if ($parsed -isnot [hashtable]) { throw "not an object" }
-      $Config = $parsed
-    } catch {
+    $ok = $false
+    try { $ok = (Get-Content $InitOptions -Raw | ConvertFrom-Json -AsHashtable) -is [hashtable] } catch {}
+    if (-not $ok) {
       Write-Error "init-options.json is not valid JSON or not an object — not wired"
       exit 1
     }
   }
-  $Config["team_ai_directives"] = $abs
-  $null = New-Item -ItemType Directory -Force -Path (Split-Path $InitOptions)
-  $Config | ConvertTo-Json -Depth 10 | Set-Content -Path $InitOptions -Encoding UTF8
-  Write-Output "WIRED team_ai_directives=${abs}"
+  $rootReal = Get-PhysicalPath $ProjectRoot
+  $rel = [System.IO.Path]::GetRelativePath($rootReal, $abs)
+  if (-not ($rel -eq '..' -or $rel.StartsWith("..$([System.IO.Path]::DirectorySeparatorChar)")) -and -not [System.IO.Path]::IsPathRooted($rel)) {
+    # inside the project: project-relative path in the tracked file
+    $stored = $rel -replace '\\', '/'
+    Set-TeamAiDirectivesKey -File $InitOptions -Value $stored
+    # a stale local override would shadow the new tracked value
+    Remove-TeamAiDirectivesKey -File $LocalOptions -When { $true }
+  } else {
+    # outside the project: absolute path in the untracked local file only
+    $stored = $abs
+    if (-not (Test-Path $InitOptions)) {
+      $null = New-Item -ItemType Directory -Force -Path (Split-Path $InitOptions)
+      '{}' | Set-Content -Path $InitOptions -Encoding UTF8
+    }
+    Set-TeamAiDirectivesKey -File $LocalOptions -Value $stored
+    # drop a machine path (or opt-out marker) left in the tracked file; a
+    # relative value is valid for the whole team and stays
+    Remove-TeamAiDirectivesKey -File $InitOptions -When { param($v) -not $v -or $v -match '^(/|~|[A-Za-z]:)' }
+    git -C $ProjectRoot check-ignore -q ".adlc/init-options.local.json" 2>$null
+    if ($LASTEXITCODE -eq 1) {
+      Write-Warning ".adlc/init-options.local.json is not git-ignored — add it to .gitignore so the machine path is not committed"
+    }
+  }
+  Write-Output "WIRED team_ai_directives=${stored}"
 }
 
 # 3. SCAFFOLD
@@ -412,17 +492,16 @@ The CDR.md file tracks approved context contributions. Update it when adding new
 function Invoke-ProjectAgentsInjection {
   param([string]$ProjectRoot = ".")
 
+  # AGENTS.md is shared: the tracked file's relative value beats a personal override
   $TeamDirective = ""
-
-  # Resolve team_ai_directives from .adlc/init-options.json
-  $InitOptions = Join-Path $ProjectRoot ".adlc" "init-options.json"
-  if (Test-Path $InitOptions) {
-    try {
-      $Config = Get-Content $InitOptions -Raw | ConvertFrom-Json
-      if ($Config.team_ai_directives) {
-        $TeamDirective = $Config.team_ai_directives
-      }
-    } catch {}
+  try {
+    $Tracked = (Get-Content (Join-Path $ProjectRoot ".adlc" "init-options.json") -Raw -ErrorAction Stop | ConvertFrom-Json).team_ai_directives
+    if ($Tracked -and $Tracked -ne "null" -and -not ([System.IO.Path]::IsPathRooted($Tracked) -or $Tracked.StartsWith('~'))) {
+      $TeamDirective = $Tracked
+    }
+  } catch { }
+  if (-not $TeamDirective) {
+    $TeamDirective = Read-TeamAiDirectives -Root $ProjectRoot -Resolve $false
   }
 
   # Fallback to env var
@@ -435,6 +514,18 @@ function Invoke-ProjectAgentsInjection {
     $TeamDirective = Join-Path $ProjectRoot "team-ai-directives"
   }
 
+  # AGENTS.md is tracked: never write a machine path into it
+  foreach ($r in (Get-PhysicalPath $ProjectRoot), $ProjectRoot) {
+    if ($TeamDirective -eq $r) { $TeamDirective = "." }
+    elseif ($TeamDirective.StartsWith($r + [System.IO.Path]::DirectorySeparatorChar)) {
+      $TeamDirective = $TeamDirective.Substring($r.Length + 1) -replace '\\', '/'
+    }
+  }
+  $Where = "at ``$TeamDirective``"
+  if ([System.IO.Path]::IsPathRooted($TeamDirective) -or $TeamDirective.StartsWith('~')) {
+    $Where = "outside this project (this machine's path: ``TEAM_AI_DIRECTIVES`` or ``.adlc/init-options.local.json``)"
+  }
+
   $AgentsFile = Join-Path $ProjectRoot "AGENTS.md"
   $MarkerStart = "<!-- TEAM_AI_DIRECTIVES START -->"
   $MarkerEnd = "<!-- TEAM_AI_DIRECTIVES END -->"
@@ -444,7 +535,7 @@ $MarkerStart
 <!-- team-boot-contract: lean-v1 -->
 # Team AI Directives
 
-This project is bound by the team AI directives repository at ``$TeamDirective``.
+This project is bound by the team AI directives repository $Where.
 
 team-boot runs automatically at session start via the event hook (for agents with event support), injecting a lean orientation into the first user message with the team constitution, scope counts, CDR topic map, skills registry, MCP servers, and pending decisions. The static contract below (Class Boots, Team Context & Decisions, Decision Capture) is not repeated in that injection — this section is its one home.
 

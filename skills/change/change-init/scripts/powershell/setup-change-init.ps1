@@ -35,11 +35,16 @@ function Resolve-TeamAiDirectives {
     param([string]$ProjectRoot)
     $td = $env:TEAM_AI_DIRECTIVES
     if ($td) { return $td }
-    $initOpts = Join-Path $ProjectRoot ".adlc/init-options.json"
-    if (Test-Path $initOpts) {
+    # local file (untracked) wins over the tracked one; a relative value is relative to the project root
+    foreach ($name in 'init-options.local.json', 'init-options.json') {
+        $initOpts = Join-Path $ProjectRoot ".adlc/$name"
+        if (-not (Test-Path $initOpts)) { continue }
         try {
-            $config = Get-Content $initOpts -Raw | ConvertFrom-Json
-            if ($config.team_ai_directives) { return $config.team_ai_directives }
+            $v = (Get-Content $initOpts -Raw | ConvertFrom-Json).team_ai_directives
+            if ($v) {
+                if ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~')) { return $v }
+                return (Join-Path $ProjectRoot ($v -replace '^\./', ''))
+            }
         } catch {}
     }
     return (Join-Path $ProjectRoot "team-ai-directives")

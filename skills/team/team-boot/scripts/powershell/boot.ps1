@@ -37,7 +37,7 @@ if ($env:ADLC_EVENT -eq "file_edited") {
 
 $INIT_FILE = ".adlc/init-options.json"
 
-if (-not (Test-Path $INIT_FILE)) {
+if (-not (Test-Path $INIT_FILE) -and -not $env:TEAM_AI_DIRECTIVES) {
     Write-Output "<EXTREMELY_IMPORTANT>"
     Write-Output "Team AI directives not configured for this project."
     Write-Output "Run /team-setup to wire in the team constitution, CDR index, PDR/ADR indexes, and skill registry."
@@ -45,11 +45,40 @@ if (-not (Test-Path $INIT_FILE)) {
     exit 0
 }
 
-$init = Get-Content "$INIT_FILE" -Raw | ConvertFrom-Json
-$TEAM_AI_DIRECTIVES = $init.team_ai_directives
+# The untracked local file (.adlc/init-options.local.json) wins over the tracked one.
+# The TEAM_AI_DIRECTIVES environment variable overrides both files.
+$TEAM_AI_DIRECTIVES = $env:TEAM_AI_DIRECTIVES
+$optedOut = $false
+if (-not $TEAM_AI_DIRECTIVES) {
+    foreach ($f in ".adlc/init-options.local.json", $INIT_FILE) {
+        if (-not (Test-Path $f)) { continue }
+        try { $cfg = Get-Content "$f" -Raw | ConvertFrom-Json } catch { continue }
+        if ($cfg.team_ai_directives) {
+            $TEAM_AI_DIRECTIVES = $cfg.team_ai_directives
+            break
+        }
+        if ($f -eq $INIT_FILE -and $cfg -and $cfg.PSObject.Properties.Name -contains 'team_ai_directives') { $optedOut = $true }
+    }
+}
 
-if (-not $TEAM_AI_DIRECTIVES -or $TEAM_AI_DIRECTIVES -eq "null") {
+# null marker (user opted out) stays silent
+if ($TEAM_AI_DIRECTIVES -eq "null" -or (-not $TEAM_AI_DIRECTIVES -and $optedOut)) {
     exit 0
+}
+
+if (-not $TEAM_AI_DIRECTIVES) {
+    # e.g. a folder outside the project lives in the untracked local file,
+    # which a new clone or git worktree does not have
+    Write-Output "<EXTREMELY_IMPORTANT>"
+    Write-Output "Team AI directives not configured on this checkout."
+    Write-Output "Run /team-setup (.adlc/init-options.local.json is not committed, so each clone and worktree needs its own)."
+    Write-Output "</EXTREMELY_IMPORTANT>"
+    exit 0
+}
+
+# A relative value is relative to the project root (the hook's working directory).
+if (-not ([System.IO.Path]::IsPathRooted($TEAM_AI_DIRECTIVES) -or $TEAM_AI_DIRECTIVES.StartsWith('~'))) {
+    $TEAM_AI_DIRECTIVES = Join-Path (Get-Location).Path ($TEAM_AI_DIRECTIVES -replace '^\./', '')
 }
 
 if (-not (Test-Path $TEAM_AI_DIRECTIVES)) {

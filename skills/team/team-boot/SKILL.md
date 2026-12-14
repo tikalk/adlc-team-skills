@@ -99,7 +99,10 @@ guard prevents double-injection. Agents whose adapters don't map
 
 1. Read `.adlc/init-options.json` from the current working directory.
    Do NOT walk up parent directories. Do NOT use glob, find, or any
-   file-search tool to locate it.
+   file-search tool to locate it. Also read
+   `.adlc/init-options.local.json` there when it exists: its
+   `team_ai_directives` wins, and `TEAM_AI_DIRECTIVES` in the environment
+   wins over both. A relative value is relative to that directory.
 2. If unconfigured (missing, `null`, or path doesn't exist): invoke the
    `team-setup` skill.
 3. If the `factory-setup` skill is installed in this session and no

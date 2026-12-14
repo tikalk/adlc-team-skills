@@ -98,15 +98,15 @@ Execute all eight checks below. Each check prints a status line. If any check is
 
 #### Check 1: Team AI Directives Configured
 
-1. Read `.adlc/init-options.json`
-2. Verify `team_ai_directives` field exists and points to valid path
+1. Read `.adlc/init-options.local.json` (if present) and `.adlc/init-options.json`
+2. Verify `team_ai_directives` is set and points to a valid path (`TEAM_AI_DIRECTIVES` env var wins, then the local file, then the tracked one; a relative value is relative to the project root)
 3. Check the team AI directives path exists
 
 Output: `[OK]` or `[FAIL]` with reason
 
 #### Check 2: Context Modules Exist
 
-1. Read `.adlc/init-options.json` → get team AI directives path
+1. Get the team AI directives path as in Check 1
 2. Verify:
    - `{TEAM_AI_DIRECTIVES}/context_modules/constitution.md`
    - `{TEAM_AI_DIRECTIVES}/context_modules/personas/`

@@ -626,6 +626,25 @@ After scanning, report:
 - Gaps identified
 - Assumptions made (to be validated in clarify phase)
 
+#### Phase 7.5: Repo-Store Enable (ADR-514, deliberate opt-in)
+
+A bare `docs/adlc/memory/adr/` presence is the repo opt-in marker — never
+create it silently, and never prompt a markerless repo. Offer this step only
+when the user asks to carry this repo's own architecture history:
+
+1. Create `REPO_ROOT/docs/adlc/memory/adr/` (bash: `mkdir -p`, PowerShell:
+   `New-Item -ItemType Directory -Force`) and print the commit-to-opt-in
+   notice: `No decision-record store found — initialized <path>; commit it
+   to opt <name> into repo-scoped memory.` — **commit the new dir** to
+   complete the opt-in.
+2. When the workspace store already holds records for this repo, print them
+   as **manual-move candidates** — copy only what the repo needs, then
+   commit. **Never move automatically.**
+3. The family-local helpers live with the sibling setup scripts (scope rule):
+   bash `enable_pdr_store` in product-init, bash/PowerShell `enable_chdr_store`
+   / `Enable-ChdrStore` in change-init — this skill uses a plain `mkdir`
+   because architect-init ships no setup script of its own.
+
 #### Phase 8: Validate with Clarify
 
 **Objective**: Validate brownfield findings with user

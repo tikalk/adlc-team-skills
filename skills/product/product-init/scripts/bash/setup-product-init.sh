@@ -141,6 +141,39 @@ mint_pdr_slug() {
     done
 }
 
+# enable_pdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in
+# (ADR-514 init-skill enable step): create the pdr family store dir in the
+# CURRENT repo and say to commit it. When the workspace store already holds
+# records for this repo, print them as manual-move CANDIDATES — never move
+# automatically. Family-local to product-init (scope rule).
+enable_pdr_store() {
+    local repo="${1:?enable_pdr_store: repo root required}"
+    local workspace="${2:-}"
+    local store="$repo/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr"
+    if [[ ! -d "$store" ]]; then
+        mkdir -p "$store"
+        echo "No decision-record store found — initialized $store; commit it to opt $(basename "$repo") into repo-scoped memory." >&2
+    fi
+    if [[ -n "$workspace" && -d "$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr" ]]; then
+        local ws_store="$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr"
+        local candidates=()
+        while IFS= read -r -d '' f; do
+            candidates+=("$(basename "$f")")
+        done < <(find "$ws_store" -maxdepth 1 -type f -name "PDR-*.md" -print0 2>/dev/null)
+        while IFS= read -r -d '' f; do
+            candidates+=("$(basename "$f" | sed 's/^README-//; s/\.md$//')")
+        done < <(find "$ws_store" -maxdepth 1 -type f -name "README-*.md" -print0 2>/dev/null)
+        if [[ ${#candidates[@]} -gt 0 ]]; then
+            echo "Workspace store holds ${#candidates[@]} record(s) for manual move consideration:" >&2
+            local c
+            for c in "${candidates[@]}"; do
+                echo "  - $c (manual move: copy $ws_store/<file> into $store/, then commit)" >&2
+            done
+            echo "Nothing was moved automatically — copy only what this repo needs." >&2
+        fi
+    fi
+}
+
 FEATURE_AREAS=$(detect_feature_areas)
 ID_ALLOCATION="slug"
 

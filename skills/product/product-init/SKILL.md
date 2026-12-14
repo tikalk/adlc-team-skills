@@ -62,6 +62,22 @@ mkdir -p "{REPO_ROOT}/.adlc/drafts/pdr"
 mkdir -p "{REPO_ROOT}/.adlc/product"
 ```
 
+### Phase 0.5: Repo-Store Enable (ADR-514, deliberate opt-in)
+
+A bare `docs/adlc/memory/pdr/` presence is the repo opt-in marker — never
+create it silently, and never prompt a markerless repo. Offer this step only
+when the user asks to carry this repo's own product history:
+
+1. Run `enable_pdr_store "$REPO_ROOT" "$WORKSPACE_ROOT"` (bash:
+   `scripts/bash/setup-product-init.sh`; PowerShell: `Enable-PdrStore` in
+   `scripts/powershell/setup-product-init.ps1`), where `WORKSPACE_ROOT` is
+   the workspace root when inside one (else omit).
+2. The helper creates `REPO_ROOT/docs/adlc/memory/pdr/` and prints the
+   commit-to-opt-in notice — **commit the new dir** to complete the opt-in.
+3. When the workspace store already holds records for this repo, the helper
+   prints them as **manual-move candidates** — copy only what the repo needs,
+   then commit. **Never move automatically.**
+
 ### Phase 1: Feature-Area Detection
 
 Detect feature-areas from **three sources**:

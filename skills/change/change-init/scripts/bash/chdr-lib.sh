@@ -110,6 +110,40 @@ ensure_memory_store() {
     fi
 }
 
+# enable_chdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in
+# (ADR-514 init-skill enable step): create the chdr family store dir in the
+# CURRENT repo and say to commit it. When the workspace store already holds
+# records for this repo, print them as manual-move CANDIDATES — never move
+# automatically. Same contract as the copy in setup-change-init.sh (init
+# entry point); keep both byte-identical.
+enable_chdr_store() {
+    local repo="${1:?enable_chdr_store: repo root required}"
+    local workspace="${2:-}"
+    local store="$repo/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr"
+    if [[ ! -d "$store" ]]; then
+        mkdir -p "$store"
+        echo "No decision-record store found — initialized $store; commit it to opt $(basename "$repo") into repo-scoped memory." >&2
+    fi
+    if [[ -n "$workspace" && -d "$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr" ]]; then
+        local ws_store="$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr"
+        local candidates=()
+        while IFS= read -r -d '' f; do
+            candidates+=("$(basename "$f")")
+        done < <(find "$ws_store" -maxdepth 1 -type f -name "ChDR-*.md" -print0 2>/dev/null)
+        while IFS= read -r -d '' f; do
+            candidates+=("$(basename "$f" | sed 's/^README-//; s/\.md$//')")
+        done < <(find "$ws_store" -maxdepth 1 -type f -name "README-*.md" -print0 2>/dev/null)
+        if [[ ${#candidates[@]} -gt 0 ]]; then
+            echo "Workspace store holds ${#candidates[@]} record(s) for manual move consideration:" >&2
+            local c
+            for c in "${candidates[@]}"; do
+                echo "  - $c (manual move: copy $ws_store/<file> into $store/, then commit)" >&2
+            done
+            echo "Nothing was moved automatically — copy only what this repo needs." >&2
+        fi
+    fi
+}
+
 if [ -z "${MEMORY_ROOT:-}" ]; then
     MEMORY_ROOT="$(resolve_memory_root)"
 fi

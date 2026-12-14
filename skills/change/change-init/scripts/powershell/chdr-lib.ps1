@@ -94,6 +94,28 @@ function Ensure-MemoryStore {
     }
 }
 
+function Enable-ChdrStore {
+    param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { throw "Enable-ChdrStore: repo root required" }
+    $store = Join-Path $Repo "$DOCS_ADLC_MEMORY/chdr"
+    if (-not (Test-Path $store)) {
+        New-Item -ItemType Directory -Path $store -Force | Out-Null
+        $name = Split-Path $Repo -Leaf
+        [Console]::Error.WriteLine("No decision-record store found — initialized $store; commit it to opt $name into repo-scoped memory.")
+    }
+    if ($Workspace -and (Test-Path (Join-Path $Workspace "$DOCS_ADLC_MEMORY/chdr"))) {
+        $wsStore = Join-Path $Workspace "$DOCS_ADLC_MEMORY/chdr"
+        $candidates = @(Get-ChildItem -Path $wsStore -Filter "ChDR-*.md" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) + @(Get-ChildItem -Path $wsStore -Filter "README-*.md" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName -replace '^README-','' })
+        if ($candidates.Count -gt 0) {
+            [Console]::Error.WriteLine("Workspace store holds $($candidates.Count) record(s) for manual move consideration:")
+            foreach ($c in $candidates) {
+                [Console]::Error.WriteLine("  - $c (manual move: copy $wsStore/<file> into $store/, then commit)")
+            }
+            [Console]::Error.WriteLine("Nothing was moved automatically — copy only what this repo needs.")
+        }
+    }
+}
+
 if (-not $MEMORY_ROOT) { $MEMORY_ROOT = Resolve-MemoryRoot }
 
 # ============================================================================

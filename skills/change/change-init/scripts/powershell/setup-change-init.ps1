@@ -88,6 +88,31 @@ $IdAllocation = "slug"
 $ExistingChdrs = @(Get-ChildItem -Path $ChdrDraftsDir -Filter "ChDR-*.md" -ErrorAction SilentlyContinue).Count
 $TdConfigured = if (Test-Path $TeamAiDirectives) { "true" } else { "false" }
 
+# Deliberate repo-store enable step (ADR-514) — family-local twin of
+# Enable-ChdrStore in chdr-lib.ps1 (init entry point; same contract).
+function Enable-ChdrStore {
+    param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { throw "Enable-ChdrStore: repo root required" }
+    $memBase = if ($DOCS_ADLC_MEMORY) { $DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
+    $store = Join-Path $Repo "$memBase/chdr"
+    if (-not (Test-Path $store)) {
+        New-Item -ItemType Directory -Path $store -Force | Out-Null
+        $name = Split-Path $Repo -Leaf
+        [Console]::Error.WriteLine("No decision-record store found — initialized $store; commit it to opt $name into repo-scoped memory.")
+    }
+    if ($Workspace -and (Test-Path (Join-Path $Workspace "$memBase/chdr"))) {
+        $wsStore = Join-Path $Workspace "$memBase/chdr"
+        $candidates = @(Get-ChildItem -Path $wsStore -Filter "ChDR-*.md" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) + @(Get-ChildItem -Path $wsStore -Filter "README-*.md" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName -replace '^README-','' })
+        if ($candidates.Count -gt 0) {
+            [Console]::Error.WriteLine("Workspace store holds $($candidates.Count) record(s) for manual move consideration:")
+            foreach ($c in $candidates) {
+                [Console]::Error.WriteLine("  - $c (manual move: copy $wsStore/<file> into $store/, then commit)")
+            }
+            [Console]::Error.WriteLine("Nothing was moved automatically — copy only what this repo needs.")
+        }
+    }
+}
+
 $output = @{
     REPO_ROOT = $projectRoot
     CHDR_DRAFTS_DIR = $ChdrDraftsDir

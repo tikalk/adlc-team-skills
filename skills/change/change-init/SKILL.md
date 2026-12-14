@@ -129,7 +129,7 @@ Run /team-init to scan current code instead.
 
 Exit cleanly (do not create empty drafts).
 
-#### Phase 1.5: Repo-Store Enable (ADR-514, deliberate opt-in)
+#### Phase 1.5: Repo-Store Enable (deliberate opt-in to a per-repo decision-record store)
 
 A bare `docs/adlc/memory/chdr/` presence is the repo opt-in marker — never
 create it silently, and never prompt a markerless repo. Offer this step only

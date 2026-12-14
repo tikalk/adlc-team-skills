@@ -58,7 +58,10 @@ pytestmark = pytest.mark.requires_bash
 
 
 def _git(repo: Path, *args):
-    subprocess.run(["git", *args], cwd=repo, capture_output=True, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=repo, capture_output=True, check=True)
 
 
 def _git_repo(path: Path) -> Path:
@@ -122,15 +125,19 @@ def workspace_with_history(tmp_path):
     (ws / ".gitmodules").write_text('[submodule "child"]\n', encoding="utf-8")
     child = _git_repo(ws / "child")
     (child / "src").mkdir()
+    (child / "src/main.txt").write_text("baseline\n", encoding="utf-8")
     for family in ("adr", "pdr", "chdr"):
         famdir = ws / "docs/adlc/memory" / family
         famdir.mkdir(parents=True)
         (famdir / f"README-{child.name}.md").write_text(
             f"# history for {child.name}\n", encoding="utf-8")
-    _git(ws, "add", "-A")
-    _git(ws, "commit", "-q", "-m", "workspace history")
+    # Commit the child first, and stage only workspace-owned paths: `git add -A`
+    # in the workspace would try to embed the nested child repo, which git
+    # refuses (exit 128) while the child has no commit checked out.
     _git(child, "add", "-A")
     _git(child, "commit", "-q", "-m", "child baseline")
+    _git(ws, "add", ".gitmodules", "docs")
+    _git(ws, "commit", "-q", "-m", "workspace history")
     return ws
 
 

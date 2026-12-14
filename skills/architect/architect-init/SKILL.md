@@ -626,7 +626,7 @@ After scanning, report:
 - Gaps identified
 - Assumptions made (to be validated in clarify phase)
 
-#### Phase 7.5: Repo-Store Enable (ADR-514, deliberate opt-in)
+#### Phase 7.5: Repo-Store Enable (deliberate opt-in to a per-repo decision-record store)
 
 A bare `docs/adlc/memory/adr/` presence is the repo opt-in marker — never
 create it silently, and never prompt a markerless repo. Offer this step only

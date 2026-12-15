@@ -637,9 +637,10 @@ when the user asks to carry this repo's own architecture history:
    notice: `No decision-record store found — initialized <path>; commit it
    to opt <name> into repo-scoped memory.` — **commit the new dir** to
    complete the opt-in.
-2. When the workspace store already holds records for this repo, print them
-   as **manual-move candidates** — copy only what the repo needs, then
-   commit. **Never move automatically.**
+2. When the workspace store holds records, print its path for **manual
+   review** — records carry no repo field, so they cannot be picked
+   automatically. Copy only what the repo needs, then commit. **Never move
+   automatically.**
 3. The family-local helpers live with the sibling setup scripts (scope rule):
    bash `enable_pdr_store` in product-init, bash/PowerShell `enable_chdr_store`
    / `Enable-ChdrStore` in change-init — this skill uses a plain `mkdir`

@@ -141,8 +141,9 @@ when the user asks to carry this repo's own change history:
    `WORKSPACE_ROOT` is the workspace root when inside one (else omit).
 2. The helper creates `REPO_ROOT/docs/adlc/memory/chdr/` and prints the
    commit-to-opt-in notice — **commit the new dir** to complete the opt-in.
-3. When the workspace store already holds records for this repo, the helper
-   prints them as **manual-move candidates** — copy only what the repo needs,
+3. When the workspace store holds records, the helper prints its path and
+   record count for **manual review** — records carry no repo field, so it
+   cannot pick this repo's records itself. Copy only what the repo needs,
    then commit. **Never move automatically.**
 
 #### Phase 2: Scan Window

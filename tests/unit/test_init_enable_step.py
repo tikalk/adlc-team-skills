@@ -5,8 +5,9 @@ Contract derived from the ADR's final behavior line:
 * Init skills (architect-init / product-init / change-init) gain the
   deliberate enable step: create the family store dir in the CURRENT repo
   (REPO_ROOT / docs/adlc/memory/<family>) and say to commit it. When
-  enabling a repo that has records in the workspace store, print candidates
-  for optional manual moves — never move automatically.
+  enabling a repo while the workspace store holds records, point at that
+  store for manual review — records carry no repo field, so they are never
+  listed or moved automatically.
 
 The three init skills stay family-local (scope rule): the ADRs' prose lives
 in each family's own SKILL.md, and the enable helpers live in each family's
@@ -15,9 +16,9 @@ own setup script. This test pins:
 1. Two-session fixture (the Success Criterion): enable (repo store created)
    then re-run resolution in the same repo → resolve_memory_root returns
    the REPO, not the workspace — no commits faked, the marker does the work.
-2. Fixture assertion: existing workspace-store records for the repo are
-   printed as manual-move CANDIDATES on stderr, and the fixture diff of the
-   workspace store is empty (nothing moved automatically).
+2. Fixture assertion: enabling prints a POINTER to the workspace store
+   (path + manual-move notice) on stderr without listing record names, and
+   the fixture diff of the workspace store is empty (nothing moved).
 3. Markerless repos are never prompted: a markerless child still resolves to
    the workspace root, and its init output names no enable step.
 4. No silent creation: every store creation emits the loud commit notice
@@ -167,9 +168,9 @@ def test_two_session_fixture_enable_then_resolve_repo(tmp_path, workspace_with_h
         f"session 2 must resolve the repo store, got {r.stdout.strip()!r}")
 
 
-def test_enable_prints_workspace_records_as_move_candidates(tmp_path, workspace_with_history):
-    """AC2+AC3: enabling prints the workspace-store records as CANDIDATES
-    and the workspace store diff stays empty — nothing moved."""
+def test_enable_points_at_workspace_store_without_listing(tmp_path, workspace_with_history):
+    """AC2+AC3: enabling points at the workspace store for manual review
+    (no per-record listing) and the workspace store diff stays empty."""
     ws = workspace_with_history
     child = ws / "child"
     before = sorted(str(p.relative_to(ws)) for p in (ws / "docs/adlc/memory").rglob("*"))
@@ -177,10 +178,12 @@ def test_enable_prints_workspace_records_as_move_candidates(tmp_path, workspace_
         'source "%s/skills/change/change-init/scripts/bash/chdr-lib.sh"; '
         'enable_chdr_store "%s" "%s"' % (ROOT, child, ws), child)
     assert r.returncode == 0, r.stderr
-    assert MOVE_CANDIDATES_NOTICE in r.stderr.lower() or "candidate" in r.stderr.lower(), (
-        f"enable must print move candidates, got: {r.stderr!r}")
-    assert f"README-{child.name}.md" in r.stderr, (
-        f"enable must name the workspace record, got: {r.stderr!r}")
+    assert MOVE_CANDIDATES_NOTICE in r.stderr.lower(), (
+        f"enable must print the manual-move notice, got: {r.stderr!r}")
+    assert str(ws / "docs/adlc/memory/chdr") in r.stderr, (
+        f"enable must point at the workspace store, got: {r.stderr!r}")
+    assert f"README-{child.name}" not in r.stderr, (
+        f"enable must not list records (no repo field to filter on): {r.stderr!r}")
     after = sorted(str(p.relative_to(ws)) for p in (ws / "docs/adlc/memory").rglob("*"))
     assert after == before, "workspace store must be untouched by enable"
     for family in ("adr", "pdr"):

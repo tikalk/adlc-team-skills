@@ -160,20 +160,13 @@ enable_chdr_store() {
     fi
     if [[ -n "$workspace" && -d "$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr" ]]; then
         local ws_store="$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr"
-        local candidates=()
-        while IFS= read -r -d '' f; do
-            candidates+=("$(basename "$f")")
-        done < <(find "$ws_store" -maxdepth 1 -type f -name "ChDR-*.md" -print0 2>/dev/null)
-        while IFS= read -r -d '' f; do
-            candidates+=("$(basename "$f" | sed 's/^README-//; s/\.md$//')")
-        done < <(find "$ws_store" -maxdepth 1 -type f -name "README-*.md" -print0 2>/dev/null)
-        if [[ ${#candidates[@]} -gt 0 ]]; then
-            echo "Workspace store holds ${#candidates[@]} record(s) for manual move consideration:" >&2
-            local c
-            for c in "${candidates[@]}"; do
-                echo "  - $c (manual move: copy $ws_store/<file> into $store/, then commit)" >&2
-            done
-            echo "Nothing was moved automatically — copy only what this repo needs." >&2
+        # Records carry no repo field, so the helper cannot tell which ones
+        # belong to this repo: point at the workspace store instead of listing.
+        local n
+        n=$(find "$ws_store" -maxdepth 1 -type f -name "*.md" ! -name "chdr.md" 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$n" -gt 0 ]]; then
+            echo "Workspace store $ws_store holds $n chdr record(s); review them there for $(basename "$repo")." >&2
+            echo "Manual move: copy only the records this repo needs into $store/, then commit. Nothing was moved automatically." >&2
         fi
     fi
 }

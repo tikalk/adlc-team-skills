@@ -28,11 +28,24 @@ die() { echo "two-sided-report: $*" >&2; exit 2; }
 need_file() { [ -f "$1" ] || die "missing $1"; }
 
 mutant_names_check() {
-    grep -i "check:[[:space:]]*$1" "$MUTANTS" >/dev/null 2>&1
+    grep -iE "check:[[:space:]]*$1[[:space:]]*$" "$MUTANTS" >/dev/null 2>&1
+}
+
+witness_alias() {
+    case "$1" in
+        check-verdict-head) echo "check-verdict-head" ;;
+        merge-risk-twin) echo "merge-risk-twin" ;;
+        merge-risk-band-line) echo "merge-risk-band-line" ;;
+        merge-risk) echo "merge-risk witness" ;;
+        verdict-schema-twin) echo "verdict-schema-twin" ;;
+        verdict-schema) echo "verdict-schema witness" ;;
+        *) echo "$1" ;;
+    esac
 }
 
 witness_names_check() {
-    grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' "$GOLDSET" 2>/dev/null | grep -i "$1" >/dev/null 2>&1
+    alias="$(witness_alias "$1")"
+    node -e 'const fs=require("fs");const g=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const a=(process.argv[2]||"").toLowerCase();const t=(g.cases||[]).map(c=>c.scenario||"").join("\n").toLowerCase();process.exit(t.includes(a)?0:1);' "$GOLDSET" "$alias" >/dev/null 2>&1
 }
 
 rest_as_unverified() {
@@ -100,7 +113,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --report) mode="report"; shift ;;
         --drill) [ "$#" -ge 2 ] || die "--drill requires a value"; drill="$2"; shift 2 ;;
-        --help|-h) sed -n '2,/^$/p' "$0" | sed 's/^# \?//'; exit 0 ;;
+        --help|-h) echo "usage: two-sided-report.sh --report | --drill <vacuous-seed|unreached-check>"; exit 0 ;;
         *) die "unknown argument '$1'" ;;
     esac
 done

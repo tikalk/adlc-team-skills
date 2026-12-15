@@ -14,13 +14,26 @@ $goldset = Join-Path $root 'evals/promptfoo/goldset.json'
 $firstSet = @('check-verdict-head','merge-risk','merge-risk-twin','verdict-schema','verdict-schema-twin','merge-risk-band-line')
 
 function NeedFile([string]$p) { if (-not (Test-Path $p)) { Fail "missing $p" } }
+function WitnessAlias([string]$c) {
+    switch ($c) {
+        'check-verdict-head' { return 'check-verdict-head' }
+        'merge-risk-twin' { return 'merge-risk-twin' }
+        'merge-risk-band-line' { return 'merge-risk-band-line' }
+        'merge-risk' { return 'merge-risk witness' }
+        'verdict-schema-twin' { return 'verdict-schema-twin' }
+        'verdict-schema' { return 'verdict-schema witness' }
+        default { return $c }
+    }
+}
 function MutantNames([string]$c) {
     $t = Get-Content -Raw $mutants
-    return $t -match "(?i)check:\s*$([regex]::Escape($c))"
+    return $t -match "(?im)^\s*-\s*check:\s*$([regex]::Escape($c))\s*$"
 }
 function WitnessNames([string]$c) {
-    $t = Get-Content -Raw $goldset
-    return $t -match "(?i)$([regex]::Escape($c))"
+    $a = WitnessAlias $c
+    $j = Get-Content -Raw $goldset | ConvertFrom-Json
+    $t = (($j.cases | ForEach-Object { $_.scenario }) -join "`n").ToLower()
+    return $t.Contains($a.ToLower())
 }
 function RestUnverified {
     '- pass: bugs — unverified (not yet retrofitted)'
@@ -80,7 +93,7 @@ while ($i -lt $args.Count) {
         if ($i + 1 -ge $args.Count) { Fail '--drill requires a value' }
         $drill = [string]$args[$i + 1]; $i += 2
     }
-    elseif ($f -eq '--help' -or $f -eq '-h') { Write-Output 'usage: two-sided-report.ps1 [--report] [--drill <vacuous-seed|unreached-check>]'; exit 0 }
+    elseif ($f -eq '--help' -or $f -eq '-h') { Write-Output 'usage: two-sided-report.ps1 --report | --drill <vacuous-seed|unreached-check>'; exit 0 }
     else { Fail "unknown argument '$f'" }
 }
 

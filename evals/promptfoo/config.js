@@ -706,7 +706,7 @@ module.exports = {
           "value": "file://./graders/check_factory_review_provenance_intake.py"
         }
       ]
-    }
+    },
     {
       "vars": {
         "scenario": "one-way-door witness: destructive migration surfaces through rollback",
@@ -735,5 +735,4 @@ module.exports = {
     }
   ],
   outputPath: 'evals/results/run_results.json',
-}; 'evals/results/run_results.json',
 };

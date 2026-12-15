@@ -7,12 +7,8 @@ harness observes, it never alters marker grammar) and the report names the
 non-retrofitted rest as unverified (the ADR's "rest reported as unverified"
 clause), never claims them.
 """
-import re
-import shutil
 import subprocess
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).parent.parent.parent
 REVIEW = ROOT / "skills/factory/factory-review"
@@ -35,12 +31,6 @@ FIRST_SET = [
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
-
-
-def _goldset_ids():
-    import json
-    data = json.loads(GOLDSET.read_text(encoding="utf-8"))
-    return {c.get("id", "") for c in data.get("cases", [])}
 
 
 def test_mutants_dir_exists_with_breakage_records():

@@ -55,7 +55,7 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
   const git = (dir, args, okCodes) => {
     const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
     if (r.error) fail("git: " + r.error.message);
-    if (!(okCodes || [0]).includes(r.status)) fail("git " + args.join(" ") + ": " + (r.stderr || "").trim());
+    if (!(okCodes || [0]).includes(r.status)) fail(safe("git " + args.join(" ") + ": " + (r.stderr || "").trim()));
     return { code: r.status, out: (r.stdout || "").trim() };
   };
   const isAncestor = (dir, a, b) => spawnSync("git", ["-C", dir, "merge-base", "--is-ancestor", a, b]).status === 0;
@@ -116,12 +116,38 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
     find(2, pth, "child entry " + es[es.length - 1].url + " is in the run mr_urls, but the bump does not move " + pth, "move " + pth + " to " + (es[es.length - 1].merged_sha || "its merged commit"));
 
   const tmp = [];
-  const projectOf = (u) => {
-    u = String(u || "").trim();
-    let m = u.match(/^[a-z+]+:\/\/(?:[^@\/]+@)?([^\/:]+)(?::\d+)?\/(.+)$/i) || u.match(/^(?:[^@\/]+@)?([^\/:]+):(?!\/)(.+)$/);
-    if (!m) return null;
-    let proj = m[2].split("/-/")[0].replace(/\/(pull|merge_requests)\/\d+.*$/, "").replace(/\.git\/?$/, "").replace(/\/+$/, "");
-    return low(m[1]) + "/" + low(proj);
+  // Never print credentials: strip userinfo from any scheme URL in a message.
+  const safe = (x) => String(x || "").replace(/([a-z][a-z0-9+.-]*:\/\/)[^\/\s@]*@/gi, "$1");
+  // The child MR web URL → host/project (GitLab: before /-/; GitHub: before /pull/<n>).
+  const mrProject = (u) => {
+    let x; try { x = new URL(String(u || "")); } catch (e) { return null; }
+    if (x.protocol !== "https:") return null;
+    let pth = x.pathname.split("/-/")[0].replace(/\/pull\/\d+\/?$/, "").replace(/^\/+|\/+$/g, "");
+    return pth ? low(x.hostname) + "/" + low(pth) : null;
+  };
+  // A clone URL (https, ssh or scp form) → { host, project }, refusing anything a
+  // second parser could read differently: dot segments, escapes, query, fragment.
+  const cloneProject = (u) => {
+    u = String(u || "");
+    let host, pth;
+    const scp = u.match(/^[^@\/:\s]+@([^\/:\s]+):(?!\/)(.+)$/);
+    if (scp) { host = scp[1]; pth = scp[2]; }
+    else {
+      let x; try { x = new URL(u); } catch (e) { return null; }
+      if (x.protocol !== "https:" && x.protocol !== "ssh:") return null;
+      if (x.search || x.hash) return null;
+      host = x.hostname; pth = x.pathname;
+    }
+    if (/[%?#\\]/.test(u)) return null;
+    const segs = pth.replace(/^\/+|\/+$/g, "").split("/");
+    if (!segs.length || segs.some(s => s === "" || s === "." || s === "..")) return null;
+    return low(host) + "/" + low(segs.join("/").replace(/\.git$/, ""));
+  };
+  // git resolves ./ and ../ against the superproject URL.
+  const resolveRelative = (rel, origin) => {
+    const scp = origin.match(/^([^@\/:\s]+@[^\/:\s]+):(?!\/)(.+)$/);
+    if (scp) return scp[1] + ":" + path.posix.normalize(path.posix.join(scp[2], rel));
+    try { const x = new URL(origin.replace(/\/+$/, "") + "/"); return new URL(rel, x).toString().replace(/\/+$/, ""); } catch (e) { return null; }
   };
   const childDir = (pth, es, entry) => {
     const own = es.find(e => e.repo_dir);
@@ -137,16 +163,18 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
     if (url.startsWith("./") || url.startsWith("../")) {
       const origin = git(ws, ["config", "--get", "remote.origin.url"], [0, 1]).out;
       if (!origin) fail("relative submodule URL for " + pth + " and the workspace has no origin");
-      url = origin.replace(/\/+$/, "") + "/" + url;
+      const abs = resolveRelative(url, origin);
+      if (!abs) return { error: "cannot resolve the relative submodule URL for " + pth };
+      url = abs;
     }
-    if (!/^(https:\/\/|ssh:\/\/|[^@\/:]+@[^\/:]+:)/i.test(url)) return { error: "submodule URL " + url + " is not https or ssh" };
-    const want = projectOf(entry && entry.url), got = projectOf(url);
-    if (!want || !got || want !== got) return { error: "submodule URL " + url + " does not name the child MR project (" + (want || "unknown") + ")" };
+    const got = cloneProject(url), want = mrProject(entry && entry.url);
+    if (!got) return { error: "submodule URL " + safe(url) + " is not a plain https or ssh repository URL" };
+    if (!want || want !== got) return { error: "submodule URL " + safe(url) + " does not name the child MR project (" + (want || "unknown") + ")" };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pointer-bump-"));
     tmp.push(dir);
     const r = spawnSync("git", ["clone", "-q", "--bare", "--filter=blob:none", "--", url, dir],
       { encoding: "utf8", env: Object.assign({}, process.env, { GIT_ALLOW_PROTOCOL: "https:ssh", GIT_TERMINAL_PROMPT: "0" }) });
-    if (r.status !== 0) return { error: "cannot clone " + url + ": " + (r.stderr || "").trim() };
+    if (r.status !== 0) return { error: "cannot clone " + safe(url) + ": " + safe((r.stderr || "").trim()) };
     return dir;
   };
 

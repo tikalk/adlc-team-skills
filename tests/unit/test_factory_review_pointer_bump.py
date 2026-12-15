@@ -368,7 +368,58 @@ def test_clone_url_must_match_the_child_mr(cmd, one, tmp_path):
     out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
     assert out["outcome"] == "not-merge-ready"
     f1 = [f for f in out["findings"] if f["check"] == 1]
-    assert f1 and "not https or ssh" in f1[0]["message"]
+    assert f1 and "not a plain https or ssh" in f1[0]["message"]
+
+
+def set_child_url(ws, url):
+    (ws.dir / ".gitmodules").write_text(f'[submodule "child"]\n\tpath = child\n\turl = {url}\n')
+    git(ws.dir, "add", ".gitmodules")
+
+
+@pytest.fixture
+def remote_url(tmp_path):
+    """A one-child workspace whose base .gitmodules is set by the test; head moves the pointer."""
+    def make(url, origin=None):
+        c = make_child(tmp_path, "child")
+        ws = Workspace(tmp_path, {"child": c})
+        set_child_url(ws, url)
+        if origin:
+            git(ws.dir, "remote", "add", "origin", origin)
+        ws.point("child", c["c0"])
+        base = ws.commit("base")
+        ws.point("child", c["c1"])
+        head = ws.commit("bump")
+        return ws, c, base, head
+    return make
+
+
+# Security: credentials in a submodule URL never reach a finding
+@pytest.mark.parametrize("cmd", TWINS)
+def test_url_credentials_are_not_printed(cmd, remote_url, tmp_path):
+    ws, c, base, head = remote_url("https://bot:s3cr3t-token@evil.example/o/child.git")
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    assert failed_checks(out)[0] == 1
+    assert "s3cr3t" not in json.dumps(out)
+
+
+# Security: a clone URL that a second parser could read differently is refused
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("url", ["https://github.com/o/child/../evil.git", "https://github.com/o/%2e%2e/evil.git",
+                                 "https://github.com/o/child.git?x=1", "https://github.com/o/child/-/x.git",
+                                 "file:///tmp/o/child.git"])
+def test_ambiguous_clone_url_is_refused(cmd, remote_url, tmp_path, url):
+    ws, c, base, head = remote_url(url)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    assert 1 in failed_checks(out)
+
+
+# A relative submodule URL resolves against the workspace origin the way git does
+@pytest.mark.parametrize("cmd", TWINS)
+def test_relative_url_resolves_against_origin(cmd, remote_url, tmp_path):
+    ws, c, base, head = remote_url("../other.git", origin="https://github.com/o/ws.git")
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    msg = [f for f in out["findings"] if f["check"] == 1][0]["message"]
+    assert "https://github.com/o/other.git" in msg and "does not name the child MR project" in msg
 
 
 @pytest.mark.parametrize("cmd", TWINS)

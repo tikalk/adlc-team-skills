@@ -167,32 +167,45 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
     find(2, pth, "child entry " + es[es.length - 1].url + " is in the run mr_urls, but the bump does not move " + pth, "move " + pth + " to " + (es[es.length - 1].merged_sha || "its merged commit"));
 
   const tmp = [];
-  // Never print credentials: strip userinfo from any scheme URL in a message.
-  const safe = (x) => String(x || "").replace(/([a-z][a-z0-9+.-]*:\/\/)[^\/\s@]*@/gi, "$1");
-  // The child MR web URL → host/project (GitLab: before /-/; GitHub: before /pull/<n>).
+  // git error text may echo a URL: mask userinfo up to the last @ of the authority.
+  const safe = (x) => String(x || "").replace(/([a-z][a-z0-9+.-]*:\/*)[^\/\s]*@/gi, "$1");
+  // The child MR web URL → "host[:port]/project" (GitLab: before /-/; GitHub: before /pull/<n>).
   const mrProject = (u) => {
     let x; try { x = new URL(String(u || "")); } catch (e) { return null; }
     if (x.protocol !== "https:") return null;
     let pth = x.pathname.split("/-/")[0].replace(/\/pull\/\d+\/?$/, "").replace(/^\/+|\/+$/g, "");
-    return pth ? low(x.hostname) + "/" + low(pth) : null;
+    return pth ? low(x.host) + "/" + low(pth) : null;
   };
-  // A clone URL (https, ssh or scp form) → { host, project }, refusing anything a
-  // second parser could read differently: dot segments, escapes, query, fragment.
+  // A clone URL, validated on the raw string (no URL parser in between) →
+  // { key: "host[:port]/project", clone: a canonical URL rebuilt from the parts }.
+  // Refused: whitespace, control characters, %-escapes, ?, #, backslash, empty or
+  // dot path segments, an ssh port other than 22, and anything not https/ssh/scp.
   const cloneProject = (u) => {
     u = String(u || "");
-    let host, pth;
-    const scp = u.match(/^[^@\/:\s]+@([^\/:\s]+):(?!\/)(.+)$/);
-    if (scp) { host = scp[1]; pth = scp[2]; }
-    else {
-      let x; try { x = new URL(u); } catch (e) { return null; }
-      if (x.protocol !== "https:" && x.protocol !== "ssh:") return null;
-      if (x.search || x.hash) return null;
-      host = x.hostname; pth = x.pathname;
+    if (/[\s\x00-\x1f\x7f%?#\\]/.test(u)) return null;
+    let scheme, user = "", hostport, pth;
+    const m = u.match(/^(https|ssh):\/\/([^\/]+)(\/.*)$/i);
+    if (m) {
+      scheme = low(m[1]); let auth = m[2]; pth = m[3];
+      const at = auth.lastIndexOf("@");
+      if (at >= 0) { user = auth.slice(0, at); auth = auth.slice(at + 1); }
+      hostport = auth;
+    } else {
+      const s = u.match(/^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):([^\/].*)$/);
+      if (!s) return null;
+      scheme = "ssh"; user = s[1]; hostport = s[2]; pth = s[3];
     }
-    if (/[%?#\\]/.test(u)) return null;
-    const segs = pth.replace(/^\/+|\/+$/g, "").split("/");
-    if (!segs.length || segs.some(s => s === "" || s === "." || s === "..")) return null;
-    return low(host) + "/" + low(segs.join("/").replace(/\.git$/, ""));
+    const hp = hostport.match(/^([A-Za-z0-9.-]+)(?::(\d+))?$/);
+    if (!hp) return null;
+    const host = low(hp[1]), port = hp[2];
+    if (scheme === "ssh" && port && port !== "22") return null;
+    if (scheme === "ssh" && !/^[A-Za-z0-9._-]+$/.test(user)) return null;
+    const segs = pth.replace(/^\//, "").replace(/\/$/, "").split("/");
+    if (!segs.length || segs.some(x => x === "" || x === "." || x === "..")) return null;
+    const project = low(segs.join("/").replace(/\.git$/i, ""));
+    const hostKey = scheme === "https" && port && port !== "443" ? host + ":" + port : host;
+    const clone = scheme === "https" ? "https://" + hostKey + "/" + project + ".git" : "ssh://" + user + "@" + host + "/" + project + ".git";
+    return { key: hostKey + "/" + project, clone };
   };
   // git resolves ./ and ../ against the superproject URL.
   const resolveRelative = (rel, origin) => {
@@ -219,13 +232,13 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
       url = abs;
     }
     const got = cloneProject(url), want = mrProject(entry && entry.url);
-    if (!got) return { error: "submodule URL " + safe(url) + " is not a plain https or ssh repository URL" };
-    if (!want || want !== got) return { error: "submodule URL " + safe(url) + " does not name the child MR project (" + (want || "unknown") + ")" };
+    if (!got) return { error: "the submodule URL for " + pth + " is not a plain https or ssh repository URL" };
+    if (!want || want !== got.key) return { error: "the submodule URL for " + pth + " names " + got.key + ", not the child MR project (" + (want || "unknown") + ")" };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pointer-bump-"));
     tmp.push(dir);
-    const r = spawnSync("git", ["clone", "-q", "--bare", "--filter=blob:none", "--", url, dir],
+    const r = spawnSync("git", ["clone", "-q", "--bare", "--filter=blob:none", "--", got.clone, dir],
       { encoding: "utf8", env: Object.assign({}, process.env, { GIT_ALLOW_PROTOCOL: "https:ssh", GIT_TERMINAL_PROMPT: "0" }) });
-    if (r.status !== 0) return { error: "cannot clone " + safe(url) + ": " + safe((r.stderr || "").trim()) };
+    if (r.status !== 0) return { error: "cannot clone " + got.key + ": " + safe((r.stderr || "").trim()) };
     return dir;
   };
 

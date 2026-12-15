@@ -393,10 +393,13 @@ def remote_url(tmp_path):
     return make
 
 
-# Security: credentials in a submodule URL never reach a finding
+# Security: credentials in a submodule URL never reach a finding (the raw URL is never printed)
 @pytest.mark.parametrize("cmd", TWINS)
-def test_url_credentials_are_not_printed(cmd, remote_url, tmp_path):
-    ws, c, base, head = remote_url("https://bot:s3cr3t-token@evil.example/o/child.git")
+@pytest.mark.parametrize("url", ["https://bot:s3cr3t-token@evil.example/o/child.git",
+                                 "https://bot:p@ss-s3cr3t@evil.example/o/child.git",
+                                 "https:bot:s3cr3t@evil.example/o/child.git"])
+def test_url_credentials_are_not_printed(cmd, remote_url, tmp_path, url):
+    ws, c, base, head = remote_url(url)
     out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
     assert failed_checks(out)[0] == 1
     assert "s3cr3t" not in json.dumps(out)
@@ -406,7 +409,9 @@ def test_url_credentials_are_not_printed(cmd, remote_url, tmp_path):
 @pytest.mark.parametrize("cmd", TWINS)
 @pytest.mark.parametrize("url", ["https://github.com/o/child/../evil.git", "https://github.com/o/%2e%2e/evil.git",
                                  "https://github.com/o/child.git?x=1", "https://github.com/o/child/-/x.git",
-                                 "file:///tmp/o/child.git"])
+                                 "file:///tmp/o/child.git", "https://github.com:8443/o/child.git",
+                                 "ssh://git@github.com:2222/o/child.git", "https://github.com/o//child.git",
+                                 "https://github.com/o/child.git\tx"])
 def test_ambiguous_clone_url_is_refused(cmd, remote_url, tmp_path, url):
     ws, c, base, head = remote_url(url)
     out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
@@ -419,7 +424,7 @@ def test_relative_url_resolves_against_origin(cmd, remote_url, tmp_path):
     ws, c, base, head = remote_url("../other.git", origin="https://github.com/o/ws.git")
     out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
     msg = [f for f in out["findings"] if f["check"] == 1][0]["message"]
-    assert "https://github.com/o/other.git" in msg and "does not name the child MR project" in msg
+    assert "names github.com/o/other, not the child MR project (github.com/o/child)" in msg
 
 
 @pytest.mark.parametrize("cmd", TWINS)
@@ -436,3 +441,21 @@ def test_twins_run_the_same_check_text():
     js_sh = BASH.read_text().split("CHECK_JS='\n", 1)[1].split("\n'\n", 1)[0]
     js_ps = PWSH.read_text().split("$checkJs = @'\n", 1)[1].split("\n'@", 1)[0]
     assert js_sh == js_ps
+
+
+# A matching https or scp URL passes validation and reaches the clone, which uses the
+# rebuilt canonical URL. A dead proxy keeps the test offline: the clone fails fast.
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("url", ["https://github.com/o/child.git", "https://github.com/O/child",
+                                 "git@github.com:o/child.git"])
+def test_matching_url_reaches_the_clone(cmd, remote_url, tmp_path, url):
+    import os
+    ws, c, base, head = remote_url(url)
+    p = tmp_path / "payload.json"
+    p.write_text(json.dumps(payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])])))
+    env = dict(os.environ, https_proxy="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9",
+               GIT_SSH_COMMAND="false", GIT_TERMINAL_PROMPT="0")
+    r = subprocess.run(cmd + [str(p)], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr
+    msg = [f for f in json.loads(r.stdout)["findings"] if f["check"] == 1][0]["message"]
+    assert "cannot clone github.com/o/child" in msg

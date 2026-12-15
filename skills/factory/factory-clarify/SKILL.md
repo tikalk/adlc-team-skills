@@ -65,8 +65,14 @@ Three steps:
    twins are for plain Windows sessions and are kept in parity by tests.
    Each gate has its own verdict input (`adr_verdict`, `pdr_verdict`,
    `chdr_verdict`, `cdr_verdict`, `evals_verdict`), so approving one class
-   never approves another. ChDR is the one two-step class: `change-publish`
-   runs after its gate approves, on the selected ChDR ids only. `team-levelup` takes no record ids, so CDR
+   never approves another. Three classes are two-step: after the ADR gate
+   approves, `promote-adr` re-invokes `architect-clarify --promote <ids>`,
+   the gate-triggered second pass that runs `move_adr` (drafts → memory) on
+   the selected ADRs now Accepted; after the PDR gate, `promote-pdr` does the
+   same through `product-clarify --promote <ids>` and `move_pdr`. Both gates'
+   globs list `.adlc/drafts/` paths, which is what makes that answer a
+   promotion trigger. `change-publish` runs after the ChDR gate approves, on
+   the selected ChDR ids only. A reject aborts before any of these. `team-levelup` takes no record ids, so CDR
    selection is class-wide. Workflow scripts resolve from
    `$ADLC_WORKFLOW_DIR`, so the workflow runs wherever the skill is installed.
    All five leaves declare `disable-model-invocation: true`, so delegation
@@ -75,7 +81,7 @@ Three steps:
    Skill tool, never by reimplementing a validator.
 3. **Alignment report** — `scripts/bash/alignment-report.sh` reads accepted
    records from both places they live: `.adlc/drafts/{adr,pdr}/` (accepted in
-   place by the gates, before the factory-intent refresh promotes them) and
+   place by the gates, until the post-gate promote step moves them) and
    `docs/adlc/memory/` (legacy `.adlc/memory` fallback). Only record files
    with status `accepted` (or legacy `completed`) count; superseded and
    pending records never do. Times are last-commit times for tracked,

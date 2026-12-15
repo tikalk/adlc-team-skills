@@ -27,6 +27,9 @@
 # name record files only (ADR-/PDR-/ChDR-/CDR-/EVAL-*.md, ledger-lib.sh),
 # never the indexes.
 #
+# ADR and PDR gates are followed by a post-gate promote step (the leaf's
+# second pass, move_adr / move_pdr drafts → memory); ChDR by publish-chdr.
+#
 # Each gate has its own verdict input: approving one class never approves
 # another. Scripts resolve from $ADLC_WORKFLOW_DIR (the directory holding
 # this file), so the workflow runs wherever the skill is installed.
@@ -34,7 +37,7 @@ schema_version: "1.0"
 workflow:
   id: factory-clarify
   name: Cross-Class Decision-Ledger Reconciler
-  version: "1.3.0"
+  version: "1.4.0"
 inputs:
   record_ids:
     type: string
@@ -85,6 +88,15 @@ steps:
         context:
           records: [".adlc/drafts/adr/ADR-*.md"]
           since: "last_approved"
+      # Post-gate promotion (adlc-team-skills#219 contract): the approved
+      # gate answer is the second clarify pass, the only place move_adr
+      # promotes drafts to memory. A reject aborts before this step. Scoped
+      # to the selected ids; the leaf promotes only those now Accepted.
+      - id: promote-adr
+        type: command
+        command: architect-clarify
+        input:
+          args: "--promote {{ steps.inventory.output.adr_ids }}"
   - id: pdr-lane
     type: if
     condition: "{{ steps.inventory.output.pdr > 0 }}"
@@ -110,6 +122,15 @@ steps:
         context:
           records: [".adlc/drafts/pdr/PDR-*.md"]
           since: "last_approved"
+      # Post-gate promotion (adlc-team-skills#219 contract): the approved
+      # gate answer is the second clarify pass, the only place move_pdr
+      # promotes drafts to memory. A reject aborts before this step. Scoped
+      # to the selected ids; the leaf promotes only those now Accepted.
+      - id: promote-pdr
+        type: command
+        command: product-clarify
+        input:
+          args: "--promote {{ steps.inventory.output.pdr_ids }}"
   - id: chdr-lane
     type: if
     condition: "{{ steps.inventory.output.chdr > 0 }}"

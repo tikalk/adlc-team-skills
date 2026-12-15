@@ -6,7 +6,7 @@
 #
 # Accepted records are read from BOTH places the decision model keeps them:
 # the drafts the class gates just approved (.adlc/drafts/{adr,pdr}/ —
-# accepted in place until the factory-intent refresh promotes them) and the
+# accepted in place until the post-gate promote step moves them) and the
 # promoted memory (docs/adlc/memory/{adr,pdr}/, legacy .adlc/memory
 # fallback). Only record files (ADR-*/PDR-*.md) whose frontmatter status is
 # accepted per ledger-lib.sh count; superseded, rejected and pending records

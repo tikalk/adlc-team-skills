@@ -574,6 +574,24 @@ def test_publish_chdr_is_scoped_to_the_selected_records():
     assert args == "{{ steps.inventory.output.chdr_slugs }}", args
 
 
+@pytest.mark.parametrize("cls,leaf", [("adr", "architect-clarify"), ("pdr", "product-clarify")])
+def test_adr_pdr_promote_after_their_gate_scoped_to_selection(cls, leaf):
+    """#219 contract: factory-clarify present -> the gate-triggered
+    move_adr / move_pdr promotion runs as a post-gate command step re-invoking
+    the leaf with --promote on the selected ids, after (never before) the gate."""
+    doc = load_workflow()
+    gate = next(s for s in top_steps(doc) if s.get("id") == f"{cls}-gate")
+    ids = [x["id"] for x in gate["then"]]
+    assert ids.index(f"promote-{cls}") > ids.index(f"gate-{cls}"), ids
+    step = next(x for x in gate["then"] if x["id"] == f"promote-{cls}")
+    assert step["type"] == "command" and step["command"] == leaf
+    assert step["input"]["args"] == f"--promote {{{{ steps.inventory.output.{cls}_ids }}}}"
+    lane = next(s for s in top_steps(doc) if s.get("id") == f"{cls}-lane")
+    assert f"promote-{cls}" not in [x["id"] for x in lane["then"]]
+    leaf_md = (ROOT / f"skills/{'architect' if cls == 'adr' else 'product'}/{leaf}/SKILL.md").read_text()
+    assert "--promote" in leaf_md and f"move_{cls}" in leaf_md
+
+
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
 def test_inventory_vocabulary_and_naming(tmp_path, interpreter):
     """Iter-3 nit 2: one pending vocabulary (proposed, draft, discovered;

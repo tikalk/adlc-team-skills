@@ -78,7 +78,9 @@ def make_child(root, name):
     bare = root / f"{name}.git"
     git(root, "clone", "-q", "--bare", str(work), str(bare))
     # the PR head lives only on the pr branch of origin, never on main
-    return {"url": str(bare), "c0": c0, "c1": c1, "pr": pr}
+    local = root / f"{name}-clone"
+    git(root, "clone", "-q", str(bare), str(local))
+    return {"url": str(bare), "dir": str(local), "c0": c0, "c1": c1, "pr": pr}
 
 
 class Workspace:
@@ -100,15 +102,19 @@ class Workspace:
         return git(self.dir, "rev-parse", "HEAD")
 
 
-def marker(head, outcome="merge-ready"):
+def marker(head, outcome="merge-ready", trusted=True, prefix=""):
     important = 0 if outcome == "merge-ready" else 1
-    return (f"<!-- factory-review:step=review run=r1 iter=1 status=completed outcome={outcome} "
+    body = (f"{prefix}<!-- factory-review:step=review run=r1 iter=1 status=completed outcome={outcome} "
             f"findings={important} important={important} nits=0 head={head} -->\n\n## Verdict\n")
+    return {"body": body, "trusted": trusted}
 
 
-def entry(path, merged_sha, last_head, verdicts, url=CHILD_MR):
-    return {"url": url, "submodule_path": path, "state": "merged", "merged_sha": merged_sha,
-            "last_head": last_head, "verdicts": verdicts}
+def entry(path, merged_sha, last_head, verdicts, url=CHILD_MR, repo_dir=None):
+    e = {"url": url, "submodule_path": path, "state": "merged", "merged_sha": merged_sha,
+         "last_head": last_head, "verdicts": verdicts}
+    if repo_dir:
+        e["repo_dir"] = repo_dir
+    return e
 
 
 @pytest.fixture
@@ -145,7 +151,7 @@ def test_merged_sha_passes(cmd, one, tmp_path):
     ws, c, base = one
     ws.point("child", c["c1"])
     head = ws.commit("bump")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])], repo_dir=c["dir"])]), tmp_path)
     assert out["mode"] == "mechanical"
     assert out["outcome"] == "merge-ready", out["findings"]
     assert out["findings"] == []
@@ -160,7 +166,7 @@ def test_pr_head_after_squash_fails(cmd, one, tmp_path):
     ws, c, base = one
     ws.point("child", c["pr"])
     head = ws.commit("bump to pr head")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])], repo_dir=c["dir"])]), tmp_path)
     assert out["outcome"] == "not-merge-ready"
     assert 1 in failed_checks(out) and 2 in failed_checks(out)
     assert out["merge_risk"] == "high"
@@ -175,7 +181,7 @@ def test_extra_moved_path_fails(cmd, tmp_path):
     base = ws.commit("base")
     ws.point("a", a["c1"]); ws.point("b", b["c1"])
     head = ws.commit("bump both")
-    out = run(cmd, payload(ws, base, head, [entry("a", a["c1"], a["pr"], [marker(a["pr"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("a", a["c1"], a["pr"], [marker(a["pr"])], repo_dir=a["dir"])]), tmp_path)
     assert out["outcome"] == "not-merge-ready"
     assert failed_checks(out) == [2]
     assert any(f["path"] == "b" for f in out["findings"])
@@ -190,8 +196,8 @@ def test_missing_moved_path_fails(cmd, tmp_path):
     base = ws.commit("base")
     ws.point("a", a["c1"])
     head = ws.commit("bump a only")
-    children = [entry("a", a["c1"], a["pr"], [marker(a["pr"])]),
-                entry("b", b["c1"], b["pr"], [marker(b["pr"])], url=OTHER_MR)]
+    children = [entry("a", a["c1"], a["pr"], [marker(a["pr"])], repo_dir=a["dir"]),
+                entry("b", b["c1"], b["pr"], [marker(b["pr"])], url=OTHER_MR, repo_dir=b["dir"])]
     out = run(cmd, payload(ws, base, head, children), tmp_path)
     assert out["outcome"] == "not-merge-ready"
     assert failed_checks(out) == [2]
@@ -207,7 +213,7 @@ def test_backwards_move_fails(cmd, tmp_path):
     base = ws.commit("base at c1")
     ws.point("child", c["c0"])
     head = ws.commit("move back")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c0"], c["c0"], [marker(c["c0"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c0"], c["c0"], [marker(c["c0"])], repo_dir=c["dir"])]), tmp_path)
     assert out["outcome"] == "not-merge-ready"
     assert failed_checks(out) == [3]
 
@@ -220,7 +226,7 @@ def test_non_gitlink_file_routes_to_full_review(cmd, one, tmp_path):
     (ws.dir / "README.md").write_text("rider\n")
     git(ws.dir, "add", "README.md")
     head = ws.commit("bump + rider")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])], repo_dir=c["dir"])]), tmp_path)
     assert out["mode"] == "full-review"
     assert "README.md" in out["reason"]
     assert out["outcome"] is None
@@ -235,7 +241,7 @@ def test_gitmodules_change(cmd, one, tmp_path, allowed):
     (ws.dir / ".gitmodules").write_text((ws.dir / ".gitmodules").read_text() + "\tbranch = main\n")
     git(ws.dir, "add", ".gitmodules")
     head = ws.commit("bump + branch")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])],
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])], repo_dir=c["dir"])],
                            gitmodules_change_allowed=allowed), tmp_path)
     assert out["mode"] == "mechanical"
     if allowed:
@@ -251,7 +257,7 @@ def test_missing_child_verdict_fails(cmd, one, tmp_path):
     ws, c, base = one
     ws.point("child", c["c1"])
     head = ws.commit("bump")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [], repo_dir=c["dir"])]), tmp_path)
     assert failed_checks(out) == [5]
     assert f"/factory-review --pr {CHILD_MR} --head {c['c1']}" in out["findings"][0]["fix"]
 
@@ -262,7 +268,7 @@ def test_merge_ready_audit_verdict_passes(cmd, one, tmp_path):
     ws, c, base = one
     ws.point("child", c["c1"])
     head = ws.commit("bump")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["c1"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["c1"])], repo_dir=c["dir"])]), tmp_path)
     assert out["outcome"] == "merge-ready", out["findings"]
 
 
@@ -273,7 +279,7 @@ def test_not_merge_ready_audit_verdict_fails(cmd, one, tmp_path):
     ws.point("child", c["c1"])
     head = ws.commit("bump")
     verdicts = [marker(c["pr"]), marker(c["c1"], outcome="not-merge-ready")]
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], verdicts)]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], verdicts, repo_dir=c["dir"])]), tmp_path)
     assert failed_checks(out) == [5]
 
 
@@ -283,7 +289,7 @@ def test_verdict_on_another_head_does_not_count(cmd, one, tmp_path):
     ws, c, base = one
     ws.point("child", c["c1"])
     head = ws.commit("bump")
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["c0"])])]), tmp_path)
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["c0"])], repo_dir=c["dir"])]), tmp_path)
     assert failed_checks(out) == [5]
 
 
@@ -308,7 +314,7 @@ def test_body_file_passes_verdict_lint(cmd, one, tmp_path, good):
     head = ws.commit("bump")
     verdicts = [marker(c["pr"])] if good else []
     body = tmp_path / "verdict.md"
-    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], verdicts)]), tmp_path,
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], verdicts, repo_dir=c["dir"])]), tmp_path,
               "--body-file", str(body), "--iter", "1")
     text = body.read_text()
     first = text.lstrip().splitlines()[0]
@@ -319,6 +325,50 @@ def test_body_file_passes_verdict_lint(cmd, one, tmp_path, good):
     r = subprocess.run(["bash", str(LINT), "lint", str(body)], capture_output=True, text=True,
                        env={"PATH": __import__("os").environ["PATH"], "ADLC_RUN_ID": ""})
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# Security: a marker anyone typed into a comment does not count (fail closed)
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("spoof", ["untrusted", "not-first-line", "short-head", "plain-string"])
+def test_spoofed_child_verdict_does_not_count(cmd, one, tmp_path, spoof):
+    ws, c, base = one
+    ws.point("child", c["c1"])
+    head = ws.commit("bump")
+    v = {"untrusted": marker(c["pr"], trusted=False),
+         "not-first-line": marker(c["pr"], prefix="looks good\n"),
+         "short-head": marker(c["pr"][:12]),
+         "plain-string": marker(c["pr"])["body"]}[spoof]
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [v], repo_dir=c["dir"])]), tmp_path)
+    assert failed_checks(out) == [5]
+
+
+# Security: .gitmodules "ignore = all" (or diff.ignoreSubmodules) cannot hide a moved pointer
+@pytest.mark.parametrize("cmd", TWINS)
+def test_ignore_all_submodule_is_still_seen(cmd, tmp_path):
+    a, b = make_child(tmp_path, "a"), make_child(tmp_path, "b")
+    ws = Workspace(tmp_path, {"a": a, "b": b})
+    (ws.dir / ".gitmodules").write_text((ws.dir / ".gitmodules").read_text() + '[submodule "b"]\n\tignore = all\n')
+    git(ws.dir, "add", ".gitmodules")
+    ws.point("a", a["c0"]); ws.point("b", b["c0"])
+    base = ws.commit("base")
+    git(ws.dir, "config", "diff.ignoreSubmodules", "all")
+    ws.point("a", a["c1"]); ws.point("b", b["c1"])
+    head = ws.commit("bump a, sneak b")
+    out = run(cmd, payload(ws, base, head, [entry("a", a["c1"], a["pr"], [marker(a["pr"])], repo_dir=a["dir"])]), tmp_path)
+    assert out["outcome"] == "not-merge-ready"
+    assert any(f["check"] == 2 and f["path"] == "b" for f in out["findings"])
+
+
+# Security: the child is never cloned from a URL that is not the child MR's project
+@pytest.mark.parametrize("cmd", TWINS)
+def test_clone_url_must_match_the_child_mr(cmd, one, tmp_path):
+    ws, c, base = one          # .gitmodules names a local path, the MR is on github.com
+    ws.point("child", c["c1"])
+    head = ws.commit("bump")
+    out = run(cmd, payload(ws, base, head, [entry("child", c["c1"], c["pr"], [marker(c["pr"])])]), tmp_path)
+    assert out["outcome"] == "not-merge-ready"
+    f1 = [f for f in out["findings"] if f["check"] == 1]
+    assert f1 and "not https or ssh" in f1[0]["message"]
 
 
 @pytest.mark.parametrize("cmd", TWINS)

@@ -83,7 +83,7 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
   // The diff, raw: ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>"
   const moved = [], riders = [], addRemove = [];
   let gitmodules = false;
-  for (const line of git(ws, ["diff", "--raw", "--no-renames", "--no-abbrev", base, head]).out.split("\n")) {
+  for (const line of git(ws, ["-c", "diff.ignoreSubmodules=none", "diff-tree", "-r", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", base, head]).out.split("\n")) {
     if (!line) continue;
     const [meta, file] = line.split("\t");
     const [om, nm, os_, ns] = meta.slice(1).split(" ");
@@ -116,24 +116,37 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
     find(2, pth, "child entry " + es[es.length - 1].url + " is in the run mr_urls, but the bump does not move " + pth, "move " + pth + " to " + (es[es.length - 1].merged_sha || "its merged commit"));
 
   const tmp = [];
-  const childDir = (pth, es) => {
+  const projectOf = (u) => {
+    u = String(u || "").trim();
+    let m = u.match(/^[a-z+]+:\/\/(?:[^@\/]+@)?([^\/:]+)(?::\d+)?\/(.+)$/i) || u.match(/^(?:[^@\/]+@)?([^\/:]+):(?!\/)(.+)$/);
+    if (!m) return null;
+    let proj = m[2].split("/-/")[0].replace(/\/(pull|merge_requests)\/\d+.*$/, "").replace(/\.git\/?$/, "").replace(/\/+$/, "");
+    return low(m[1]) + "/" + low(proj);
+  };
+  const childDir = (pth, es, entry) => {
     const own = es.find(e => e.repo_dir);
     if (own) return own.repo_dir;
     const local = path.join(ws, pth);
     if (fs.existsSync(path.join(local, ".git"))) return local;
-    const names = git(ws, ["config", "--blob", head + ":.gitmodules", "--get-regexp", "^submodule\\..*\\.path$"], [0, 1]).out;
+    const src = (mission.gitmodules_change_allowed === true ? head : base) + ":.gitmodules";
+    const names = git(ws, ["config", "--blob", src, "--get-regexp", "^submodule\\..*\\.path$"], [0, 1]).out;
     const hit = names.split("\n").find(l => l.split(" ").slice(1).join(" ") === pth);
-    if (!hit) fail("no .gitmodules entry for " + pth + " at " + head);
+    if (!hit) return { error: "no .gitmodules entry for " + pth + " in " + src };
     const name = hit.split(" ")[0].replace(/^submodule\./, "").replace(/\.path$/, "");
-    let url = git(ws, ["config", "--blob", head + ":.gitmodules", "--get", "submodule." + name + ".url"]).out;
+    let url = git(ws, ["config", "--blob", src, "--get", "submodule." + name + ".url"]).out;
     if (url.startsWith("./") || url.startsWith("../")) {
       const origin = git(ws, ["config", "--get", "remote.origin.url"], [0, 1]).out;
       if (!origin) fail("relative submodule URL for " + pth + " and the workspace has no origin");
       url = origin.replace(/\/+$/, "") + "/" + url;
     }
+    if (!/^(https:\/\/|ssh:\/\/|[^@\/:]+@[^\/:]+:)/i.test(url)) return { error: "submodule URL " + url + " is not https or ssh" };
+    const want = projectOf(entry && entry.url), got = projectOf(url);
+    if (!want || !got || want !== got) return { error: "submodule URL " + url + " does not name the child MR project (" + (want || "unknown") + ")" };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pointer-bump-"));
     tmp.push(dir);
-    git(os.tmpdir(), ["clone", "-q", "--bare", "--filter=blob:none", url, dir]);
+    const r = spawnSync("git", ["clone", "-q", "--bare", "--filter=blob:none", "--", url, dir],
+      { encoding: "utf8", env: Object.assign({}, process.env, { GIT_ALLOW_PROTOCOL: "https:ssh", GIT_TERMINAL_PROMPT: "0" }) });
+    if (r.status !== 0) return { error: "cannot clone " + url + ": " + (r.stderr || "").trim() };
     return dir;
   };
 
@@ -149,24 +162,32 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
       row.mr = entry.url || "-";
       if (!match) find(2, m.path, "new pointer " + m.new + " is not the merged commit of the child MR (merged_sha " + (entry.merged_sha || "none: not merged") + ")", "move " + m.path + " to the merged commit the child MR reports");
       // 1 and 3 — read from the child repository, fetched
-      const dir = childDir(m.path, es);
+      const cd = childDir(m.path, es, entry);
+      const dir = typeof cd === "string" ? cd : null;
+      if (!dir) { find(1, m.path, "cannot read the child repository: " + cd.error, "check the submodule URL in .gitmodules against the child MR"); }
       let branch = entry.target_branch;
-      if (!branch) {
+      if (dir && !branch) {
         const sym = git(dir, ["ls-remote", "--symref", "origin", "HEAD"], [0, 2]).out.match(/^ref: refs\/heads\/(\S+)\s+HEAD/m);
         if (!sym) fail("cannot read the default branch of " + m.path);
         branch = sym[1];
       }
       const ref = "refs/remotes/origin/" + branch;
-      if (p.fetch !== false) git(dir, ["fetch", "-q", "origin", "+refs/heads/" + branch + ":" + ref]);
-      if (!isAncestor(dir, m.new, ref)) find(1, m.path, "new pointer " + m.new + " is not reachable from origin/" + branch + ": a PR head or an orphaned commit, not a merged one", "move " + m.path + " to the commit the merge put on " + branch);
-      if (!isAncestor(dir, m.old, m.new)) find(3, m.path, "the pointer does not move forward: " + m.old + " is not an ancestor of " + m.new, "move " + m.path + " only to a descendant of its current commit");
+      if (dir && p.fetch !== false) git(dir, ["fetch", "-q", "origin", "+refs/heads/" + branch + ":" + ref]);
+      if (dir && !isAncestor(dir, m.new, ref)) find(1, m.path, "new pointer " + m.new + " is not reachable from origin/" + branch + ": a PR head or an orphaned commit, not a merged one", "move " + m.path + " to the commit the merge put on " + branch);
+      if (dir && !isAncestor(dir, m.old, m.new)) find(3, m.path, "the pointer does not move forward: " + m.old + " is not an ancestor of " + m.new, "move " + m.path + " only to a descendant of its current commit");
       // 5 — the child has a merge-ready verdict on its last head or merged commit
       if (match) {
         const heads = [entry.last_head, entry.merged_sha].filter(Boolean);
         const vs = [];
-        for (const body of entry.verdicts || []) for (const mk of String(body).matchAll(/<!--\s*factory-review:step=review\b([^>]*)-->/g)) {
+        for (const c of entry.verdicts || []) {
+          if (!c || typeof c !== "object" || c.trusted !== true) continue;
+          const first = String(c.body || "").split("\n").find(l => l.trim() !== "") || "";
+          const mk = first.trim().match(/^<!--\s*factory-review:step=review\b([^>]*)-->$/);
+          if (!mk) continue;
           const t = {}; for (const kv of mk[1].trim().split(/\s+/)) { const i = kv.indexOf("="); if (i > 0) t[kv.slice(0, i)] = kv.slice(i + 1); }
-          if (t.head && heads.some(h => shaEq(h, t.head))) vs.push(t);
+          if (!/^[0-9a-f]{40}$/.test(t.head || "")) continue;
+          if (t.outcome === "merge-ready" && (t.status !== "completed" || t.important !== "0")) t.outcome = "not-merge-ready";
+          if (heads.some(h => shaEq(h, t.head))) vs.push(t);
         }
         const v = vs[vs.length - 1];
         if (!v) {

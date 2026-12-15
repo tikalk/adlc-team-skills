@@ -143,9 +143,9 @@ mint_pdr_slug() {
 
 # enable_pdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in
 # (ADR-514 init-skill enable step): create the pdr family store dir in the
-# CURRENT repo and say to commit it. When the workspace store already holds
-# records for this repo, print them as manual-move CANDIDATES — never move
-# automatically. Family-local to product-init (scope rule).
+# CURRENT repo and say to commit it. When the workspace store holds records,
+# point at it for manual review (records carry no repo field, so they cannot
+# be listed per repo) — never move automatically. Family-local to product-init (scope rule).
 enable_pdr_store() {
     local repo="${1:?enable_pdr_store: repo root required}"
     local workspace="${2:-}"

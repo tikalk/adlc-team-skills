@@ -131,8 +131,8 @@ $featureAreas = Detect-FeatureAreas
 $idAllocation = "slug"
 
 # Deliberate repo-store enable step (ADR-514) — family-local to product-init
-# (scope rule): create the pdr store dir, print workspace move candidates,
-# never move automatically. Bash twin: enable_pdr_store in setup-product-init.sh.
+# (scope rule): create the pdr store dir, point at the workspace store for
+# manual review, never move automatically. Bash twin: enable_pdr_store in setup-product-init.sh.
 function Enable-PdrStore {
     param([string]$Repo, [string]$Workspace = "")
     if (-not $Repo) { throw "Enable-PdrStore: repo root required" }

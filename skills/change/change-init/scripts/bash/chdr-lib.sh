@@ -112,9 +112,9 @@ ensure_memory_store() {
 
 # enable_chdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in
 # (ADR-514 init-skill enable step): create the chdr family store dir in the
-# CURRENT repo and say to commit it. When the workspace store already holds
-# records for this repo, print them as manual-move CANDIDATES — never move
-# automatically. Same contract as the copy in setup-change-init.sh (init
+# CURRENT repo and say to commit it. When the workspace store holds records,
+# point at it for manual review (records carry no repo field, so they cannot
+# be listed per repo) — never move automatically. Same contract as the copy in setup-change-init.sh (init
 # entry point); keep both byte-identical.
 enable_chdr_store() {
     local repo="${1:?enable_chdr_store: repo root required}"

@@ -227,3 +227,28 @@ def test_init_setup_stays_side_effect_free_on_the_store(tmp_path, workspace_with
     assert not (child / "docs/adlc/memory/pdr").exists()
     data = json.loads(r.stdout)
     assert data["REPO_ROOT"] == str(child)
+
+
+@pytest.mark.parametrize("family,script,func", [
+    ("pdr", SETUP_PRODUCT_INIT, "enable_pdr_store"),
+    ("chdr", SETUP_CHANGE_INIT, "enable_chdr_store"),
+])
+def test_setup_script_enable_helpers_point_at_workspace_store(
+        tmp_path, workspace_with_history, family, script, func):
+    """The helpers that live in the executed setup scripts (sourced in a
+    subshell, as SKILL.md says) honour the same contract as chdr-lib.sh:
+    create the store, emit the commit notice, point at the workspace store
+    without listing records, and move nothing."""
+    ws = workspace_with_history
+    child = ws / "child"
+    before = sorted(str(p.relative_to(ws)) for p in (ws / "docs/adlc/memory").rglob("*"))
+    r = _run('( source "%s" >/dev/null && %s "%s" "%s" )' % (script, func, child, ws), child)
+    assert r.returncode == 0, r.stderr
+    assert (child / "docs/adlc/memory" / family).is_dir()
+    assert ENABLE_NOTICE in r.stderr, f"{func} must say commit-to-opt-in: {r.stderr!r}"
+    assert MOVE_CANDIDATES_NOTICE in r.stderr.lower(), r.stderr
+    assert str(ws / "docs/adlc/memory" / family) in r.stderr, r.stderr
+    assert f"README-{child.name}" not in r.stderr, (
+        f"{func} must not list records: {r.stderr!r}")
+    after = sorted(str(p.relative_to(ws)) for p in (ws / "docs/adlc/memory").rglob("*"))
+    assert after == before, "workspace store must be untouched by enable"

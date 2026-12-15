@@ -148,8 +148,9 @@ default_branch() {
 
 # enable_chdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in:
 # create the chdr family store dir in the CURRENT repo and say to commit it.
-# When the workspace store already holds records for this repo, print them as
-# manual-move CANDIDATES — never move automatically.
+# When the workspace store holds records, point at it for manual review
+# (records carry no repo field, so they cannot be listed per repo) — never
+# move automatically.
 enable_chdr_store() {
     local repo="${1:?enable_chdr_store: repo root required}"
     local workspace="${2:-}"

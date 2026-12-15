@@ -68,10 +68,12 @@ A bare `docs/adlc/memory/pdr/` presence is the repo opt-in marker — never
 create it silently, and never prompt a markerless repo. Offer this step only
 when the user asks to carry this repo's own product history:
 
-1. Run `enable_pdr_store "$REPO_ROOT" "$WORKSPACE_ROOT"` (bash:
-   `scripts/bash/setup-product-init.sh`; PowerShell: `Enable-PdrStore` in
-   `scripts/powershell/setup-product-init.ps1`), where `WORKSPACE_ROOT` is
-   the workspace root when inside one (else omit).
+1. Run `enable_pdr_store "$REPO_ROOT" "$WORKSPACE_ROOT"`, where
+   `WORKSPACE_ROOT` is the workspace root when inside one (else omit). The
+   bash helper lives in the executed setup script, so source it in a
+   subshell — sourcing also runs the setup body and sets strict mode:
+   `( source scripts/bash/setup-product-init.sh >/dev/null && enable_pdr_store "$REPO_ROOT" "$WORKSPACE_ROOT" )`.
+   PowerShell: `Enable-PdrStore` in `scripts/powershell/setup-product-init.ps1`.
 2. The helper creates `REPO_ROOT/docs/adlc/memory/pdr/` and prints the
    commit-to-opt-in notice — **commit the new dir** to complete the opt-in.
 3. When the workspace store holds records, the helper prints its path and

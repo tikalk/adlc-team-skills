@@ -103,11 +103,24 @@ label in the same call, re-reads the labels and exits 0 only when exactly the
 target remains (1: another lifecycle label is still there; 2: usage or
 tracker error). `--issue` defaults to the run's issue.
 
+**Run-end check:** `bash scripts/bash/settle-run.sh --run-status
+<succeeded|failed> --since <ISO time the run started> [--issue <ref>]` is for
+the lane or runtime to call once a run has ENDED, so that a run that left no
+`done` record does not stay on `executing`. It moves the issue to `validation`
+only when the run succeeded, the issue's one lifecycle label is `executing`, no
+record since `--since` says blocked, failed, no-op or ended, and a code MR/PR
+from the mission branch is open (a draft counts; the records branch does not).
+It says so in one note. Code on another host than the issue is not seen. A
+mission never calls it itself, and the caller must not call it while another
+run holds the issue.
+
 **Completion record:** `bash scripts/bash/post-completion.sh --outcome
 <done|no-op|blocked|failed> --conclusion "<one line>" [--mr-url <url>]...
 [--details-file <md>]` leaves a mission run's one completion record on its
 issue (`<!-- factory-mission:step=complete … run=<run id> … outcome=… -->`;
-blocked/failed records also carry the `factory-run:ended` marker). The run id
+blocked/failed records also carry the `factory-run:ended` marker).
+`--outcome done` also moves the issue from `executing` to `validation` (exit 3
+when the record is posted but that move failed). The run id
 comes from the run context only; a run whose newest record already says this
 outcome posts nothing, and a different outcome (the run was retried or resumed
 and ended differently) is posted as a record that names the one it replaces;

@@ -32,7 +32,7 @@ fi
 
 INIT_FILE=".adlc/init-options.json"
 
-if [ ! -f "$INIT_FILE" ]; then
+if [ ! -f "$INIT_FILE" ] && [ -z "${TEAM_AI_DIRECTIVES:-}" ]; then
   echo "<EXTREMELY_IMPORTANT>"
   echo "Team AI directives not configured for this project."
   echo "Run /team-setup to wire in the team constitution, CDR index, PDR/ADR indexes, and skill registry."
@@ -48,14 +48,36 @@ fi
 # with only {"agent": "opencode"} in init-options.json never printed this
 # script's own intended message — every session_start hook invocation
 # just died with exit 1 and no output at all.
-TEAM_AI_DIRECTIVES=$( (grep '"team_ai_directives"' "$INIT_FILE" \
-  | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-  | head -1) || true)
+# The untracked local file (.adlc/init-options.local.json) wins over the tracked one.
+# The TEAM_AI_DIRECTIVES environment variable overrides both files.
+TEAM_AI_DIRECTIVES="${TEAM_AI_DIRECTIVES:-}"
+if [ -z "$TEAM_AI_DIRECTIVES" ]; then
+  for f in .adlc/init-options.local.json "$INIT_FILE"; do
+    [ -f "$f" ] || continue
+    TEAM_AI_DIRECTIVES=$( (grep '"team_ai_directives"' "$f" \
+      | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+      | head -1) || true)
+    [ -n "$TEAM_AI_DIRECTIVES" ] && break
+  done
+fi
 
 # Handle null marker (user opted out) or empty value.
-if [ -z "$TEAM_AI_DIRECTIVES" ] || [ "$TEAM_AI_DIRECTIVES" = "null" ]; then
+if [ "$TEAM_AI_DIRECTIVES" = "null" ]; then
   exit 0
 fi
+if [ -z "$TEAM_AI_DIRECTIVES" ]; then
+  grep -Eq '"team_ai_directives"[[:space:]]*:[[:space:]]*(null|"")' "$INIT_FILE" 2>/dev/null && exit 0
+  # No value at all: e.g. a folder outside the project lives in the untracked
+  # local file, which a new clone or git worktree does not have. Say so.
+  echo "<EXTREMELY_IMPORTANT>"
+  echo "Team AI directives not configured on this checkout."
+  echo "Run /team-setup (.adlc/init-options.local.json is not committed, so each clone and worktree needs its own)."
+  echo "</EXTREMELY_IMPORTANT>"
+  exit 0
+fi
+
+# A relative value is relative to the project root (the hook's working directory).
+case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="$(pwd)/${TEAM_AI_DIRECTIVES#./}" ;; esac
 
 # Verify path exists.
 if [ ! -d "$TEAM_AI_DIRECTIVES" ]; then

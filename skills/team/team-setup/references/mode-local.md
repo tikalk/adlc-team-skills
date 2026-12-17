@@ -27,18 +27,14 @@ Use existing team-ai-directives at {ABSOLUTE_PATH}?
 ```
 
 **Write/Execute**:
-Update the project's `.adlc/init-options.json` to set the `team_ai_directives` field to the resolved path. Uses `jq` for safe JSON manipulation — never interpolate user input into shell source.
+Record the path with the wire script, which validates the folder and writes `team_ai_directives` safely with `jq` — never interpolate user input into shell source. Inside the project it stores a project-relative path in the tracked `.adlc/init-options.json`; outside it, the absolute path goes only to the untracked `.adlc/init-options.local.json` (see `SKILL.md`, Where the path is stored).
 
 ```bash
 # Resolve to an absolute path and validate (see Input Validation)
 ABSOLUTE_PATH="$(realpath "$USER_PATH")"
 
-# Write config using jq (merge into existing or create new)
-if [ -f ".adlc/init-options.json" ]; then
-  jq --arg p "$ABSOLUTE_PATH" '. + {team_ai_directives: $p}' ".adlc/init-options.json" > ".adlc/init-options.json.tmp" && mv ".adlc/init-options.json.tmp" ".adlc/init-options.json"
-else
-  jq -n --arg p "$ABSOLUTE_PATH" '{team_ai_directives: $p}' > ".adlc/init-options.json"
-fi
+# PowerShell twin: team-helpers.ps1 -Wire <dir>
+bash scripts/bash/team-helpers.sh --wire "$ABSOLUTE_PATH"
 ```
 
 Ensure the `adlc` orphan branch exists (create if missing):
@@ -54,4 +50,4 @@ git -C "$ABSOLUTE_PATH" show-ref --verify --quiet refs/heads/adlc || {
 }
 ```
 
-*On success: complete Post-Setup Configuration — write `team_ai_directives` to `.adlc/init-options.json`, run the health check (`SKILL.md`), check the `.gitignore` convention (Gitignore Convention Check, `SKILL.md`), inject `AGENTS.md` (`references/post-setup-agents.md`), install MCP config (`references/post-setup-mcp.md`).*
+*On success: complete Post-Setup Configuration — the path is already recorded above; run the health check (`SKILL.md`), check the `.gitignore` convention (Gitignore Convention Check, `SKILL.md`), inject `AGENTS.md` (`references/post-setup-agents.md`), install MCP config (`references/post-setup-mcp.md`).*

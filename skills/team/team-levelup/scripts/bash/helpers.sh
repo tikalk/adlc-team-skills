@@ -23,8 +23,17 @@ resolve_team_levelup_paths() {
     return 1 2>/dev/null || exit 1
   fi
   TEAM_AI_DIRECTIVES="${TEAM_AI_DIRECTIVES:-}"
-  if [[ -z "$TEAM_AI_DIRECTIVES" && -f "${PROJECT_ROOT}/.adlc/init-options.json" ]]; then
-    TEAM_AI_DIRECTIVES=$(jq -r '.team_ai_directives // empty' "${PROJECT_ROOT}/.adlc/init-options.json" 2>/dev/null || true)
+  if [[ -z "$TEAM_AI_DIRECTIVES" ]]; then
+    # local file (untracked) wins over the tracked one; a relative value is relative to the project root
+    local f
+    for f in "${PROJECT_ROOT}/.adlc/init-options.local.json" "${PROJECT_ROOT}/.adlc/init-options.json"; do
+      [[ -f "$f" ]] || continue
+      TEAM_AI_DIRECTIVES=$(jq -r '.team_ai_directives // empty' "$f" 2>/dev/null || true)
+      if [[ -n "$TEAM_AI_DIRECTIVES" && "$TEAM_AI_DIRECTIVES" != "null" ]]; then
+        case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/${TEAM_AI_DIRECTIVES#./}" ;; esac
+        break
+      fi
+    done
   fi
   [[ -z "$TEAM_AI_DIRECTIVES" || "$TEAM_AI_DIRECTIVES" = "null" ]] && TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/team-ai-directives"
 

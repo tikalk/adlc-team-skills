@@ -9,10 +9,19 @@ resolve_team_levelup_paths() {
   PROJECT_ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
   BRANCH="${BRANCH:-$(git branch --show-current 2>/dev/null || echo 'unknown')}"
   TEAM_AI_DIRECTIVES="${TEAM_AI_DIRECTIVES:-}"
-  if [[ -z "$TEAM_AI_DIRECTIVES" && -f "${PROJECT_ROOT}/.adlc/init-options.json" ]]; then
-    TEAM_AI_DIRECTIVES=$(grep '"team_ai_directives"' "${PROJECT_ROOT}/.adlc/init-options.json" \
-      | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-      | head -1)
+  if [[ -z "$TEAM_AI_DIRECTIVES" ]]; then
+    # local file (untracked) wins over the tracked one; a relative value is relative to the project root
+    local f
+    for f in "${PROJECT_ROOT}/.adlc/init-options.local.json" "${PROJECT_ROOT}/.adlc/init-options.json"; do
+      [[ -f "$f" ]] || continue
+      TEAM_AI_DIRECTIVES=$(grep '"team_ai_directives"' "$f" \
+        | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -1 || true)
+      if [[ -n "$TEAM_AI_DIRECTIVES" && "$TEAM_AI_DIRECTIVES" != "null" ]]; then
+        case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/${TEAM_AI_DIRECTIVES#./}" ;; esac
+        break
+      fi
+    done
   fi
   [[ -z "$TEAM_AI_DIRECTIVES" || "$TEAM_AI_DIRECTIVES" = "null" ]] && TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/team-ai-directives"
   ADLC_BRANCH="adlc"

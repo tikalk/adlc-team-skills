@@ -29,9 +29,19 @@ function Resolve-TeamLevelupPaths {
         $script:BRANCH = $env:BRANCH
     }
     $script:TEAM_AI_DIRECTIVES = if ($env:TEAM_AI_DIRECTIVES) { $env:TEAM_AI_DIRECTIVES } else { '' }
-    if ($script:TEAM_AI_DIRECTIVES -eq '' -and (Test-Path (Join-Path $script:PROJECT_ROOT '.adlc/init-options.json'))) {
-        $m = Select-String -LiteralPath (Join-Path $script:PROJECT_ROOT '.adlc/init-options.json') -Pattern '"team_ai_directives"\s*:\s*"([^"]*)"' | Select-Object -First 1
-        if ($m -and $m.Matches.Count -gt 0) { $script:TEAM_AI_DIRECTIVES = $m.Matches[0].Groups[1].Value }
+    if ($script:TEAM_AI_DIRECTIVES -eq '') {
+        # local file (untracked) wins over the tracked one; a relative value is relative to the project root
+        foreach ($name in 'init-options.local.json', 'init-options.json') {
+            $initFile = Join-Path $script:PROJECT_ROOT ".adlc/$name"
+            if (-not (Test-Path $initFile)) { continue }
+            $m = Select-String -LiteralPath $initFile -Pattern '"team_ai_directives"\s*:\s*"([^"]*)"' | Select-Object -First 1
+            if ($m -and $m.Matches.Count -gt 0 -and $m.Matches[0].Groups[1].Value) {
+                $v = $m.Matches[0].Groups[1].Value
+                if (-not ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~'))) { $v = Join-Path $script:PROJECT_ROOT ($v -replace '^\./', '') }
+                $script:TEAM_AI_DIRECTIVES = $v
+                break
+            }
+        }
     }
     if ($script:TEAM_AI_DIRECTIVES -eq '' -or $script:TEAM_AI_DIRECTIVES -eq 'null') {
         $script:TEAM_AI_DIRECTIVES = Join-Path $script:PROJECT_ROOT 'team-ai-directives'

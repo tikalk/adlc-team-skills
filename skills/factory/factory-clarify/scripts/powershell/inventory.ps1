@@ -10,6 +10,10 @@
 # (proposed, draft, discovered). Age comes from frontmatter `date:`,
 # else the file mtime. When $env:ADLC_STEP_OUTPUT is set, writes
 # string-valued per-class counts and ids.
+#
+# Workspace guard (bash twin parity): with the default dir, if .adlc/drafts is
+# absent but an ancestor holds .gitmodules or .adlc/workspace.yml, cwd is a
+# child repo — exit 1 naming the workspace root.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ledger-lib.ps1')
@@ -19,6 +23,20 @@ $Rest = @($args)
 if ($Rest.Count -ge 1 -and (Test-Path $Rest[0] -PathType Container)) {
     $Dir = $Rest[0]
     $Rest = @($Rest | Select-Object -Skip 1)
+}
+elseif (-not (Test-Path $Dir -PathType Container)) {
+    $here = (Get-Location).ProviderPath
+    $up = Split-Path -Parent $here
+    while ($up) {
+        if ((Test-Path (Join-Path $up '.gitmodules') -PathType Leaf) -or
+            (Test-Path (Join-Path $up '.adlc/workspace.yml') -PathType Leaf)) {
+            [Console]::Error.WriteLine("factory-clarify: no .adlc/drafts here and $here sits inside workspace $up — run from the workspace root")
+            exit 1
+        }
+        $next = Split-Path -Parent $up
+        if ($next -eq $up) { break }
+        $up = $next
+    }
 }
 $Ids = @((($Rest -join ' ') + ' ' + $env:RECORD_IDS) -split '[,\s]+' | Where-Object { $_ })
 

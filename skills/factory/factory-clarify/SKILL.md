@@ -28,7 +28,10 @@ Three steps:
 1. **Inventory** — `scripts/bash/inventory.sh` (PowerShell twin alongside)
    scans `.adlc/drafts/{adr,pdr,cdr,chdr,evals}/`, emitting one pending-by-class
    table with the oldest pending age per class (frontmatter `date:`, else
-   file mtime). One vocabulary, in `scripts/bash/ledger-lib.sh` (PowerShell
+   file mtime). Run it from the workspace root: it reconciles the
+   workspace store only, and exits 1 naming the root when started in a
+   child repo (no `.adlc/drafts`, `.gitmodules` or `.adlc/workspace.yml`
+   above). One vocabulary, in `scripts/bash/ledger-lib.sh` (PowerShell
    twin alongside), governs every script: records are the files the leaf
    skills write (`ADR-`, `PDR-`, `CDR-`, `ChDR-`, `EVAL-*.md`), so indexes
    and stray files are never drafts; a record's status is its

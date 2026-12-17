@@ -794,3 +794,40 @@ def test_inventory_and_select_records_twins_agree(tmp_path, interpreter):
     r = run_twin("select-records", interpreter, str(drafts), "ADR-two", "EVAL-one")
     got = sorted(Path(p).name for p in r.stdout.split())
     assert got == ["ADR-two.md", "EVAL-one.md"], r.stdout
+
+
+# ── Workspace guard: child repo must not report a silent zero (#218 review) ─
+
+def _inventory_cmd(interpreter):
+    if interpreter == "bash":
+        return ["bash", str(SKILL / "scripts/bash/inventory.sh")]
+    return ["pwsh", "-NoProfile", "-File", str(SKILL / "scripts/powershell/inventory.ps1")]
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+@pytest.mark.parametrize("marker", [".gitmodules", ".adlc/workspace.yml"])
+def test_inventory_refuses_child_repo_of_a_workspace(tmp_path, interpreter, marker):
+    """Default dir, no .adlc/drafts, workspace marker above cwd → exit 1
+    naming the workspace root, not a silent 'total pending: 0'."""
+    ws = tmp_path / "ws"
+    (ws / marker).parent.mkdir(parents=True, exist_ok=True)
+    (ws / marker).write_text("", encoding="utf-8")
+    child = ws / "child"
+    child.mkdir()
+    r = subprocess.run(_inventory_cmd(interpreter), cwd=str(child), capture_output=True, text=True)
+    assert r.returncode == 1, f"child repo must fail:\n{r.stdout}\n{r.stderr}"
+    assert "workspace root" in r.stderr and str(ws.resolve()) in r.stderr, r.stderr
+    assert "total pending" not in r.stdout
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_inventory_without_drafts_outside_workspace_is_zero(tmp_path, interpreter):
+    """Workspace root or standalone repo with no drafts yet → zeros, exit 0."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".gitmodules").write_text("", encoding="utf-8")
+    for cwd in (ws, tmp_path / "solo"):
+        cwd.mkdir(exist_ok=True)
+        r = subprocess.run(_inventory_cmd(interpreter), cwd=str(cwd), capture_output=True, text=True)
+        assert r.returncode == 0, f"{cwd}: {r.stdout}\n{r.stderr}"
+        assert "total pending: 0" in r.stdout

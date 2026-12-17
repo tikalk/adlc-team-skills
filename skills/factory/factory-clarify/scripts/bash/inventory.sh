@@ -19,12 +19,27 @@
 # "chdr_slugs": "<ChDR stems without the ChDR- prefix>", "total": "<n>"} there (the engine accepts string values only); the workflow
 # opens a class's clarify step and gate only when its count is above zero.
 # Empty drafts → all zeros, exit 0.
+#
+# Workspace guard: factory-clarify reconciles the workspace store only. With
+# the default dir, if .adlc/drafts is absent here but an ancestor holds
+# .gitmodules or .adlc/workspace.yml, cwd is a child repo — exit 1 naming the
+# workspace root instead of silently reporting zero pending.
 set -euo pipefail
 # shellcheck source=ledger-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ledger-lib.sh"
 
 dir=".adlc/drafts"
-if [ "$#" -ge 1 ] && [ -d "$1" ]; then dir="$1"; shift; fi
+if [ "$#" -ge 1 ] && [ -d "$1" ]; then dir="$1"; shift
+elif [ ! -d "$dir" ]; then
+  up="$(dirname "$(pwd -P)")"
+  while [ "$up" != "/" ]; do
+    if [ -f "$up/.gitmodules" ] || [ -f "$up/.adlc/workspace.yml" ]; then
+      echo "factory-clarify: no .adlc/drafts here and $(pwd -P) sits inside workspace $up — run from the workspace root" >&2
+      exit 1
+    fi
+    up="$(dirname "$up")"
+  done
+fi
 ids="$* ${RECORD_IDS:-}"
 ids="$(printf '%s' "$ids" | tr ',' ' ' | xargs || true)"
 

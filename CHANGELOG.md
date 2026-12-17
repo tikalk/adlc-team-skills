@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Two-sided check-validation harness, first retrofitted set** (adlc-workspace#44). Every check in the set —
+  `check-verdict-head.sh`, `merge-risk.sh` (+ pwsh twin), `verdict-schema.sh` (+ twin),
+  the `**Merge risk:**` band line — carries a witness scenario (`evals/promptfoo/goldset.json`
+  EVAL-020/021/022 + `goldset.md` criteria) and a breakage record
+  (`skills/factory/factory-review/mutants/records.md`: path, line, old → new, triggering input).
+  New binary graders `check_one_way_door.py` (rollback, AC4) and `check_sensitive_path.py`
+  (Impact gaps, AC5) with unit pins. New meta-check `two-sided-report.sh` (+ `.ps1` twin)
+  reports zero-unverified for the set, names seeded vacuous / witness-less drills,
+  and names the non-retrofitted rest as unverified; new advisory-only
+  `.github/workflows/two-sided-report.yml` posts one consolidated comment per policy PR
+  (one-comment rule).
+
 ### Fixed
 
 - **`team-setup` no longer commits a machine-local path** (adlc-workspace#262, mirror of #76). A directives folder inside the project is stored relative to the project root in `.adlc/init-options.json`; for a folder outside it, the absolute path goes only to the untracked `.adlc/init-options.local.json`, so each new clone or worktree runs `/team-setup` once. Readers (bash and PowerShell) resolve `TEAM_AI_DIRECTIVES` > local file > tracked file > `<root>/team-ai-directives` (team-boot has no default). The injected `AGENTS.md` section names no machine path. Existing absolute values keep working. team-boot now says when a checkout has no value instead of staying silent.

@@ -36,6 +36,7 @@ DOCS_ADLC_ARCHITECT="${DOCS_ADLC_ARCHITECT:-docs/adlc/architect}"
 ADLC_DRAFTS="${ADLC_DRAFTS:-.adlc/drafts}"
 
 REPO_ROOT="${REPO_ROOT:-$(_get_project_root)}"
+export REPO_ROOT
 PDR_DRAFTS_DIR="$REPO_ROOT/${ADLC_DRAFTS:-.adlc/drafts}/pdr"
 PRD_FILE="$REPO_ROOT/${DOCS_ADLC_PRODUCT:-docs/adlc/product}/PRD.md"
 
@@ -141,14 +142,14 @@ mint_pdr_slug() {
     done
 }
 
-# enable_pdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in
+# enable_pdr_store [REPO_ROOT] [WORKSPACE_ROOT] (default to the sourced script's roots) — the deliberate opt-in
 # (ADR-514 init-skill enable step): create the pdr family store dir in the
 # CURRENT repo and say to commit it. When the workspace store holds records,
 # point at it for manual review (records carry no repo field, so they cannot
 # be listed per repo) — never move automatically. Family-local to product-init (scope rule).
 enable_pdr_store() {
-    local repo="${1:?enable_pdr_store: repo root required}"
-    local workspace="${2:-}"
+    local repo="${1:-${REPO_ROOT:?enable_pdr_store: repo root required}}"
+    local workspace="${2:-${WORKSPACE_ROOT:-}}"
     local store="$repo/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr"
     if [[ ! -d "$store" ]]; then
         mkdir -p "$store"

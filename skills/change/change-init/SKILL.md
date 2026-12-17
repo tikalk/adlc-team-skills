@@ -138,7 +138,9 @@ when the user asks to carry this repo's own change history:
 1. Run `enable_chdr_store "$REPO_ROOT" "$WORKSPACE_ROOT"` (bash: source the
    `scripts/bash/chdr-lib.sh` library, then call it; PowerShell:
    `Enable-ChdrStore` in `setup-change-init.ps1` / `chdr-lib.ps1`), where
-   `WORKSPACE_ROOT` is the workspace root when inside one (else omit).
+   `WORKSPACE_ROOT` is the workspace root when inside one (else omit). Both
+   arguments are optional: omitted, they default to the repo root the sourced
+   script resolved and to `WORKSPACE_ROOT` from the environment.
 2. The helper creates `REPO_ROOT/docs/adlc/memory/chdr/` and prints the
    commit-to-opt-in notice — **commit the new dir** to complete the opt-in.
 3. When the workspace store holds records, the helper prints its path and

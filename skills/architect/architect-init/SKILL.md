@@ -633,7 +633,9 @@ create it silently, and never prompt a markerless repo. Offer this step only
 when the user asks to carry this repo's own architecture history:
 
 1. Create `REPO_ROOT/docs/adlc/memory/adr/` (bash: `mkdir -p`, PowerShell:
-   `New-Item -ItemType Directory -Force`) and print the commit-to-opt-in
+   `New-Item -ItemType Directory -Force`), where `REPO_ROOT` is the current
+   repo's own top level (`git rev-parse --show-toplevel` run from inside it —
+   the child repo, not the workspace root, when inside a workspace), and print the commit-to-opt-in
    notice: `No decision-record store found — initialized <path>; commit it
    to opt <name> into repo-scoped memory.` — **commit the new dir** to
    complete the opt-in.

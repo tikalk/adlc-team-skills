@@ -96,6 +96,7 @@ function Ensure-MemoryStore {
 
 function Enable-ChdrStore {
     param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { $Repo = $REPO_ROOT }
     if (-not $Repo) { throw "Enable-ChdrStore: repo root required" }
     $store = Join-Path $Repo "$DOCS_ADLC_MEMORY/chdr"
     if (-not (Test-Path $store)) {

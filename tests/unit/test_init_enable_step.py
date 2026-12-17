@@ -252,3 +252,23 @@ def test_setup_script_enable_helpers_point_at_workspace_store(
         f"{func} must not list records: {r.stderr!r}")
     after = sorted(str(p.relative_to(ws)) for p in (ws / "docs/adlc/memory").rglob("*"))
     assert after == before, "workspace store must be untouched by enable"
+
+
+@pytest.mark.parametrize("family,script,func", [
+    ("pdr", SETUP_PRODUCT_INIT, "enable_pdr_store"),
+    ("chdr", SETUP_CHANGE_INIT, "enable_chdr_store"),
+    ("chdr", ROOT / "skills/change/change-init/scripts/bash/chdr-lib.sh", "enable_chdr_store"),
+])
+@pytest.mark.parametrize("call", ['%s', '%s "$REPO_ROOT"'])
+def test_enable_helpers_default_repo_to_sourced_script_root(
+        tmp_path, workspace_with_history, family, script, func, call):
+    """Review F1 (PR #228): with no REPO_ROOT in the caller's environment,
+    calling the helper with no repo argument, or with the documented
+    "$REPO_ROOT" after sourcing, must target the repo the sourced script
+    resolved — never fail with "repo root required"."""
+    child = workspace_with_history / "child"
+    r = _run('( source "%s" >/dev/null && %s )' % (script, call % func), child)
+    assert r.returncode == 0, r.stderr
+    assert "repo root required" not in r.stderr
+    assert (child / "docs/adlc/memory" / family).is_dir()
+    assert ENABLE_NOTICE in r.stderr, r.stderr

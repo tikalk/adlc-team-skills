@@ -92,6 +92,7 @@ $TdConfigured = if (Test-Path $TeamAiDirectives) { "true" } else { "false" }
 # Enable-ChdrStore in chdr-lib.ps1 (init entry point; same contract).
 function Enable-ChdrStore {
     param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { $Repo = $ProjectRoot }
     if (-not $Repo) { throw "Enable-ChdrStore: repo root required" }
     $memBase = if ($DOCS_ADLC_MEMORY) { $DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
     $store = Join-Path $Repo "$memBase/chdr"

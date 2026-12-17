@@ -135,6 +135,7 @@ $idAllocation = "slug"
 # manual review, never move automatically. Bash twin: enable_pdr_store in setup-product-init.sh.
 function Enable-PdrStore {
     param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { $Repo = $RepoRoot }
     if (-not $Repo) { throw "Enable-PdrStore: repo root required" }
     $memBase = if ($DOCS_ADLC_MEMORY) { $DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
     $store = Join-Path $Repo "$memBase/pdr"

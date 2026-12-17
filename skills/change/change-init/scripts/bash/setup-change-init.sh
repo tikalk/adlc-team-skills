@@ -146,14 +146,14 @@ default_branch() {
 # init/skills entry point (executed). Same body by the drift rule below.
 ###############################################################################
 
-# enable_chdr_store REPO_ROOT [WORKSPACE_ROOT] — the deliberate opt-in:
+# enable_chdr_store [REPO_ROOT] [WORKSPACE_ROOT] (default to the sourced script's roots) — the deliberate opt-in:
 # create the chdr family store dir in the CURRENT repo and say to commit it.
 # When the workspace store holds records, point at it for manual review
 # (records carry no repo field, so they cannot be listed per repo) — never
 # move automatically.
 enable_chdr_store() {
-    local repo="${1:?enable_chdr_store: repo root required}"
-    local workspace="${2:-}"
+    local repo="${1:-${REPO_ROOT:-${PROJECT_ROOT:?enable_chdr_store: repo root required}}}"
+    local workspace="${2:-${WORKSPACE_ROOT:-}}"
     local store="$repo/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr"
     if [[ ! -d "$store" ]]; then
         mkdir -p "$store"
@@ -177,6 +177,8 @@ enable_chdr_store() {
 ###############################################################################
 
 PROJECT_ROOT=$(resolve_project_root)
+REPO_ROOT="${REPO_ROOT:-$PROJECT_ROOT}"
+export REPO_ROOT
 TEAM_AI_DIRECTIVES=$(resolve_team_ai_directives "$PROJECT_ROOT")
 BRANCH=$(resolve_branch)
 GIT_AVAILABLE=$(git_available)

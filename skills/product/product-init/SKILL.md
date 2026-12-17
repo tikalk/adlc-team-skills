@@ -73,6 +73,8 @@ when the user asks to carry this repo's own product history:
    bash helper lives in the executed setup script, so source it in a
    subshell — sourcing also runs the setup body and sets strict mode:
    `( source scripts/bash/setup-product-init.sh >/dev/null && enable_pdr_store "$REPO_ROOT" "$WORKSPACE_ROOT" )`.
+   Both arguments are optional: omitted, they default to the `REPO_ROOT` the
+   sourced script resolved and to `WORKSPACE_ROOT` from the environment.
    PowerShell: `Enable-PdrStore` in `scripts/powershell/setup-product-init.ps1`.
 2. The helper creates `REPO_ROOT/docs/adlc/memory/pdr/` and prints the
    commit-to-opt-in notice — **commit the new dir** to complete the opt-in.

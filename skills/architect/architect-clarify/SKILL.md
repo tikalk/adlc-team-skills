@@ -460,7 +460,7 @@ Promotion is reachable ONLY from a gate answer whose gate glob lists `.adlc/draf
 
 ##### factory-clarify post-gate hook
 
-`skills/factory/factory-clarify` is not present at this change's base (absent-case). This section is the named post-gate hook where its future post-gate ADR/PDR promotion steps will land: when `factory-clarify` appears, the gate-triggered `move_adr` promotion step moves there; until then it lives here.
+`factory-clarify` owns this trigger (present-case): after its `gate-adr` approves (glob `.adlc/drafts/adr/ADR-*.md`), its `promote-adr` step invokes this skill with `--promote <ids>`. That invocation IS the gate answer: skip clarification questions and run only the `move_adr` promotion above for each listed record whose status is Accepted. Any other invocation never promotes.
 
 ##### Post-Approval State Update
 

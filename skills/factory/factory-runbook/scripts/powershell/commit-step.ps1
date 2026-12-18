@@ -84,14 +84,17 @@ foreach ($p in $paths) {
     if ($p.StartsWith('/') -or $p.Contains('\')) { Die "path $p is outside the repository (outside the allowlist)" }
     $rp = "$prefix$p"
     if ("/$rp/" -match '/\.\./|/\./') { Die "path $rp is outside the repository (outside the allowlist)" }
-    if ($rp -like '.adlc/workflows/*') { Die "refusing run state $rp (outside the allowlist; run state stays on refs/factory-runs)" }
-    $ok = ($rp -like '.adlc/drafts/pdr/*') -or ($rp -like '.adlc/drafts/adr/*') -or
-          ($rp -like 'docs/adlc/memory/pdr/*') -or ($rp -like 'docs/adlc/memory/adr/*') -or
-          ($rp -eq 'docs/adlc/product/PRD.md') -or ($rp -eq 'docs/adlc/architect/AD.md') -or
-          ($rp -like 'docs/adlc/architect/views/*') -or
-          ($rp -like '.adlc/product/sections/*') -or ($rp -eq '.adlc/product/state.json') -or
-          ($rp -eq '.adlc/architect/state.json') -or
-          ($rp -like 'docs/adlc/intent/*')  # the /adlc open capture file
+    # Case-sensitive on purpose: the bash twin's `case` is, and the allowlist
+    # paths are exact. -like/-eq would accept '.adlc/Drafts/PDR/x.md' here but
+    # reject it on Linux, where the two twins must agree.
+    if ($rp -clike '.adlc/workflows/*') { Die "refusing run state $rp (outside the allowlist; run state stays on refs/factory-runs)" }
+    $ok = ($rp -clike '.adlc/drafts/pdr/*') -or ($rp -clike '.adlc/drafts/adr/*') -or
+          ($rp -clike 'docs/adlc/memory/pdr/*') -or ($rp -clike 'docs/adlc/memory/adr/*') -or
+          ($rp -ceq 'docs/adlc/product/PRD.md') -or ($rp -ceq 'docs/adlc/architect/AD.md') -or
+          ($rp -clike 'docs/adlc/architect/views/*') -or
+          ($rp -clike '.adlc/product/sections/*') -or ($rp -ceq '.adlc/product/state.json') -or
+          ($rp -ceq '.adlc/architect/state.json') -or
+          ($rp -clike 'docs/adlc/intent/*')  # the /adlc open capture file
     if (-not $ok) { Die "path $rp is outside the ADR-433 lifecycle write allowlist" }
     $rel.Add($rp)
 }

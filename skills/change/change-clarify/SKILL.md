@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## What this skill does
 
-Review pending ChDRs (status **Discovered** or **Proposed**) and decide their fate: **Accepted**, **Rejected**, or **Deferred**.
+Review pending ChDRs (status **Discovered**, **Proposed**, or **draft**) and decide their fate: **Accepted**, **Rejected**, or **Deferred**.
 
 This is the quality gate for Change Decision Records — the human checkpoint before inferred-from-history decisions are promoted to project memory and injected into future sessions by `team-boot`:
 
@@ -28,7 +28,7 @@ This is the quality gate for Change Decision Records — the human checkpoint be
 
 ### When NOT to use
 
-- **No pending ChDRs**: if no ChDRs have status Discovered/Proposed, there is nothing to clarify
+- **No pending ChDRs**: if no ChDRs have status Discovered/Proposed/draft, there is nothing to clarify
 - **Reviewing CDRs**: use `/team-levelup` (CDRs and ChDRs are distinct record types with separate gates)
 - **Direct editing**: do not use this skill to bypass the review workflow
 
@@ -46,7 +46,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 - `"why-payments-retries-capped-at-3"` — focus on specific ChDRs
 - `"all"` — clarify all pending ChDRs
-- Empty input: clarify all ChDRs with status "Discovered" or "Proposed"
+- Empty input: clarify all ChDRs with status "Discovered", "Proposed", or "draft"
 
 ### Flags
 
@@ -96,14 +96,14 @@ scripts/bash/setup-change-clarify.sh
 
 Read all `{REPO_ROOT}/.adlc/drafts/chdr/ChDR-*.md` files and filter:
 
-- **Include**: `### Status: **Discovered**` or `### Status: **Proposed**`
-- **Skip**: `### Status: **Accepted**`, `**Rejected**`, `**Published**`, `**Deprecated**`
+- **Include**: `### Status: **Discovered**`, `### Status: **Proposed**`, or `### Status: **draft**`
+- **Skip**: `### Status: **Accepted**`, `**Rejected**`, `**Published**`, `**Deprecated**` (anything the setup script counts as accepted)
 
 **If the setup script is unavailable or fails**, resolve manually:
 
 1. `REPO_ROOT` — walk up from cwd to find `.adlc/`, or `git rev-parse --show-toplevel`.
 2. `CHDR_DRAFTS_DIR` — `REPO_ROOT/.adlc/drafts/chdr`
-3. `PENDING_COUNT` — count files with Discovered/Proposed status.
+3. `PENDING_COUNT` — count files with Discovered/Proposed/draft status (same set the setup script counts as pending).
 
 If no pending ChDRs:
 

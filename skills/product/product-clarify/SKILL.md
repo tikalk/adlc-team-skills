@@ -228,6 +228,14 @@ Change [N] PDRs to Accepted?
 Run `/product-implement` to generate PRD.md.
 ```
 
+### Phase 8.5: Gate-Triggered Promotion (second clarify pass only)
+
+Promotion is reachable ONLY from a gate answer whose gate glob lists `.adlc/drafts/pdr/` paths — the second clarify pass after the gate, never during the initial clarify run. When that gate answer arrives, run the `move_pdr` promotion for each Accepted PDR (scope `drafts memory`), which regenerates both scopes' indexes. Promotion never fires on the initial clarify pass: no gate answer, no promotion.
+
+#### factory-clarify post-gate hook
+
+`factory-clarify` owns this trigger (present-case): after its `gate-pdr` approves (glob `.adlc/drafts/pdr/PDR-*.md`), its `promote-pdr` step invokes this skill with `--promote <ids>`. That invocation IS the gate answer: skip clarification questions and run only the `move_pdr` promotion above for each listed record whose status is Accepted. Any other invocation never promotes.
+
 ## Key Rules
 
 ### Non-Destructive Refinement

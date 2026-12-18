@@ -454,6 +454,14 @@ After approval (or if user chooses C to defer):
 Run `/architect-implement` to generate AD.md from accepted ADRs.
 ```
 
+#### Phase 5.6: Gate-Triggered Promotion (second clarify pass only)
+
+Promotion is reachable ONLY from a gate answer whose gate glob lists `.adlc/drafts/adr/` paths — the second clarify pass after the gate, never during the initial clarify run. When that gate answer arrives, run the `move_adr` promotion for each Accepted ADR (scope `drafts memory`), which regenerates both scopes' indexes. Promotion never fires on the initial clarify pass: no gate answer, no promotion.
+
+##### factory-clarify post-gate hook
+
+`factory-clarify` owns this trigger (present-case): after its `gate-adr` approves (glob `.adlc/drafts/adr/ADR-*.md`), its `promote-adr` step invokes this skill with `--promote <ids>`. That invocation IS the gate answer: skip clarification questions and run only the `move_adr` promotion above for each listed record whose status is Accepted. Any other invocation never promotes.
+
 ##### Post-Approval State Update
 
 After approval, you **MUST** write the workflow state file. Create the directory if it doesn't exist, then write `{REPO_ROOT}/.adlc/architect/state.json`:

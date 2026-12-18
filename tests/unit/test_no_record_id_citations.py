@@ -29,7 +29,20 @@ import pytest
 
 ROOT = Path(__file__).parent.parent.parent
 
-ID_RE = re.compile(r"\b(?:ADR|PDR)-\d{3,4}(?:-[a-z0-9-]+)?\b")
+# Governing records whose id is a slug, not a number. The numeric pattern cannot
+# see them, and a generic slug pattern would flag the templates' worked
+# examples, so each one is registered here and matched exactly:
+#   ADR-pointer-bump-mr-gets-a-mechanical-review-check
+#                      factory-review check for workspace pointer-bump MRs
+GOVERNING_SLUGS = {
+    "ADR-pointer-bump-mr-gets-a-mechanical-review-check",
+}
+
+ID_RE = re.compile(
+    r"\b(?:(?:ADR|PDR)-\d{3,4}(?:-[a-z0-9-]+)?\b|(?:"
+    + "|".join(sorted(map(re.escape, GOVERNING_SLUGS)))
+    + r")(?![a-z0-9-]))"
+)
 
 # The local example namespace. ADR-000 is the placeholder the setup scripts
 # write; ADR-001..ADR-009 and PDR-001..PDR-012 are the worked examples in
@@ -76,7 +89,7 @@ GOVERNING_RECORDS = {
     "ADR-339", "ADR-391-amendment-2", "ADR-393", "ADR-431",
     "ADR-431-amendment", "ADR-432", "ADR-433", "ADR-444", "ADR-457",
     "ADR-462", "ADR-473", "ADR-507", "ADR-507-amendment-1", "ADR-514", "ADR-524", "ADR-548", "PDR-131", "PDR-145",
-}
+} | GOVERNING_SLUGS
 
 # The surfaces the rule covers.
 SCANNED = [

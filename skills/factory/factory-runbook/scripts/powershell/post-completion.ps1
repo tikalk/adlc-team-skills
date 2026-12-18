@@ -13,6 +13,8 @@
 #          [--details-file <markdown>] [--step <step id>]
 # The run id comes from the run context (ADLC_RUN_ID, else the lane's
 # WORKFLOW_INPUTS.run_id through run-context.ps1); without one: exit 2.
+# `done` also moves the issue from `executing` to `validation`; exit 3 when
+# that move failed (see the bash twin).
 # Record format, the one-record-per-run-and-outcome rule (the run's newest
 # record decides; a different outcome is posted as a record that names the one
 # it replaces — SF-FIX-11; the same outcome with a changed MR list is posted
@@ -163,6 +165,25 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
 });
 '@
 
+# `done` means the code MR/PR is open, so the same command is the move to
+# `validation` (lifecycle row 8). It runs before the record so that a failed
+# move is written in it. A child process, so its stderr can be captured.
+$labelError = ''
+if ($outcome -ceq 'done') {
+    $moved = @(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'set-lifecycle.ps1') --issue $issue --from executing --to validation 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -eq 0) { $moved | Write-Output }
+    else {
+        $labelError = [string]($moved | Where-Object { $_ -match '\S' } | Select-Object -Last 1)
+        [Console]::Error.WriteLine($labelError)
+    }
+}
+# The exit of a run whose record is on the issue.
+function Complete-Run {
+    if (-not $labelError) { exit 0 }
+    [Console]::Error.WriteLine("post-completion: the record is on $issue but it was not moved to 'validation' — $labelError")
+    exit 3
+}
+
 # 0: this run's newest completion record says $outcome; 1: the run has none;
 # 3: its newest record says something else ($script:earlier); 4: it says
 # $outcome with another MR list; 2: unreadable.
@@ -187,7 +208,7 @@ $rc = Test-Recorded
 if ($rc -eq 2) { Die "cannot read the notes of $issue — $(Get-Why)" }
 if ($rc -eq 0) {
     Write-Output "post-completion: OK — a completion record ($outcome) for run $run is already on $issue"
-    exit 0
+    Complete-Run
 }
 $replaces = if ($rc -eq 3) { $script:earlier } else { '' }
 $relist = if ($rc -eq 4) { $script:earlier } else { '' }
@@ -204,6 +225,10 @@ else { $lines.Add("**Code MR:** $(if ($mrUrl) { $mrUrl } else { 'none' })") }
 $lines.Add('')
 $lines.Add("**Conclusion:** $conclusion")
 $lines.Add('')
+if ($labelError) {
+    $lines.Add(('**Label:** not moved to `validation` — {0}' -f $labelError))
+    $lines.Add('')
+}
 if ($replaces) {
     $lines.Add(('**Replaces:** this run''s earlier record (`{0}`) — the same run was retried or resumed and ended differently; this record is the current one.' -f $replaces))
     $lines.Add('')
@@ -247,7 +272,7 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
     $rc = Test-Recorded
     if ($rc -eq 0) {
         Write-Output "post-completion: OK — completion record ($outcome) posted on $issue for run $run"
-        exit 0
+        Complete-Run
     }
     if ($rc -eq 2) {
         $post = $false

@@ -13,6 +13,8 @@
 #   post-completion.sh --outcome <done|no-op|blocked|failed> --conclusion "<one line>"
 #                      [--issue <group>/<project>#<iid>] [--mr-url <https url>]...
 #                      [--details-file <markdown>] [--step <step id>]
+#   `done` also moves the issue from `executing` to `validation`
+#   (set-lifecycle; an issue on any other label is left as it is).
 #   done    = the code MR/PR is open      no-op  = nothing needed changing (say why)
 #   blocked = a gate, dependency, missing input or refused helper stopped the run
 #   failed  = the run could not finish
@@ -56,7 +58,8 @@
 # Exit codes: 0 the record is on the issue (posted now, or already there for
 # this run and outcome); 1 it never landed; 2 usage error, no run context, or
 # the tracker could not be read. Error lines end with the tracker CLI's own
-# last error line (it carries the HTTP status).
+# last error line (it carries the HTTP status); 3 the record is on the issue
+# but the move to `validation` failed (the record says so; run again to retry).
 set -uo pipefail
 
 die()  { echo "post-completion: $*" >&2; exit 2; }
@@ -197,6 +200,25 @@ let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
 });
 '
 
+# `done` means the code MR/PR is open, so the same command is the move to
+# `validation` (lifecycle row 8): neither half can be skipped. It runs before
+# the record so that a failed move is written in it.
+label_error=""
+if [ "$OUTCOME" = done ]; then
+  if moved="$(bash "$here/set-lifecycle.sh" --issue "$ISSUE" --from executing --to validation 2>&1)"; then
+    printf '%s\n' "$moved"
+  else
+    label_error="$(printf '%s' "$moved" | tail -n 1)"
+    printf '%s\n' "$label_error" >&2
+  fi
+fi
+# The exit of a run whose record is on the issue.
+finish() {
+  [ -z "$label_error" ] && exit 0
+  echo "post-completion: the record is on $ISSUE but it was not moved to 'validation' — $label_error" >&2
+  exit 3
+}
+
 # 0: this run's newest completion record says $OUTCOME (same MR list); 1: the
 # run has none; 3: its newest record says something else ($earlier); 4: it
 # says $OUTCOME with another MR list; 2: unreadable (see why).
@@ -211,7 +233,7 @@ recorded() {
 
 recorded; rc=$?
 [ "$rc" -ne 2 ] || die "cannot read the notes of $ISSUE — $(why)"
-if [ "$rc" -eq 0 ]; then echo "post-completion: OK — a completion record ($OUTCOME) for run $RUN is already on $ISSUE"; exit 0; fi
+if [ "$rc" -eq 0 ]; then echo "post-completion: OK — a completion record ($OUTCOME) for run $RUN is already on $ISSUE"; finish; fi
 replaces="" relist=""; [ "$rc" -ne 3 ] || replaces="$earlier"; [ "$rc" -ne 4 ] || relist="$earlier"
 
 {
@@ -224,6 +246,7 @@ replaces="" relist=""; [ "$rc" -ne 3 ] || replaces="$earlier"; [ "$rc" -ne 4 ] |
     *) printf '**Code MR:** %s\n\n' "${MR_URL:-none}" ;;
   esac
   printf '**Conclusion:** %s\n\n' "$CONCLUSION"
+  [ -z "$label_error" ] || printf '**Label:** not moved to `validation` — %s\n\n' "$label_error"
   if [ -n "$replaces" ]; then
     printf '**Replaces:** this run'"'"'s earlier record (`%s`) — the same run was retried or resumed and ended differently; this record is the current one.\n\n' "$replaces"
   fi
@@ -256,7 +279,7 @@ for attempt in 1 2 3; do
       || echo "post-completion: attempt $attempt: the tracker refused the post — $(why)" >&2
   fi
   recorded; rc=$?
-  if [ "$rc" -eq 0 ]; then echo "post-completion: OK — completion record ($OUTCOME) posted on $ISSUE for run $RUN"; exit 0; fi
+  if [ "$rc" -eq 0 ]; then echo "post-completion: OK — completion record ($OUTCOME) posted on $ISSUE for run $RUN"; finish; fi
   if [ "$rc" -eq 2 ]; then
     post=0; echo "post-completion: attempt $attempt: cannot read the notes of $ISSUE back — $(why)" >&2
   else

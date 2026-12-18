@@ -40,3 +40,14 @@ An explicit human order to ship past an exhausted budget (invariant 8) is
 recorded as an override annotation on the audit trail. The override advances
 the rollout with the annotation; without an override, exhausted budget freezes
 feature deploys (red = freeze, not rollback).
+
+## Tag-only fast lane (route=short)
+
+For tag cuts with no serving traffic (no prod SLO, error/error-budget
+bindings recorded as N/A): skip `stage` → `gate-canary-expand` → `canary` →
+`gate-full-expand` → `expand` → `full` and go
+`verify → gate-merge → merge/--no-merge → publish (tag) → close-milestone →
+update-roadmap`. All guards stay: both gates green on the same SHA at the
+exact head, dry-run preview before the tag, rollback plan recorded, blackout
+enforced, tag-as-truth. Any serving traffic or budget binding present means
+the full 12-step path — the fast lane never applies.

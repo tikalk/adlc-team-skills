@@ -21,8 +21,17 @@ def test_step_describes_what_startup_created_and_does_not_create_it():
     assert ".adlc/worktrees/factory-review-<sha7>/" in s
     assert "the submodule's folder" in s
     assert "a child repo carries no `REVIEW.md`" in s
-    assert "git checkout --detach" not in s
+    # The factory-run path does not instruct the agent to run git commands;
+    # the local-session fallback does.
     assert "git worktree add" not in s
+
+
+def test_local_session_fallback_present():
+    s = step2()
+    assert "Local-session fallback" in s
+    assert "no `ADLC_RUN_ID`" in s
+    assert "git checkout --detach" in s
+    assert ".adlc/worktrees/factory-review-<sha7>/" in s
 
 
 def test_other_worktrees_are_off_limits_and_invariants_kept():

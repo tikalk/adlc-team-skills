@@ -70,6 +70,16 @@ reverse: `adlc-cli skills add tikalk/adlc-team-skills --skill factory-runbook`.)
    --records <IDs> -- <paths the step wrote, moved or deleted>`. Stages ONLY
    allowlisted paths; prints `sha: <sha>` or `sha: none` for the
    step's bus marker.
+
+   **Security: Path Allowlist Enforcement**:
+   - `commit-step.sh` receives user-influenced paths after `--`. The script must reject:
+     - Absolute paths (must be relative to `REPO_ROOT`)
+     - Paths containing `..` traversal components
+     - Paths outside the hardcoded allowlist (e.g., `.adlc/drafts/`, `docs/adlc/`, `tests/`, `src/`)
+     - Symlinks that resolve outside `REPO_ROOT`
+     - Paths containing null bytes or shell metacharacters
+   - The script must exit non-zero (fail closed) if any path is rejected, rather than staging a subset.
+   - The `--` separator must be used to prevent option injection (e.g., `--paths` starting with `-`).
 3. **Before returning, always:** `bash scripts/bash/open-mr.sh [--kind <intent|code>]` —
    pushes the run branch only, finds or opens one draft MR — into the run's
    target branch when it has one, else the default branch — (merge commit, no

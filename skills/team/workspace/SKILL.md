@@ -320,6 +320,14 @@ In audit mode (default), this skill does **not** create or modify `.adlc/` conte
 - **Child repos without a remote `origin`** are reported as errors and skipped during `--link`.
 - **`--dry-run`** previews all changes without executing.
 
+### Security: Input & Path Traversal Validation
+
+Before performing any directory creation, discovery, or linking actions:
+1. **Child Repo Names**: Reject any child directory name that contains `..`, path separators (`/`, `\`), null bytes, or starts with `.` (must be a single depth-1 relative directory name).
+2. **Path Confinement**: Verify that all resolved paths for child repositories and `.adlc` directories stay strictly within `{REPO_ROOT}` using relative-path resolution (relpath must not start with `..` and must not resolve outside via symlinks).
+3. **Remote URL Scheme & Host Validation**: When registering submodules (`--link`), remote URLs must strictly use `https://`, `git@`, or `ssh://`. Reject any `ext::` remote helpers, `file://` protocols, or option-like URLs starting with `-` (to prevent git argument injection).
+4. **Fail-Closed on Unsafe State**: If any discovered child repo or argument violates path containment or security checks, skip that repo and abort linking operations rather than attempting recovery.
+
 ## Common Rationalizations
 
 | Rationalization | Why it's wrong | Do this instead |

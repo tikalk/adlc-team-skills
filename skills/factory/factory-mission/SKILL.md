@@ -84,6 +84,12 @@ It implements the following key factory platform capabilities:
 3. **Inter-Agent Comment Bus** (`factory-runbook/references/tracker-integration.md` §Inter-Agent Comment Bus): When tracker-integrated, each step's terminal output (decisions, findings, artifact references — never drafts) is published as a structured comment on the PR/MR/issue. The next step reads previous markers before starting. This is the durable inter-agent memory that survives session boundaries, runtime switches, and pod crashes. Drafts stay on local disk.
 4. **Self-Contained Worker Brief**: The Mission Brief is persisted to `.adlc/workflows/runs/<run_id>/brief.md` as a draft. Resumed runs and cross-runtime workers read it from disk — no session-context dependency.
 5. **Worktree Isolation**: Each run gets its own git worktree. Never touches the user's main checkout. Cleaned up on exit (retained if unsaved work).
+
+   **Security: Worktree Path Validation**:
+   - Worktree paths are constructed from `run_id`. Validate `run_id` is a safe plain identifier (`^[a-zA-Z0-9_-]+$`) before using it in paths.
+   - Ensure `.adlc/workflows/runs/<run_id>/` resolves strictly inside `REPO_ROOT`. Reject if the relative path starts with `..` or escapes via symlinks.
+   - Verify the worktree directory is created inside `.adlc/workflows/runs/` and not reused across runs.
+   - On cleanup, validate the path again before deletion to prevent accidental removal of the wrong directory.
 6. **Lease-Based Liveness**: The state file carries a renewable lease with heartbeat + TTL. Resume can distinguish live, stale, and completed runs.
 7. **Stall Detection**: After dispatching a subagent, observable progress is checked at a configurable window (default 20 min). A hung agent that passes the circuit breaker is detected and killed.
 8. **Lane-Based Dispatch** (`factory-runbook/references/lanes.md`): Steps can run on different lanes — `inline` (this session), `agent` (fresh session of same CLI for maker/checker separation), or `cli:<runtime>` (optional cross-vendor). The `agent` lane is the default for unattended stages.

@@ -69,7 +69,14 @@ Jira:     jira issue view ISSUE-KEY                      (CLI fallback)
 Linear:   linear issue view ISSUE-ID                     (CLI fallback)
 ```
 
+**Security: URL Validation & SSRF Prevention**:
+1. **Host Allowlist**: Before querying any issue URL, strictly validate the host against the allowlist: `github.com`, `gitlab.com`, `*.atlassian.net`, `linear.app`. Reject any URL with a non-matching host, IP address, or `localhost`.
+2. **URL Scheme**: Only accept `https://` URLs. Reject `http://`, `file://`, `ftp://`, or any other scheme.
+3. **Issue ID Validation**: Ensure extracted issue numbers/keys match expected formats (`^[0-9]+$` for GitHub/GitLab, `^[A-Z]+-[0-9]+$` for Jira, `^[a-zA-Z0-9_-]+$` for Linear). Reject any containing shell metacharacters or path traversal sequences.
+4. **No Credential Exposure**: Never log or expose `GITLAB_TOKEN`, `GH_TOKEN`, `JIRA_TOKEN`, or `LINEAR_TOKEN` in command output or error messages.
+
 **Native milestone link** — if a milestone PDR has a `### Tracker Milestone` URL:
+- Validate the URL host against the same allowlist before querying.
 - Pull native progress directly from the tracker (closed/total + due date)
 - Use as the authoritative execution rollup; skip per-issue queries for that milestone
 

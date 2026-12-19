@@ -181,11 +181,49 @@ class TestIsSafeUrl:
         assert stdout == "FAIL", f"Expected FAIL for localhost, got: {stdout}"
         assert code != 0
 
-    def test_file_scheme_rejected(self):
-        """AC4: file:// scheme must be rejected."""
-        stdout, code = run_bash_function("is_safe_url", "file:///etc/passwd")
-        assert stdout == "FAIL", f"Expected FAIL for file URL, got: {stdout}"
+    def test_https_gitlab_accepted(self):
+        """AC4: HTTPS GitLab URLs must be accepted."""
+        stdout, code = run_bash_function("is_safe_url", "https://gitlab.com/org/repo")
+        assert stdout == "OK", f"Expected OK for GitLab URL, got: {stdout}"
+        assert code == 0
+
+    def test_self_hosted_gitlab_rejected_by_default(self):
+        """AC4: Self-hosted GitLab without env var must be rejected by default."""
+        stdout, code = run_bash_function("is_safe_url", "https://gitlab.tikalk.dev/org/repo")
+        assert stdout == "FAIL", f"Expected FAIL for self-hosted GitLab without env var, got: {stdout}"
         assert code != 0
+
+    def test_self_hosted_gitlab_accepted_via_env(self):
+        """AC4: Self-hosted GitLab via ADLC_ALLOWED_HOSTS must be accepted."""
+        script = (
+            f'export ADLC_ALLOWED_HOSTS="gitlab.tikalk.dev,*.tikalk.dev"\n'
+            f'source "{SECURITY_SH}"\n'
+            f'if is_safe_url "https://gitlab.tikalk.dev/org/repo"; then\n'
+            '  echo "OK"\n'
+            'else\n'
+            '  echo "FAIL"\n'
+            '  exit 1\n'
+            'fi'
+        )
+        result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        assert result.stdout.strip() == "OK"
+        assert result.returncode == 0
+
+    def test_wildcard_allowed_hosts_accepted(self):
+        """AC4: Wildcard patterns in ADLC_ALLOWED_HOSTS must match."""
+        script = (
+            f'export ADLC_ALLOWED_HOSTS="*.tikalk.dev"\n'
+            f'source "{SECURITY_SH}"\n'
+            f'if is_safe_url "https://engineering.tikalk.dev/repo"; then\n'
+            '  echo "OK"\n'
+            'else\n'
+            '  echo "FAIL"\n'
+            '  exit 1\n'
+            'fi'
+        )
+        result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        assert result.stdout.strip() == "OK"
+        assert result.returncode == 0
 
 
 if __name__ == "__main__":

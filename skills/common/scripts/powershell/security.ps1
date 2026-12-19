@@ -49,6 +49,8 @@ function Resolve-SafePath {
     .DESCRIPTION
         Verifies that resolving RELATIVE_PATH against REPO_ROOT does not escape
         REPO_ROOT boundary. Returns the resolved absolute path or $null.
+        Uses [System.IO.Path]::GetFullPath() so paths do not need to exist yet,
+        matching bash realpath -m behavior.
     .PARAMETER RepoRoot
         The repository root directory.
     .PARAMETER RelativePath
@@ -68,11 +70,11 @@ function Resolve-SafePath {
     # Reject traversal sequences
     if ($RelativePath -match '\.\.') { return $null }
 
-    # Resolve paths
+    # Resolve paths (using GetFullPath to allow non-existent paths, matching bash realpath -m)
     try {
-        $absRepo = (Resolve-Path -Path $RepoRoot -ErrorAction Stop).Path
-        $combined = Join-Path -Path $absRepo -ChildPath $RelativePath
-        $absTarget = (Resolve-Path -Path $combined -ErrorAction Stop).Path
+        $absRepo = [System.IO.Path]::GetFullPath($RepoRoot)
+        $combined = [System.IO.Path]::Combine($absRepo, $RelativePath)
+        $absTarget = [System.IO.Path]::GetFullPath($combined)
     } catch {
         return $null
     }
@@ -92,6 +94,7 @@ function Test-SafeUrl {
     .DESCRIPTION
         Ensures URL uses HTTPS scheme and has an allowed host.
         Rejects HTTP, IP addresses, localhost, and file:// schemes.
+        Supports ADLC_ALLOWED_HOSTS environment variable for custom hosts.
     .PARAMETER Url
         The URL to validate.
     .OUTPUTS
@@ -110,6 +113,19 @@ function Test-SafeUrl {
 
     # Reject localhost variants
     if ($hostName -eq 'localhost' -or $hostName -eq '127.0.0.1') { return $false }
+
+    # Check environment variable allowlist first
+    if ($env:ADLC_ALLOWED_HOSTS) {
+        $customHosts = $env:ADLC_ALLOWED_HOSTS -split ','
+        foreach ($pattern in $customHosts) {
+            $pattern = $pattern.Trim()
+            if ([string]::IsNullOrWhiteSpace($pattern)) { continue }
+            $regex = $pattern -replace '\*', '.*'
+            if ($hostName -match "^$regex`$") {
+                return $true
+            }
+        }
+    }
 
     # Must match allowed hosts
     $allowedHosts = @(

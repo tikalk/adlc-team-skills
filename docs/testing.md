@@ -48,8 +48,9 @@ npx promptfoo eval --config evals/promptfoo/config.js --no-cache
 
 ### The tiered model
 
-`test.yml` skips the eval job when `OPENAI_API_KEY` is absent — by design,
-so forks and external PRs don't fail CI on a secret they can't have. The
+`test.yml` still runs the eval job's setup without `OPENAI_API_KEY`,
+but skips the live evaluation steps. Fork and external PR runs therefore
+do not fail because the provider secret is unavailable. The
 cost: skill-behavior changes from those contributors get zero LLM-eval
 coverage before review. The nightly sweep (`evals-nightly.yml`) closes
 that gap — every night, main's full suite runs on the canonical repo. If

@@ -214,6 +214,20 @@ The allowlist has a single definition in `scripts/bash/paths.sh` (`GITIGNORE_RUL
 
 **Action**: If `GITIGNORE_RULES_MISSING` is non-empty, add the missing rules to `.gitignore`. Do NOT remove existing rules. If changes were made and not in `--dry-run` mode, commit with message `[workspace] Configure .gitignore for workspace conventions`.
 
+### Phase 2b: `.gitignore` Verification (CI gate)
+
+After setup (or on any repo that already has a `.gitignore`), pin the allowlist with the check twins so target repos get the same four assertions this workspace's former root `scripts/check-r7-gitignore.sh` ran:
+
+```bash
+# Bash
+scripts/bash/check-gitignore.sh [--tracked <repo-relative-path>]...
+
+# PowerShell
+scripts/powershell/check-gitignore.ps1 [-Tracked <repo-relative-path>]
+```
+
+Checks: (1) every `GITIGNORE_RULES_ALLOWLIST` rule present verbatim in `.gitignore`; (2) machine runtime probes under `.adlc/` are ignored; (3) R7 core tracked exceptions stay tracked; (4) no tracked file is ignored. Repo-specific tracked extensions beyond the R7 core pass via `--tracked` / `-Tracked` (or `ADLC_TRACKED_EXCEPTIONS` env); `--tracked` only *adds* — it never weakens a core rule.
+
 ### Phase 3: Child Repo Discovery
 
 Review discovered child repos from setup output.
@@ -356,6 +370,7 @@ In audit mode (default), this skill does **not** create or modify `.adlc/` conte
 - [ ] `--status` reports branch, dirty state, unpushed count, SHA drift, `.adlc` presence per child.
 - [ ] `--ignore-only` adds repos to `.gitignore` and removes from parent index.
 - [ ] `--dry-run` produces no file changes.
+- [ ] `check-gitignore.sh` / `check-gitignore.ps1` pass on a conforming repo and fail on each of the four modes (missing rule, unignored runtime state, ignored tracked exception, tracked-but-ignored file).
 - [ ] JSON output matches the Output Contract schema for both init and audit modes.
 
 ## Integration with Existing Skills

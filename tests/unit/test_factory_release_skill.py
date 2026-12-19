@@ -173,7 +173,7 @@ def test_workflow_parses_in_execution_engine():
     report = json.loads(r.stdout.strip())
     assert report["steps"] == EXPECTED_STEPS, (
         f"engine reads {report['steps']}, expected {EXPECTED_STEPS}")
-    assert set(report["inputs"]) >= {"route", "verdict_merge", "verdict_canary", "verdict_full", "mr_url"}, (
+    assert set(report["inputs"]) >= {"route", "verdict_merge", "verdict_canary", "verdict_full", "change_url"}, (
         f"engine inputs {report['inputs']} missing declared inputs")
     assert report["validate"] == [], f"engine validation: {report['validate']}"
     assert report["gateErrors"] == [], f"engine gates: {report['gateErrors']}"

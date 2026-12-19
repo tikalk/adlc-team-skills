@@ -129,6 +129,33 @@ ensure_memory_store() {
     fi
 }
 
+# enable_chdr_store [REPO_ROOT] [WORKSPACE_ROOT] (default to the sourced script's roots) — the deliberate opt-in
+# (ADR-514 init-skill enable step): create the chdr family store dir in the
+# CURRENT repo and say to commit it. When the workspace store holds records,
+# point at it for manual review (records carry no repo field, so they cannot
+# be listed per repo) — never move automatically. Same contract as the copy in setup-change-init.sh (init
+# entry point); keep both byte-identical.
+enable_chdr_store() {
+    local repo="${1:-${REPO_ROOT:-${PROJECT_ROOT:?enable_chdr_store: repo root required}}}"
+    local workspace="${2:-${WORKSPACE_ROOT:-}}"
+    local store="$repo/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr"
+    if [[ ! -d "$store" ]]; then
+        mkdir -p "$store"
+        echo "No decision-record store found — initialized $store; commit it to opt $(basename "$repo") into repo-scoped memory." >&2
+    fi
+    if [[ -n "$workspace" && -d "$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr" ]]; then
+        local ws_store="$workspace/${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr"
+        # Records carry no repo field, so the helper cannot tell which ones
+        # belong to this repo: point at the workspace store instead of listing.
+        local n
+        n=$(find "$ws_store" -maxdepth 1 -type f -name "*.md" ! -name "chdr.md" 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$n" -gt 0 ]]; then
+            echo "Workspace store $ws_store holds $n chdr record(s); review them there for $(basename "$repo")." >&2
+            echo "Manual move: copy only the records this repo needs into $store/, then commit. Nothing was moved automatically." >&2
+        fi
+    fi
+}
+
 if [ -z "${MEMORY_ROOT:-}" ]; then
     MEMORY_ROOT="$(resolve_memory_root)"
 fi

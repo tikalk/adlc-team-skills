@@ -136,6 +136,25 @@ Run /team-init to scan current code instead.
 
 Exit cleanly (do not create empty drafts).
 
+#### Phase 1.5: Repo-Store Enable (deliberate opt-in to a per-repo decision-record store)
+
+A bare `docs/adlc/memory/chdr/` presence is the repo opt-in marker — never
+create it silently, and never prompt a markerless repo. Offer this step only
+when the user asks to carry this repo's own change history:
+
+1. Run `enable_chdr_store "$REPO_ROOT" "$WORKSPACE_ROOT"` (bash: source the
+   `scripts/bash/chdr-lib.sh` library, then call it; PowerShell:
+   `Enable-ChdrStore` in `setup-change-init.ps1` / `chdr-lib.ps1`), where
+   `WORKSPACE_ROOT` is the workspace root when inside one (else omit). Both
+   arguments are optional: omitted, they default to the repo root the sourced
+   script resolved and to `WORKSPACE_ROOT` from the environment.
+2. The helper creates `REPO_ROOT/docs/adlc/memory/chdr/` and prints the
+   commit-to-opt-in notice — **commit the new dir** to complete the opt-in.
+3. When the workspace store holds records, the helper prints its path and
+   record count for **manual review** — records carry no repo field, so it
+   cannot pick this repo's records itself. Copy only what the repo needs,
+   then commit. **Never move automatically.**
+
 #### Phase 2: Scan Window
 
 ```bash

@@ -290,3 +290,93 @@ def test_memory_doctor_reports_and_fixes_both_filename_and_frontmatter_id_prefix
     fixed_file = mem / "chdr/core/ChDR-both-bad.md"
     assert fixed_file.is_file()
     assert 'id: "ChDR-both-bad"' in fixed_file.read_text(encoding="utf-8")
+
+
+def test_memory_doctor_skips_family_index_files_in_drafts(tmp_path):
+    mem = tmp_path / "docs/memory"
+    (mem / "adr/core").mkdir(parents=True)
+    (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
+    (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Draft Skip"\n---\n')
+
+    drafts = tmp_path / ".adlc/drafts"
+    for family, idx_name in [
+        ("adr", "adr.md"),
+        ("pdr", "pdr.md"),
+        ("chdr", "chdr.md"),
+        ("cdr", "cdr.md"),
+        ("evals", "evals.md"),
+    ]:
+        (drafts / family).mkdir(parents=True)
+        (drafts / family / idx_name).write_text(f"# {family.upper()} Drafts Index\n")
+        (drafts / family / "index.md").write_text("# Index\n")
+        (drafts / family / "log.md").write_text("# Log\n")
+        (drafts / family / "MEMORY.md").write_text("# Memory\n")
+
+    # Even with --draft-cap 1, none of the family index files should count as drafts or trigger errors
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--root", str(mem), "--draft-cap", "1", "--json"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(r.stdout)["errors"] == []
+
+
+def test_memory_doctor_org_auto_discovers_enclosing_skills_and_accepts_skills_dir(tmp_path):
+    # Isolated directives directory with NO sibling ../adlc-team-skills
+    isolated = tmp_path / "isolated-directives"
+    (isolated / "context_modules/rules/process").mkdir(parents=True)
+    (isolated / "context_modules/index.md").write_text('---\nokf_version: "0.3"\ntitle: "CM"\n---\n')
+    (isolated / "context_modules/rules/process/rule.md").write_text(
+        '---\ntype: Rule\ntitle: "Rule"\ncdr_ref: CDR-2026-001\nstatus: stable\n---\nBody\n'
+    )
+    (isolated / "CDR.md").write_text(
+        "# CDR\n\n| ID | Name |\n|---|---|\n"
+        "| CDR-2026-001 | [Rule](context_modules/rules/process/rule.md) |\n"
+    )
+    (isolated / "workflows").mkdir(parents=True)
+    (isolated / "workflows/sync.yml").write_text(
+        "name: sync\nsteps:\n  - run: /team-levelup\n  - run: /team-init\n"
+    )
+
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--directives", str(isolated), "--family", "org", "--json"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(r.stdout)["errors"] == []
+
+    # Custom skill reference fails without --skills-dir and resolves with --skills-dir
+    custom_skills = tmp_path / "extra-skills"
+    (custom_skills / "custom-verify").mkdir(parents=True)
+    (custom_skills / "custom-verify/SKILL.md").write_text("---\nname: custom-verify\n---\n")
+    (isolated / "workflows/sync.yml").write_text(
+        "name: sync\nsteps:\n  - run: /team-levelup\n  - run: /team-init\n  - run: /custom-verify\n"
+    )
+
+    r_missing = subprocess.run(
+        ["bash", str(SCRIPT), "--directives", str(isolated), "--family", "org", "--json"],
+        capture_output=True,
+        text=True,
+    )
+    assert r_missing.returncode == 1
+    assert any(e["code"] == "DEAD_WORKFLOW_SKILL" for e in json.loads(r_missing.stdout)["errors"])
+
+    r_with_dir = subprocess.run(
+        [
+            "bash",
+            str(SCRIPT),
+            "--directives",
+            str(isolated),
+            "--family",
+            "org",
+            "--skills-dir",
+            str(custom_skills),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert r_with_dir.returncode == 0, r_with_dir.stdout + r_with_dir.stderr
+    assert json.loads(r_with_dir.stdout)["errors"] == []

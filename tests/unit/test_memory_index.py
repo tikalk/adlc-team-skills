@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import shutil
 import subprocess
 from pathlib import Path
@@ -142,12 +143,13 @@ def test_memory_index_directives_cdr_stale_badge_and_no_age_column(tmp_path):
         'verified:\n  - { by: "process:team-repair", at: "2025-01-01T00:00:00Z" }\n'
         'status: stable\nstale_after: 90d\n---\nBody\n'
     )
-    # Fresh module (verified in 2026-12-01, stale_after: 180d -> fresh)
+    # Fresh module (verified 10 days ago, stale_after: 180d -> fresh)
+    recent_date = (date.today() - timedelta(days=10)).isoformat()
     (directives / "context_modules/rules/security/sql.md").write_text(
         '---\ntype: Rule\ntitle: "Prevent SQL Injection"\ncdr_ref: CDR-2026-021\n'
         'description: "Parameterised queries"\nuse_when: "Use when writing SQL"\n'
-        'generated: { by: "agent:legacy", at: "2026-12-01T00:00:00Z" }\n'
-        'verified:\n  - { by: "human:lior", at: "2026-12-01T00:00:00Z" }\n'
+        f'generated: {{ by: "agent:legacy", at: "{recent_date}T00:00:00Z" }}\n'
+        f'verified:\n  - {{ by: "human:lior", at: "{recent_date}T00:00:00Z" }}\n'
         'status: stable\nstale_after: 180d\n---\nBody\n'
     )
 

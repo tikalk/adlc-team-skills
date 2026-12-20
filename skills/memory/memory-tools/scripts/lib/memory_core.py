@@ -661,20 +661,20 @@ def resolve_okf_path(
 
     if clean.startswith("/"):
         candidate = (bundle_res / clean.lstrip("/")).resolve()
-        if _within_bundle(candidate, bundle_res) and candidate.exists():
+        if _within_bundle(candidate, bundle_res) and candidate.is_file():
             return candidate
         return None
 
     # Bare relative: resolve from source_file.parent first
     src_parent = Path(source_file).resolve().parent
     candidate = (src_parent / clean).resolve()
-    if _within_bundle(candidate, bundle_res) and candidate.exists():
+    if _within_bundle(candidate, bundle_res) and candidate.is_file():
         return candidate
 
     # OKF v0.3 §12.1 compatibility fallback for 0.2 / 0.1 / unversioned bundles
     if okf_version in ("0.2", "0.1", None):
         fallback = (bundle_res / clean).resolve()
-        if _within_bundle(fallback, bundle_res) and fallback.exists():
+        if _within_bundle(fallback, bundle_res) and fallback.is_file():
             return fallback
 
     return None

@@ -985,17 +985,12 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
         if updated_const != const_text:
             mi._atomic_write_text(const_path, updated_const)
 
-    # Build lookup maps for link rewriting & superseded_by updates
+    # Build lookup map for link rewriting
     target_map: dict[str, str] = {}
-    stem_rename_map: dict[str, str] = {}
     for m in moves:
         bundle_target = f"/{m.new_rel}"
         target_map[m.old_name.lower()] = bundle_target
         target_map[m.new_name.lower()] = bundle_target
-        old_stem = Path(m.old_name).stem
-        new_stem = Path(m.new_name).stem
-        if old_stem != new_stem:
-            stem_rename_map[old_stem] = new_stem
 
     total_link_rewrites = 0
     files_with_rewritten_links = 0

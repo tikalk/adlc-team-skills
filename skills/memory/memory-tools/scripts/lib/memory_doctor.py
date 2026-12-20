@@ -11,7 +11,6 @@ from collections import Counter
 from dataclasses import dataclass, field
 import json
 import math
-import os
 from pathlib import Path
 import re
 import sys
@@ -70,6 +69,7 @@ _VALID_STATUSES = frozenset(
 )
 
 _SKIP_RECORD_NAMES = frozenset({"index.md", "log.md", "memory.md", "migration.md", "readme.md"})
+_SKIP_DRAFT_NAMES = _SKIP_RECORD_NAMES | frozenset({"adr.md", "pdr.md", "chdr.md", "cdr.md", "evals.md"})
 _EXTERNAL_SCHEMES = ("http://", "https://", "mailto:", "ftp://", "tel:")
 
 _BOILERPLATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -687,9 +687,6 @@ def _check_bundle(
                 )
             )
 
-        # Compute trust tier per OKF v0.3 §5.3 (ensures verified timestamps are parsed cleanly)
-        _ = mc.compute_trust_tier(fm)
-
         # #3 Boilerplate slug lint
         _check_boilerplate_slug(md_file, fam, display_base, errors)
 
@@ -740,7 +737,7 @@ def _check_drafts(
         rel = md_file.relative_to(drafts_root)
         if any(part.startswith(".") for part in rel.parts):
             continue
-        if md_file.name.lower() in _SKIP_RECORD_NAMES:
+        if md_file.name.lower() in _SKIP_DRAFT_NAMES:
             continue
         draft_files.append(md_file)
 
@@ -787,11 +784,18 @@ def _discover_known_skills(
     candidate_dirs: list[Path] = []
     if extra_skills_dirs:
         candidate_dirs.extend(extra_skills_dirs)
+    # Auto-discover enclosing skills root (e.g. skills/ in repo or .agents/skills/ when installed)
+    for ancestor in Path(__file__).resolve().parents:
+        if ancestor.name == "skills":
+            candidate_dirs.append(ancestor)
+            break
     if directives_root is not None:
         candidate_dirs.append(directives_root / "skills")
+        candidate_dirs.append(directives_root / ".agents" / "skills")
         candidate_dirs.append(directives_root.parent / "adlc-team-skills" / "skills")
     if repo_root is not None:
         candidate_dirs.append(repo_root / "skills")
+        candidate_dirs.append(repo_root / ".agents" / "skills")
         candidate_dirs.append(repo_root / "adlc-team-skills" / "skills")
 
     known: set[str] = set()
@@ -1382,6 +1386,14 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"Override maximum pending drafts in .adlc/drafts/ (default: {_DEFAULT_DRAFT_CAP}).",
     )
+    parser.add_argument(
+        "--skills-dir",
+        type=Path,
+        action="append",
+        default=None,
+        dest="skills_dirs",
+        help="Additional skills directory to scan for known /skill references (repeatable).",
+    )
     return parser
 
 
@@ -1395,6 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
         check_dup=args.check_dup,
         fix=args.fix,
         draft_cap=args.draft_cap,
+        skills_dirs=args.skills_dirs,
     )
     if args.as_json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=False))

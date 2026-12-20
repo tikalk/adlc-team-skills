@@ -174,7 +174,7 @@ def _latest_verified_dt(fm: dict[str, Any]) -> datetime | None:
 
 
 def _parse_stale_after_days(value: Any) -> int | None:
-    if isinstance(value, int) and value >= 0:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
     if not isinstance(value, str):
         return None
@@ -231,6 +231,7 @@ def _atomic_write_text(path: Path, content: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
     except BaseException:
         try:
@@ -792,6 +793,8 @@ def compile_indexes(
             changed.append(target_path)
             if not check:
                 _atomic_write_text(target_path, planned[target_path])
+        elif not check and target_path.is_file() and (target_path.stat().st_mode & 0o777) == 0o600:
+            os.chmod(target_path, 0o644)
 
     if check and changed:
         for path in changed:

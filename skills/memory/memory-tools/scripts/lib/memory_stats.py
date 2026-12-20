@@ -48,6 +48,9 @@ _PENDING_DECISION_CLOSE_RE = re.compile(
     r"status:[ *]*(?:accepted|rejected)",
     re.IGNORECASE,
 )
+_SKIP_DRAFT_NAMES = frozenset(
+    {"adr.md", "pdr.md", "chdr.md", "cdr.md", "evals.md", "index.md", "log.md", "memory.md"}
+)
 
 
 def _read_text_safe(path: Path) -> str:
@@ -143,6 +146,8 @@ def _count_pending_local_open(drafts_dir: Path) -> int:
     for entry in drafts_dir.iterdir():
         if not entry.is_file() or entry.suffix.lower() != ".md":
             continue
+        if entry.name.lower() in _SKIP_DRAFT_NAMES:
+            continue
         if _PENDING_DRAFT_OPEN_RE.search(_read_text_safe(entry)):
             count += 1
     return count
@@ -153,6 +158,8 @@ def _count_pending_cdrs(drafts_dir: Path, directives_dir: Path | None) -> int:
     if drafts_dir.is_dir():
         for entry in drafts_dir.iterdir():
             if not entry.is_file() or entry.suffix.lower() != ".md":
+                continue
+            if entry.name.lower() in _SKIP_DRAFT_NAMES:
                 continue
             if not _PENDING_DECISION_CLOSE_RE.search(_read_text_safe(entry)):
                 count += 1

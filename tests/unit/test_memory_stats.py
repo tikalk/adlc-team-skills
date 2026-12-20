@@ -242,3 +242,36 @@ def test_boot_ps1_canonical_and_fallback_without_memory_tools(tmp_path):
     )
     assert r_fallback.returncode == 0, r_fallback.stderr
     assert "_Scope: 1 CDRs · 1 ADRs · 0 PDRs · 2 ChDRs · 0 evals · 1 skills" in r_fallback.stdout
+
+
+def test_memory_stats_skips_family_index_files_in_drafts(tmp_path):
+    project = tmp_path / "proj"
+    (project / ".git").mkdir(parents=True)
+    drafts = project / ".adlc/drafts"
+    for family, idx_name in [
+        ("adr", "adr.md"),
+        ("pdr", "pdr.md"),
+        ("chdr", "chdr.md"),
+        ("cdr", "cdr.md"),
+        ("evals", "evals.md"),
+    ]:
+        (drafts / family).mkdir(parents=True)
+        # Index files must be ignored even if they contain status: draft or lack status: accepted
+        (drafts / family / idx_name).write_text("# Index\nstatus: draft\n")
+        (drafts / family / "index.md").write_text("# Index\nstatus: draft\n")
+        (drafts / family / "log.md").write_text("# Log\nstatus: draft\n")
+        (drafts / family / "MEMORY.md").write_text("# Memory\nstatus: draft\n")
+
+    # Add 1 genuine open draft in adr and 1 in cdr
+    (drafts / "adr/ADR-real-draft.md").write_text("---\nstatus: draft\n---\n")
+    (drafts / "cdr/CDR-real-draft.md").write_text("---\nstatus: draft\n---\n")
+
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--cwd", str(project)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["pending_drafts"] == {"adr": 1, "pdr": 0, "chdr": 0, "cdr": 1, "evals": 0}

@@ -115,4 +115,4 @@ Runs periodically or on-demand to analyze past runs of other factory skills (e.g
    - `prune`/`verify` → `findings` (redundancy/deprecation report published to comment bus)
 3. **Feedback Loop Ingestion**: Automatically consumes the output of `evals-analyze` (when an application test fails due to specification issues, `evals-analyze` automatically routes to `team-levelup`, which triggers this orchestrator).
 4. **Supervision Default**: `hybrid`. Human gates are hard-enforced at `clarify`⭐ (approval of CDR/ChDR entries) and at final PR creation.
-5. **Pre-flight Check**: Verifies that `team-levelup`, `change-*`, and `team-*` skills are installed, and that the directives repo path is set (`TEAM_AI_DIRECTIVES`, `.adlc/init-options.local.json` or `.adlc/init-options.json`).
+5. **Pre-flight Check**: Verifies that `team-levelup`, `change-*`, and `team-*` skills are installed, and that the directives repo path is set (`TEAM_AI_DIRECTIVES` or `.adlc/init-options.json`).

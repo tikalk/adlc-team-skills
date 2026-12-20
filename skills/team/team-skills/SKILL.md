@@ -44,14 +44,13 @@ From the JSON, extract the `team_ai_directives` field:
 
 ```json
 {
-  "team_ai_directives": "/path/to/team-ai-directives"
+  "team_ai_directives": "team-ai-directives"
 }
 ```
 
 The environment variable `TEAM_AI_DIRECTIVES` wins over the file. Next comes
-`team_ai_directives` in `.adlc/init-options.local.json` (beside the file above,
-untracked), then the tracked file. A relative value is relative to the project
-root (the folder holding `.adlc/`).
+`team_ai_directives` in the file above. A relative value is relative to the
+project root (the folder holding `.adlc/`).
 
 If none of these sets `team_ai_directives`, STOP:
 

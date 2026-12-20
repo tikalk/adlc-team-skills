@@ -5,9 +5,8 @@
 #   -Json              Output path info as JSON (default: key=value)
 #   -Scaffold DIR      Create a fresh 11-file team AI directives scaffold at DIR
 #   -Validate DIR      Validate the team AI directives structure at DIR (exit 1 if incomplete)
-#   -Wire DIR          Validate DIR, then record team_ai_directives: project-relative in
-#                      .adlc/init-options.json, or (folder outside the project) absolute
-#                      in the untracked init-options.local.json — the deterministic Mode 2
+#   -Wire DIR          Validate DIR (must be inside the project), then record team_ai_directives
+#                      project-relative in .adlc/init-options.json — the deterministic Mode 2
 #                      wiring used headless (adlc-cli team setup --directives)
 #   -AgentsOnly DIR    Create only AGENTS.md at DIR (for repair use)
 #   -InjectAgents DIR  Inject team-boot directive into project-level AGENTS.md at DIR
@@ -42,21 +41,16 @@ function Get-TeamAiDirectivesValue {
   return $v
 }
 
-# Returns team_ai_directives from the untracked .adlc/init-options.local.json,
-# else from the tracked .adlc/init-options.json; "" when unset. A relative value
-# is relative to the project root; with -Resolve it is returned absolute
-# (a machine path is returned as stored).
+# Returns team_ai_directives from .adlc/init-options.json; "" when unset. A
+# relative value is relative to the project root; with -Resolve it is returned
+# absolute (an old absolute value is returned as stored).
 function Read-TeamAiDirectives {
   param([string]$Root, [bool]$Resolve = $true)
-  foreach ($name in 'init-options.local.json', 'init-options.json') {
-    $v = Get-TeamAiDirectivesValue (Join-Path $Root ".adlc" $name)
-    if (-not $v) { continue }
-    if ($Resolve -and -not (Test-MachinePath $v)) {
-      $v = Join-Path $Root ($v -replace '^\./', '')
-    }
-    return $v
+  $v = Get-TeamAiDirectivesValue (Join-Path $Root ".adlc" "init-options.json")
+  if ($v -and $Resolve -and -not (Test-MachinePath $v)) {
+    $v = Join-Path $Root ($v -replace '^\./', '')
   }
-  return ""
+  return $v
 }
 
 # Physical path with every symlinked segment resolved (the bash twin's `pwd -P`).
@@ -85,16 +79,6 @@ function Get-ProjectRelativePath {
     }
   }
   return $null
-}
-
-# Removes team_ai_directives from a JSON object file; other keys are kept.
-function Remove-TeamAiDirectivesKey {
-  param([string]$File)
-  if (-not (Test-Path $File)) { return }
-  try { $cfg = Get-Content $File -Raw | ConvertFrom-Json -AsHashtable } catch { return }
-  if ($cfg -isnot [hashtable] -or -not $cfg.ContainsKey("team_ai_directives")) { return }
-  $cfg.Remove("team_ai_directives")
-  $cfg | ConvertTo-Json -Depth 10 | Set-Content -Path $File -Encoding UTF8
 }
 
 # Sets team_ai_directives in a JSON object file (created as {} when missing).
@@ -137,7 +121,7 @@ if ($env:TEAM_AI_DIRECTIVES) {
   $TeamAiDirectives = $env:TEAM_AI_DIRECTIVES
 }
 
-# 2. Check .adlc/init-options.local.json (untracked), then .adlc/init-options.json
+# 2. Check .adlc/init-options.json
 if (-not $TeamAiDirectives) {
   $TeamAiDirectives = Read-TeamAiDirectives -Root $ProjectRoot -Resolve $true
 }
@@ -224,8 +208,9 @@ function Invoke-TeamAiDirectivesValidation {
 }
 
 # -Wire DIR — deterministic Mode 2 (point to existing local path): validate
-# the structure, then record where it is: project-relative in the tracked file,
-# or absolute in the untracked init-options.local.json when outside the project.
+# the structure, then record where it is as a project-relative path in
+# .adlc/init-options.json. A folder outside the project is refused: the team
+# shares this file, so the folder must live in the project.
 function Invoke-TeamAiDirectivesWire {
   param([string]$Dir)
   if (-not $Dir) {
@@ -256,8 +241,13 @@ function Invoke-TeamAiDirectivesWire {
     exit 1
   }
 
+  # Refuse a folder outside the project before touching anything.
+  $stored = Get-ProjectRelativePath -Path $abs -Root $ProjectRoot
+  if ($null -eq $stored) {
+    Write-Error "Team AI directives must be inside the project. Use --scaffold or clone into the project."
+    exit 1
+  }
   $InitOptions = Join-Path $ProjectRoot ".adlc" "init-options.json"
-  $LocalOptions = Join-Path $ProjectRoot ".adlc" "init-options.local.json"
   if (Test-Path $InitOptions) {
     $ok = $false
     try { $ok = (Get-Content $InitOptions -Raw | ConvertFrom-Json -AsHashtable) -is [hashtable] } catch {}
@@ -266,29 +256,7 @@ function Invoke-TeamAiDirectivesWire {
       exit 1
     }
   }
-  $stored = Get-ProjectRelativePath -Path $abs -Root $ProjectRoot
-  if ($null -ne $stored) {
-    # inside the project: project-relative path in the tracked file
-    Set-TeamAiDirectivesKey -File $InitOptions -Value $stored
-    # a stale local override would shadow the new tracked value
-    Remove-TeamAiDirectivesKey -File $LocalOptions
-  } else {
-    # outside the project: absolute path in the untracked local file only
-    $stored = $abs
-    if (-not (Test-Path $InitOptions)) {
-      $null = New-Item -ItemType Directory -Force -Path (Split-Path $InitOptions)
-      '{}' | Set-Content -Path $InitOptions -Encoding UTF8
-    }
-    Set-TeamAiDirectivesKey -File $LocalOptions -Value $stored
-    # drop a machine path (or opt-out marker) left in the tracked file; a
-    # relative value is valid for the whole team and stays
-    $old = Get-TeamAiDirectivesValue $InitOptions
-    if (-not $old -or (Test-MachinePath $old)) { Remove-TeamAiDirectivesKey -File $InitOptions }
-    git -C $ProjectRoot check-ignore -q ".adlc/init-options.local.json" 2>$null
-    if ($LASTEXITCODE -eq 1) {
-      Write-Warning ".adlc/init-options.local.json is not git-ignored — add it to .gitignore so the machine path is not committed"
-    }
-  }
+  Set-TeamAiDirectivesKey -File $InitOptions -Value $stored
   Write-Output "WIRED team_ai_directives=${stored}"
 }
 
@@ -513,12 +481,7 @@ The CDR.md file tracks approved context contributions. Update it when adding new
 function Invoke-ProjectAgentsInjection {
   param([string]$ProjectRoot = ".")
 
-  # AGENTS.md is shared: the tracked file's relative value beats a personal override
-  $TeamDirective = Get-TeamAiDirectivesValue (Join-Path $ProjectRoot ".adlc" "init-options.json")
-  if (Test-MachinePath $TeamDirective) { $TeamDirective = "" }
-  if (-not $TeamDirective) {
-    $TeamDirective = Read-TeamAiDirectives -Root $ProjectRoot -Resolve $false
-  }
+  $TeamDirective = Read-TeamAiDirectives -Root $ProjectRoot -Resolve $false
 
   # Fallback to env var
   if (-not $TeamDirective -and $env:TEAM_AI_DIRECTIVES) {
@@ -535,7 +498,7 @@ function Invoke-ProjectAgentsInjection {
   if ($null -ne $Rel) { $TeamDirective = $Rel }
   $Where = "at ``$TeamDirective``"
   if (Test-MachinePath $TeamDirective) {
-    $Where = "outside this project (this machine's path: ``TEAM_AI_DIRECTIVES`` or ``.adlc/init-options.local.json``)"
+    $Where = "outside this project (this machine's path: ``TEAM_AI_DIRECTIVES`` or ``.adlc/init-options.json``)"
   }
 
   $AgentsFile = Join-Path $ProjectRoot "AGENTS.md"

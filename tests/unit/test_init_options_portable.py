@@ -3,11 +3,10 @@
 Contract pinned here:
 - --wire stores a project-relative path in the TRACKED init-options.json when the
   directives folder is inside the project, so a clone on another machine finds it.
-- --wire for a folder outside the project writes the absolute path only to the
-  UNTRACKED .adlc/init-options.local.json; the tracked file gets no machine path.
-- Every reader resolves: env var > init-options.local.json > init-options.json >
-  <root>/team-ai-directives. A relative value is relative to the project root; an
-  absolute value (existing projects) is used as is.
+- --wire refuses a folder outside the project: there is no per-machine config file.
+- Every reader resolves: env var > init-options.json > <root>/team-ai-directives.
+  A relative value is relative to the project root; an absolute value (existing
+  projects) is used as is.
 - bash and PowerShell behave the same (PowerShell cases run only where pwsh exists).
 """
 
@@ -56,15 +55,13 @@ def _make_directives(d: Path) -> Path:
     return d
 
 
-def _project(base: Path, name="proj", tracked=None, local=None) -> Path:
+def _project(base: Path, name="proj", tracked=None) -> Path:
     p = base / name
     (p / ".adlc").mkdir(parents=True)
     subprocess.run(["git", "init", "-q"], cwd=p, check=True)
     (p / ".gitignore").write_text(".adlc/*\n!.adlc/init-options.json\n")
     if tracked is not None:
         (p / ".adlc" / "init-options.json").write_text(json.dumps(tracked))
-    if local is not None:
-        (p / ".adlc" / "init-options.local.json").write_text(json.dumps(local))
     return p
 
 
@@ -107,24 +104,18 @@ def test_wire_inside_project_stores_relative_path(tmp_path):
     assert cfg["team_ai_directives"] == "team-ai-directives"
     assert cfg["agent"] == "opencode"
     assert str(tmp_path) not in (project / ".adlc/init-options.json").read_text()
-    assert not (project / ".adlc/init-options.local.json").exists()
     assert "WIRED team_ai_directives=team-ai-directives" in r.stdout
 
 
 @pytest.mark.requires_bash
-def test_wire_outside_project_keeps_machine_path_out_of_tracked_file(tmp_path):
+def test_wire_outside_project_is_refused(tmp_path):
     project = _project(tmp_path, tracked={"agent": "opencode"})
-    d = _make_directives(tmp_path / "elsewhere" / "tad")
-    r = _wire(project, d)
-    assert r.returncode == 0, r.stderr
-    tracked = (project / ".adlc/init-options.json").read_text()
-    assert str(tmp_path) not in tracked and "team_ai_directives" not in tracked
-    local = json.loads((project / ".adlc/init-options.local.json").read_text())
-    assert _same(local["team_ai_directives"], d)
-    # the local file is not something git would commit
-    st = subprocess.run(["git", "status", "--porcelain", "--ignored"], cwd=project, capture_output=True, text=True).stdout
-    assert "!! .adlc/init-options.local.json" in st
-    assert "WARN" not in r.stderr
+    r = _wire(project, _make_directives(tmp_path / "elsewhere" / "tad"))
+    assert r.returncode != 0
+    assert "must be inside the project" in r.stderr
+    assert _cfg(project) == {"agent": "opencode"}  # nothing written, no machine path
+    assert sorted(f.name for f in (project / ".adlc").iterdir()) == ["init-options.json"]  # nothing new
+
 
 
 # ── "machine A wires, machine B pulls" ──────────────────────────────────
@@ -136,9 +127,9 @@ def test_config_committed_on_machine_a_boots_on_machine_b(tmp_path):
     _make_directives(a / "team-ai-directives")
     assert _wire(a, a / "team-ai-directives").returncode == 0
 
-    # machine B: a clone has the tracked files only (no .adlc/init-options.local.json)
+    # machine B: a clone of the same files, somewhere else
     b = tmp_path / "machineB" / "checkout"
-    shutil.copytree(a, b, ignore=shutil.ignore_patterns(".git", "init-options.local.json"))
+    shutil.copytree(a, b, ignore=shutil.ignore_patterns(".git"))
     shutil.rmtree(tmp_path / "machineA")
 
     r = subprocess.run(["bash", str(BOOT_SH)], cwd=b, env=_env(b), capture_output=True, text=True)
@@ -159,6 +150,13 @@ def test_reader_resolves_relative_value_against_project_root(bash_rel, _ps, tmp_
 
 @pytest.mark.requires_bash
 @pytest.mark.parametrize("bash_rel,_ps", JSON_READERS, ids=JSON_IDS)
+def test_reader_accepts_dot_slash_prefix(bash_rel, _ps, tmp_path):
+    project = _project(tmp_path, tracked={"team_ai_directives": "./team-ai-directives"})
+    assert _same(_td_json(SKILLS / bash_rel, project), project / "team-ai-directives")
+
+
+@pytest.mark.requires_bash
+@pytest.mark.parametrize("bash_rel,_ps", JSON_READERS, ids=JSON_IDS)
 def test_reader_keeps_existing_absolute_value(bash_rel, _ps, tmp_path):
     project = _project(tmp_path, tracked={"team_ai_directives": "/legacy/abs/tad"})
     assert _td_json(SKILLS / bash_rel, project) == "/legacy/abs/tad"
@@ -166,24 +164,15 @@ def test_reader_keeps_existing_absolute_value(bash_rel, _ps, tmp_path):
 
 @pytest.mark.requires_bash
 @pytest.mark.parametrize("bash_rel,_ps", JSON_READERS, ids=JSON_IDS)
-def test_reader_prefers_local_file_over_tracked(bash_rel, _ps, tmp_path):
-    project = _project(tmp_path, tracked={"team_ai_directives": "tracked-dir"},
-                       local={"team_ai_directives": "/local/abs/tad"})
-    assert _td_json(SKILLS / bash_rel, project) == "/local/abs/tad"
-
-
-@pytest.mark.requires_bash
-@pytest.mark.parametrize("bash_rel,_ps", JSON_READERS, ids=JSON_IDS)
-def test_reader_env_var_still_overrides_both_files(bash_rel, _ps, tmp_path):
-    project = _project(tmp_path, tracked={"team_ai_directives": "tracked-dir"},
-                       local={"team_ai_directives": "/local/abs/tad"})
+def test_reader_env_var_still_overrides_the_file(bash_rel, _ps, tmp_path):
+    project = _project(tmp_path, tracked={"team_ai_directives": "tracked-dir"})
     assert _td_json(SKILLS / bash_rel, project, {"TEAM_AI_DIRECTIVES": "/env/tad"}) == "/env/tad"
 
 
 @pytest.mark.requires_bash
 @pytest.mark.parametrize("bash_rel,_ps", JSON_READERS, ids=JSON_IDS)
 def test_reader_falls_back_to_default_when_unset(bash_rel, _ps, tmp_path):
-    project = _project(tmp_path, tracked={"agent": "opencode"}, local={})
+    project = _project(tmp_path, tracked={"agent": "opencode"})
     assert _same(_td_json(SKILLS / bash_rel, project), project / "team-ai-directives")
 
 
@@ -211,8 +200,6 @@ def test_powershell_reader_matches_bash(_bash, ps_rel, tmp_path):
     assert _same(_td_json(ps, project, ps=True), project / "team-ai-directives")
     (project / ".adlc/init-options.json").write_text(json.dumps({"team_ai_directives": "/legacy/abs/tad"}))
     assert _td_json(ps, project, ps=True) == "/legacy/abs/tad"
-    (project / ".adlc/init-options.local.json").write_text(json.dumps({"team_ai_directives": "/local/tad"}))
-    assert _td_json(ps, project, ps=True) == "/local/tad"
     assert _td_json(ps, project, {"TEAM_AI_DIRECTIVES": "/env/tad"}, ps=True) == "/env/tad"
 
 
@@ -222,7 +209,7 @@ def _wire_ps(project: Path, directives: Path):
 
 
 @needs_pwsh
-def test_powershell_wire_inside_and_outside(tmp_path):
+def test_powershell_wire_inside_ok_outside_refused(tmp_path):
     project = _project(tmp_path, tracked={"agent": "opencode"})
     inside = _make_directives(project / "team-ai-directives")
     r = _wire_ps(project, inside)
@@ -232,10 +219,9 @@ def test_powershell_wire_inside_and_outside(tmp_path):
     outside = _make_directives(tmp_path / "elsewhere" / "tad")
     project2 = _project(tmp_path, name="proj2", tracked={"agent": "opencode"})
     r = _wire_ps(project2, outside)
-    assert r.returncode == 0, r.stderr
+    assert r.returncode != 0
+    assert "must be inside the project" in r.stderr
     assert "team_ai_directives" not in (project2 / ".adlc/init-options.json").read_text()
-    local = json.loads((project2 / ".adlc/init-options.local.json").read_text())
-    assert _same(local["team_ai_directives"], outside)
 
 
 @needs_pwsh
@@ -271,9 +257,9 @@ def _script(twin, sh, ps1):
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_team_init_resolves_relative_then_local(twin, tmp_path):
+def test_team_init_resolves_relative_value(twin, tmp_path):
     project = _project(tmp_path, tracked={"team_ai_directives": "tad"})
-    for d in (project / "tad", tmp_path / "local-tad"):
+    for d in (project / "tad",):
         d.mkdir()
         git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@example.com"]
         subprocess.run([*git, "init", "-q"], check=True)
@@ -281,13 +267,10 @@ def test_team_init_resolves_relative_then_local(twin, tmp_path):
         subprocess.run([*git, "branch", "adlc"], check=True)  # exists, so team-init creates nothing
     cmd = _script(twin, INIT_SH, INIT_PS1)
     assert _same(_lines_td(cmd, project), project / "tad")
-    (project / ".adlc/init-options.local.json").write_text(
-        json.dumps({"team_ai_directives": str(tmp_path / "local-tad")}))
-    assert _same(_lines_td(cmd, project), tmp_path / "local-tad")
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_levelup_resolves_relative_then_local(twin, tmp_path):
+def test_levelup_resolves_relative_value(twin, tmp_path):
     project = _project(tmp_path, tracked={"team_ai_directives": "tad"})
 
     def td():
@@ -301,19 +284,16 @@ def test_levelup_resolves_relative_then_local(twin, tmp_path):
             return _lines_td(["bash", "-c", f"source '{LEVELUP_SH}'; resolve_team_levelup_paths"], project)
 
     assert _same(td(), project / "tad")
-    (project / ".adlc/init-options.local.json").write_text(json.dumps({"team_ai_directives": "/loc/tad"}))
-    assert td() == "/loc/tad"
 
 
 @pytest.mark.parametrize("twin", TWINS)
-@pytest.mark.parametrize("case", ["outside", "absolute-inside", "unset", "relative", "personal-override"])
+@pytest.mark.parametrize("case", ["outside", "absolute-inside", "unset", "relative"])
 def test_agents_md_never_gets_a_machine_path(twin, case, tmp_path):
-    tracked = {"team_ai_directives": "tad"} if case in ("relative", "personal-override") else {}
-    project = _project(tmp_path, tracked=tracked)
-    outside = str(tmp_path / "elsewhere" / "tad")
-    value = {"outside": outside, "personal-override": outside, "absolute-inside": str(project.resolve() / "tad")}
+    project = _project(tmp_path)
+    value = {"outside": str(tmp_path / "elsewhere" / "tad"), "absolute-inside": str(project.resolve() / "tad"),
+             "relative": "tad"}  # "outside" / "absolute-inside" are old absolute values
     if case in value:
-        (project / ".adlc/init-options.local.json").write_text(json.dumps({"team_ai_directives": value[case]}))
+        _cfg_write(project, {"team_ai_directives": value[case]})
     inject = ["--inject-agents"] if twin == "bash" else ["-InjectAgents"]
     r = subprocess.run([*_script(twin, HELPERS_SH, HELPERS_PS1), *inject, str(project)], cwd=project,
                        env=_env(project), capture_output=True, text=True)
@@ -321,8 +301,7 @@ def test_agents_md_never_gets_a_machine_path(twin, case, tmp_path):
     agents = (project / "AGENTS.md").read_text()
     assert str(tmp_path) not in agents and str(tmp_path.resolve()) not in agents
     expected = {"outside": "repository outside this project", "absolute-inside": "repository at `tad`",
-                "unset": "repository at `team-ai-directives`", "relative": "repository at `tad`",
-                "personal-override": "repository at `tad`"}
+                "unset": "repository at `team-ai-directives`", "relative": "repository at `tad`"}
     assert expected[case] in agents
 
 
@@ -335,11 +314,10 @@ def test_helpers_resolve_order(twin, tmp_path):
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_boot_order_env_local_tracked(twin, tmp_path):
+def test_boot_order_env_then_file(twin, tmp_path):
     env_dir = _make_directives(tmp_path / "env-tad")
-    local_dir = _make_directives(tmp_path / "local-tad")
-    project = _project(tmp_path, tracked={"team_ai_directives": "nope"},
-                       local={"team_ai_directives": str(local_dir)})
+    file_dir = _make_directives(tmp_path / "file-tad")
+    project = _project(tmp_path, tracked={"team_ai_directives": str(file_dir)})
     cmd = _script(twin, BOOT_SH, BOOT_PS1)
 
     def path(extra=None):
@@ -347,7 +325,7 @@ def test_boot_order_env_local_tracked(twin, tmp_path):
         assert r.returncode == 0, r.stderr
         return [ln for ln in r.stdout.splitlines() if ln.startswith("Path: ")][0][len("Path: "):]
 
-    assert _same(path(), local_dir)
+    assert _same(path(), file_dir)
     assert _same(path({"TEAM_AI_DIRECTIVES": str(env_dir)}), env_dir)
 
 
@@ -369,15 +347,8 @@ def _cfg(project, name="init-options.json"):
     return json.loads((project / ".adlc" / name).read_text())
 
 
-@pytest.mark.parametrize("twin", TWINS)
-def test_clone_of_outside_wired_project_is_told_to_run_setup(twin, tmp_path):
-    a = _project(tmp_path, tracked={"agent": "opencode"})
-    assert _wire_twin(twin, a, _make_directives(tmp_path / "elsewhere" / "tad")).returncode == 0
-    b = tmp_path / "clone"
-    shutil.copytree(a, b, ignore=shutil.ignore_patterns(".git", "init-options.local.json"))
-    assert "not configured on this checkout" in _boot(twin, b)
-    (b / ".adlc/init-options.json").write_text('{"team_ai_directives": null}')
-    assert _boot(twin, b).strip() == ""  # opt-out stays silent
+def _cfg_write(project, cfg):
+    (project / ".adlc/init-options.json").write_text(json.dumps(cfg))
 
 
 @pytest.mark.parametrize("twin", TWINS)
@@ -385,14 +356,6 @@ def test_env_var_overrides_without_any_init_options_file(twin, tmp_path):
     d = _make_directives(tmp_path / "env-tad")
     project = _project(tmp_path)
     assert f"Path: {d}" in _boot(twin, project, {"TEAM_AI_DIRECTIVES": str(d)})
-
-
-@pytest.mark.parametrize("twin", TWINS)
-def test_boot_survives_corrupt_local_file(twin, tmp_path):
-    d = _make_directives(tmp_path / "tad")
-    project = _project(tmp_path, tracked={"team_ai_directives": str(d)})
-    (project / ".adlc/init-options.local.json").write_text("{bad")
-    assert f"Path: {d}" in _boot(twin, project)
 
 
 @pytest.mark.parametrize("twin", TWINS)
@@ -406,31 +369,20 @@ def test_wire_through_symlinked_project_path_stays_relative(twin, tmp_path):
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_wire_symlink_pointing_outside_counts_as_outside(twin, tmp_path):
+def test_wire_symlink_pointing_outside_is_refused(twin, tmp_path):
     d = _make_directives(tmp_path / "elsewhere" / "tad")
     project = _project(tmp_path)
     (project / "tad").symlink_to(d, target_is_directory=True)
-    assert _wire_twin(twin, project, project / "tad").returncode == 0
-    assert "team_ai_directives" not in _cfg(project)
-    assert _same(_cfg(project, "init-options.local.json")["team_ai_directives"], d)
+    assert _wire_twin(twin, project, project / "tad").returncode != 0
+    assert not (project / ".adlc/init-options.json").exists()
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_rewire_cleans_up_the_other_file(twin, tmp_path):
-    outside = _make_directives(tmp_path / "elsewhere" / "tad")
-    legacy = _project(tmp_path, name="legacy", tracked={"team_ai_directives": "/Users/alice/old", "agent": "x"})
-    assert _wire_twin(twin, legacy, outside).returncode == 0
-    assert _cfg(legacy) == {"agent": "x"}  # the old machine path is gone
-
-    shared = _project(tmp_path, name="shared", tracked={"team_ai_directives": "tad"})
-    assert _wire_twin(twin, shared, outside).returncode == 0
-    assert _cfg(shared)["team_ai_directives"] == "tad"  # portable team value stays
-
-    _make_directives(shared / "tad")
-    local = shared / ".adlc/init-options.local.json"
-    local.write_text(json.dumps({**_cfg(shared, local.name), "x": 1}))
-    assert _wire_twin(twin, shared, shared / "tad").returncode == 0
-    assert _cfg(shared, local.name) == {"x": 1}  # stale override gone, other keys stay
+def test_wire_replaces_an_old_absolute_value_with_the_relative_one(twin, tmp_path):
+    project = _project(tmp_path, tracked={"team_ai_directives": "/Users/alice/old", "agent": "x"})
+    _make_directives(project / "tad")
+    assert _wire_twin(twin, project, project / "tad").returncode == 0
+    assert _cfg(project) == {"team_ai_directives": "tad", "agent": "x"}
 
 
 @pytest.mark.parametrize("twin", TWINS)
@@ -442,19 +394,27 @@ def test_wire_project_root_itself_stores_dot(twin, tmp_path):
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_wire_outside_refuses_corrupt_tracked_file_without_writing_local(twin, tmp_path):
+def test_wire_refuses_corrupt_tracked_file(twin, tmp_path):
     project = _project(tmp_path)
     (project / ".adlc/init-options.json").write_text("{bad json")
-    r = _wire_twin(twin, project, _make_directives(tmp_path / "elsewhere" / "tad"))
-    assert r.returncode != 0
-    assert not (project / ".adlc/init-options.local.json").exists()
+    _make_directives(project / "tad")
+    assert _wire_twin(twin, project, project / "tad").returncode != 0
+    assert (project / ".adlc/init-options.json").read_text() == "{bad json"
 
 
 @pytest.mark.parametrize("twin", TWINS)
-def test_wire_outside_warns_when_local_file_is_not_ignored(twin, tmp_path):
-    project = _project(tmp_path)
-    (project / ".gitignore").unlink()
+def test_wire_outside_project_creates_nothing_in_a_bare_project(twin, tmp_path):
+    project = tmp_path / "bare"
+    project.mkdir()
     r = _wire_twin(twin, project, _make_directives(tmp_path / "elsewhere" / "tad"))
-    assert r.returncode == 0, r.stderr
-    assert _cfg(project) == {}
-    assert "not git-ignored" in r.stdout + r.stderr
+    assert r.returncode != 0 and "must be inside the project" in r.stderr
+    assert list(project.iterdir()) == []
+
+
+def test_no_per_machine_config_file_is_left_anywhere():
+    """One file, one rule: no file outside tests/ mentions a local override file."""
+    skip = {".git", "node_modules", "graphify-out", "tests"}
+    hits = [str(f.relative_to(ROOT)) for f in ROOT.rglob("*")
+            if f.is_file() and not skip & set(f.relative_to(ROOT).parts)
+            and "init-options.local" in f.read_text(errors="ignore")]
+    assert hits == []

@@ -83,7 +83,7 @@ Parse JSON for `REPO_ROOT`, `TEAM_AI_DIRECTIVES`, `CONSTITUTION_FILE`, `CONSTITU
 **If the setup script is unavailable or fails**, resolve manually:
 
 1. `REPO_ROOT` — walk up from cwd to find `.adlc/`, or `git rev-parse --show-toplevel`, or `pwd`.
-2. `TEAM_AI_DIRECTIVES` — `TEAM_AI_DIRECTIVES` env var, then `team_ai_directives` in `.adlc/init-options.local.json`, then in `.adlc/init-options.json` (relative = from `REPO_ROOT`), then `REPO_ROOT/team-ai-directives`.
+2. `TEAM_AI_DIRECTIVES` — `TEAM_AI_DIRECTIVES` env var, then `team_ai_directives` in `.adlc/init-options.json` (relative = from `REPO_ROOT`), then `REPO_ROOT/team-ai-directives`.
 3. `CONSTITUTION_FILE` — `{TEAM_AI_DIRECTIVES}/context_modules/constitution.md`
 4. `CONSTITUTION_STATE`:
    - `missing` — file does not exist

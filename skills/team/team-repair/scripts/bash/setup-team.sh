@@ -8,10 +8,10 @@ TEAM_AI_DIRECTIVES="${TEAM_AI_DIRECTIVES:-}"
 
 # JSON output always goes through jq -n (no manual string building).
 
-# local file (untracked) wins over the tracked one; a relative value is relative to the project root
+# a relative value is relative to the project root
 if [[ -z "$TEAM_AI_DIRECTIVES" ]]; then  # env var wins
-  for INIT_OPTIONS in "${PROJECT_ROOT}/.adlc/init-options.local.json" "${PROJECT_ROOT}/.adlc/init-options.json"; do
-    [[ -f "$INIT_OPTIONS" ]] || continue
+  INIT_OPTIONS="${PROJECT_ROOT}/.adlc/init-options.json"
+  if [[ -f "$INIT_OPTIONS" ]]; then
     # jq is required for this read — no silent fallback to the default path.
     if ! command -v jq >/dev/null 2>&1; then
       echo "ERROR: jq is required but not installed (https://jqlang.github.io/jq/download/)" >&2
@@ -20,9 +20,8 @@ if [[ -z "$TEAM_AI_DIRECTIVES" ]]; then  # env var wins
     TEAM_AI_DIRECTIVES=$(jq -r '.team_ai_directives // empty' "$INIT_OPTIONS" 2>/dev/null || true)
     if [[ -n "$TEAM_AI_DIRECTIVES" && "$TEAM_AI_DIRECTIVES" != "null" ]]; then
       case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/${TEAM_AI_DIRECTIVES#./}" ;; esac
-      break
     fi
-  done
+  fi
 fi
 
 if [[ -z "$TEAM_AI_DIRECTIVES" || "$TEAM_AI_DIRECTIVES" = "null" ]]; then

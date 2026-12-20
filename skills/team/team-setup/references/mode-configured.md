@@ -10,7 +10,7 @@ Shared context lives in `SKILL.md` (Goal, Input Validation, Mode Selection Flow,
 The team AI directives is already configured. Verify and report status.
 
 **Explore**:
-1. Resolve `team_ai_directives` as `SKILL.md`, Where the path is stored, describes (env var, `.adlc/init-options.local.json`, `.adlc/init-options.json`, default)
+1. Resolve `team_ai_directives` as `SKILL.md`, Where the path is stored, describes (env var, `.adlc/init-options.json`, default)
 2. If found, resolve the path and validate the team AI directives structure
 
 **Present**:

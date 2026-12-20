@@ -45,34 +45,14 @@ if (-not (Test-Path $INIT_FILE) -and -not $env:TEAM_AI_DIRECTIVES) {
     exit 0
 }
 
-# The untracked local file (.adlc/init-options.local.json) wins over the tracked one.
-# The TEAM_AI_DIRECTIVES environment variable overrides both files.
+# The TEAM_AI_DIRECTIVES environment variable overrides the file.
 $TEAM_AI_DIRECTIVES = $env:TEAM_AI_DIRECTIVES
-$optedOut = $false
 if (-not $TEAM_AI_DIRECTIVES) {
-    foreach ($f in ".adlc/init-options.local.json", $INIT_FILE) {
-        if (-not (Test-Path $f)) { continue }
-        try { $cfg = Get-Content "$f" -Raw | ConvertFrom-Json } catch { continue }
-        if ($cfg.team_ai_directives) {
-            $TEAM_AI_DIRECTIVES = $cfg.team_ai_directives
-            break
-        }
-        if ($f -eq $INIT_FILE -and $cfg -and $cfg.PSObject.Properties.Name -contains 'team_ai_directives') { $optedOut = $true }
-    }
+    $TEAM_AI_DIRECTIVES = (Get-Content "$INIT_FILE" -Raw | ConvertFrom-Json).team_ai_directives
 }
 
-# null marker (user opted out) stays silent
-if ($TEAM_AI_DIRECTIVES -eq "null" -or (-not $TEAM_AI_DIRECTIVES -and $optedOut)) {
-    exit 0
-}
-
-if (-not $TEAM_AI_DIRECTIVES) {
-    # e.g. a folder outside the project lives in the untracked local file,
-    # which a new clone or git worktree does not have
-    Write-Output "<EXTREMELY_IMPORTANT>"
-    Write-Output "Team AI directives not configured on this checkout."
-    Write-Output "Run /team-setup (.adlc/init-options.local.json is not committed, so each clone and worktree needs its own)."
-    Write-Output "</EXTREMELY_IMPORTANT>"
+# null marker (user opted out) or empty value stays silent
+if (-not $TEAM_AI_DIRECTIVES -or $TEAM_AI_DIRECTIVES -eq "null") {
     exit 0
 }
 

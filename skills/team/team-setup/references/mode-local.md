@@ -11,7 +11,7 @@ Wire an existing local team-ai-directives directory into the project.
 
 **Explore**:
 1. Ask the user for the path to their existing team AI directives directory
-2. Validate the path exists
+2. Validate the path exists and is inside the project root. If it is outside, stop: the team shares `.adlc/init-options.json`, so offer Mode 3 (scaffold) or Mode 1 (clone into the project), or ask the user to move the folder into the project
 3. Validate the team AI directives structure (same checks as Mode 1 post-clone)
 4. If validation fails, explain what's missing and ask the user to fix it or choose a different mode
 
@@ -27,7 +27,7 @@ Use existing team-ai-directives at {ABSOLUTE_PATH}?
 ```
 
 **Write/Execute**:
-Record the path with the wire script, which validates the folder and writes `team_ai_directives` safely with `jq` — never interpolate user input into shell source. Inside the project it stores a project-relative path in the tracked `.adlc/init-options.json`; outside it, the absolute path goes only to the untracked `.adlc/init-options.local.json` (see `SKILL.md`, Where the path is stored).
+Record the path with the wire script, which validates the folder and writes `team_ai_directives` safely with `jq` — never interpolate user input into shell source. It stores a project-relative path in `.adlc/init-options.json` and rejects a folder outside the project, so move or clone the folder into the project first (see `SKILL.md`, Where the path is stored). If `--wire` exits non-zero, stop here: do not run the orphan-branch step below.
 
 ```bash
 # Resolve to an absolute path and validate (see Input Validation)

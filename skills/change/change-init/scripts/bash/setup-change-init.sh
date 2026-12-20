@@ -107,16 +107,15 @@ resolve_team_ai_directives() {
     local project_root="$1"
     local td="${TEAM_AI_DIRECTIVES:-}"
     [[ -n "$td" ]] && { echo "$td"; return; }
-    # local file (untracked) wins over the tracked one; a relative value is relative to the project root
-    local f
-    for f in "${project_root}/.adlc/init-options.local.json" "${project_root}/.adlc/init-options.json"; do
-        [[ -f "$f" ]] || continue
+    # a relative value is relative to the project root
+    local f="${project_root}/.adlc/init-options.json"
+    if [[ -f "$f" ]]; then
         td=$(jq -r '.team_ai_directives // empty' "$f" 2>/dev/null || true)
         if [[ -n "$td" ]]; then
             case "$td" in /*|'~'*|[A-Za-z]:*) ;; *) td="${project_root}/${td#./}" ;; esac
             echo "$td"; return
         fi
-    done
+    fi
     echo "${project_root}/team-ai-directives"
 }
 

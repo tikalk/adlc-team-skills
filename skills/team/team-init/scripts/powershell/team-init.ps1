@@ -30,16 +30,14 @@ function Resolve-TeamLevelupPaths {
     }
     $script:TEAM_AI_DIRECTIVES = if ($env:TEAM_AI_DIRECTIVES) { $env:TEAM_AI_DIRECTIVES } else { '' }
     if ($script:TEAM_AI_DIRECTIVES -eq '') {
-        # local file (untracked) wins over the tracked one; a relative value is relative to the project root
-        foreach ($name in 'init-options.local.json', 'init-options.json') {
-            $initFile = Join-Path $script:PROJECT_ROOT ".adlc/$name"
-            if (-not (Test-Path $initFile)) { continue }
+        # a relative value is relative to the project root
+        $initFile = Join-Path $script:PROJECT_ROOT ".adlc/init-options.json"
+        if (Test-Path $initFile) {
             $m = Select-String -LiteralPath $initFile -Pattern '"team_ai_directives"\s*:\s*"([^"]*)"' | Select-Object -First 1
             if ($m -and $m.Matches.Count -gt 0 -and $m.Matches[0].Groups[1].Value) {
                 $v = $m.Matches[0].Groups[1].Value
                 if (-not ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~'))) { $v = Join-Path $script:PROJECT_ROOT ($v -replace '^\./', '') }
                 $script:TEAM_AI_DIRECTIVES = $v
-                break
             }
         }
     }

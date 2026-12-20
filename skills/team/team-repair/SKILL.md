@@ -105,8 +105,8 @@ Execute all eight checks below. Each check prints a status line. If any check is
 
 #### Check 1: Team AI Directives Configured
 
-1. Read `.adlc/init-options.local.json` (if present) and `.adlc/init-options.json`
-2. Verify `team_ai_directives` is set and points to a valid path (`TEAM_AI_DIRECTIVES` env var wins, then the local file, then the tracked one; a relative value is relative to the project root)
+1. Read `.adlc/init-options.json`
+2. Verify `team_ai_directives` is set and points to a valid path (`TEAM_AI_DIRECTIVES` env var wins; a relative value is relative to the project root)
 3. Check the team AI directives path exists
 
 Output: `[OK]` or `[FAIL]` with reason

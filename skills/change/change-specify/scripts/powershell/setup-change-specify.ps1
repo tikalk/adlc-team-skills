@@ -35,10 +35,9 @@ function Resolve-TeamAiDirectives {
     param([string]$ProjectRoot)
     $td = $env:TEAM_AI_DIRECTIVES
     if ($td) { return $td }
-    # local file (untracked) wins over the tracked one; a relative value is relative to the project root
-    foreach ($name in 'init-options.local.json', 'init-options.json') {
-        $initOpts = Join-Path $ProjectRoot ".adlc/$name"
-        if (-not (Test-Path $initOpts)) { continue }
+    # a relative value is relative to the project root
+    $initOpts = Join-Path $ProjectRoot ".adlc/init-options.json"
+    if (Test-Path $initOpts) {
         try {
             $v = (Get-Content $initOpts -Raw | ConvertFrom-Json).team_ai_directives
             if ($v) {

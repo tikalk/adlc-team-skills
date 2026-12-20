@@ -60,16 +60,15 @@ resolve_directives() {
     [ -d "$TEAM_AI_DIRECTIVES_DIR" ] || fail "TEAM_AI_DIRECTIVES_DIR not found: $TEAM_AI_DIRECTIVES_DIR"
     echo "$TEAM_AI_DIRECTIVES_DIR"; return
   fi
-  local f p
-  for f in "$REPO_ROOT/.adlc/init-options.local.json" "$REPO_ROOT/.adlc/init-options.json"; do
-    [ -f "$f" ] || continue
+  local f="$REPO_ROOT/.adlc/init-options.json" p
+  if [ -f "$f" ]; then
     p=$( (grep '"team_ai_directives"' "$f" \
         | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1) || true)
-    [ -n "$p" ] || continue
-    case "$p" in /*|'~'*|[A-Za-z]:*) ;; *) p="$REPO_ROOT/${p#./}" ;; esac
-    if [ -d "$p" ]; then echo "$p"; return; fi
-    break
-  done
+    if [ -n "$p" ]; then
+      case "$p" in /*|'~'*|[A-Za-z]:*) ;; *) p="$REPO_ROOT/${p#./}" ;; esac
+      if [ -d "$p" ]; then echo "$p"; return; fi
+    fi
+  fi
   local clone
   clone=$(mktemp -d)/directives
   log "no directives configured — shallow-cloning the public repo"

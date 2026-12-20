@@ -2,11 +2,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "skills/memory/memory-tools/scripts/lib"))
-import memory_core as mc
-import memory_doctor as md
-import memory_index as mi
+ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
 import memory_migrate as mm
+
+INDEX_SH = ROOT / "skills/memory/memory-tools/scripts/bash/memory-index.sh"
+DOCTOR_SH = ROOT / "skills/memory/memory-tools/scripts/bash/memory-doctor.sh"
 
 
 def test_migration_script_dry_run_and_invariants(tmp_path):
@@ -92,7 +93,7 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
     )
     # Legacy PDR without YAML frontmatter
     (old_pdr / "PDR-no-fm.md").write_text(
-        "## PDR-046: Comprehension Debt Tracking\n\n"
+        "## PDR-no-fm: Comprehension Debt Tracking\n\n"
         "### Status\n\n**Accepted**\n\n"
         "### Date\n\n2026-09-02\n\n"
         "### Feature-Area\n\nobservability-plane\n\n"
@@ -117,7 +118,7 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
     # Check OKF v0.3 frontmatter & canonical layout
     chdr_target = tmp_path / "docs/memory/chdr/execution-harness/ChDR-skill-side-remote-lane-abandoned.md"
     assert chdr_target.exists()
-    chdr_fm, chdr_body = mc.parse_frontmatter(chdr_target.read_text(encoding="utf-8"))
+    chdr_fm, chdr_body = mm.parse_frontmatter(chdr_target.read_text(encoding="utf-8"))
     assert chdr_fm["type"] == "ChDR"
     assert chdr_fm["status"] == "stable"
     assert chdr_fm["x-adlc-sub-system"] == "execution-harness"
@@ -127,7 +128,7 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
     sup_rel = plan["renames"]["ADR-amendment-1-foo-bar-amendment-1.md"]
     sup_path = tmp_path / "docs/memory" / sup_rel
     assert sup_path.exists()
-    sup_fm, sup_body = mc.parse_frontmatter(sup_path.read_text(encoding="utf-8"))
+    sup_fm, sup_body = mm.parse_frontmatter(sup_path.read_text(encoding="utf-8"))
     assert sup_fm["status"] == "deprecated"
     assert sup_fm["x-adlc-status"] == "superseded"
     assert sup_fm["superseded_by"] == "/adr/execution-harness/ADR-replacement.md"
@@ -137,17 +138,27 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
     # Check no-frontmatter PDR got OKF v0.3 frontmatter and landed in observability-plane
     pdr_path = tmp_path / "docs/memory/pdr/observability-plane/PDR-no-fm.md"
     assert pdr_path.exists()
-    pdr_fm, pdr_body = mc.parse_frontmatter(pdr_path.read_text(encoding="utf-8"))
+    pdr_fm, pdr_body = mm.parse_frontmatter(pdr_path.read_text(encoding="utf-8"))
     assert pdr_fm["type"] == "PDR"
     assert pdr_fm["status"] == "stable"
     assert pdr_fm["x-adlc-sub-system"] == "observability-plane"
     assert "Body stays verbatim." in pdr_body
 
     # Compile indexes and run doctor -> must exit 0
-    idx_code, _ = mi.compile_indexes(root=tmp_path / "docs/memory")
-    assert idx_code == 0
-    doc_code, report = md.run_doctor(root=tmp_path / "docs/memory")
-    assert doc_code == 0, report.to_dict()
+    idx_proc = subprocess.run(
+        ["bash", str(INDEX_SH), "--root", str(tmp_path / "docs/memory")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert idx_proc.returncode == 0, idx_proc.stderr
+    doc_proc = subprocess.run(
+        ["bash", str(DOCTOR_SH), "--root", str(tmp_path / "docs/memory"), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert doc_proc.returncode == 0, doc_proc.stdout + doc_proc.stderr
 
     # Idempotency: planning again after migration finds 0 records to migrate
     plan2 = mm.plan_migration(tmp_path)
@@ -162,10 +173,7 @@ def test_migration_cli_dry_run_exits_zero(tmp_path):
         "# ADR-sample: Sample\n\nBody.\n",
         encoding="utf-8",
     )
-    script = (
-        Path(__file__).parents[2]
-        / "skills/memory/memory-tools/scripts/lib/memory_migrate.py"
-    )
+    script = ROOT / "scripts/memory_migrate.py"
     proc = subprocess.run(
         [sys.executable, str(script), "--repo", str(tmp_path), "--dry-run"],
         capture_output=True,

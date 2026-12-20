@@ -27,19 +27,434 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
-_LIB_DIR = Path(__file__).resolve().parent
-if str(_LIB_DIR) not in sys.path:
-    sys.path.insert(0, str(_LIB_DIR))
+# ---------------------------------------------------------------------------
+# Minimal YAML 1.2 parser (stdlib only, OKF v0.3 frontmatter & subsystems.yml)
+# ---------------------------------------------------------------------------
 
-import memory_core as mc  # noqa: E402
-import memory_index as mi  # noqa: E402
+
+def _strip_comment(line: str) -> str:
+    """Strip an unquoted trailing YAML comment from *line*."""
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "\\" and in_double:
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            if in_single and i + 1 < n and line[i + 1] == "'":
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            if i == 0 or line[i - 1] in (" ", "\t"):
+                return line[:i].rstrip()
+        i += 1
+    return line.rstrip()
+
+
+def _split_top_level(text: str, sep: str) -> list[str]:
+    """Split *text* on *sep* only outside quotes and nested brackets/braces."""
+    parts: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    depth_brace = 0
+    depth_bracket = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and in_double and i + 1 < n:
+            buf.append(ch)
+            buf.append(text[i + 1])
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            if in_single and i + 1 < n and text[i + 1] == "'":
+                buf.append("''")
+                i += 2
+                continue
+            in_single = not in_single
+            buf.append(ch)
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+        elif not in_single and not in_double:
+            if ch == "{":
+                depth_brace += 1
+                buf.append(ch)
+            elif ch == "}":
+                depth_brace = max(0, depth_brace - 1)
+                buf.append(ch)
+            elif ch == "[":
+                depth_bracket += 1
+                buf.append(ch)
+            elif ch == "]":
+                depth_bracket = max(0, depth_bracket - 1)
+                buf.append(ch)
+            elif ch == sep and depth_brace == 0 and depth_bracket == 0:
+                parts.append("".join(buf))
+                buf = []
+            else:
+                buf.append(ch)
+        else:
+            buf.append(ch)
+        i += 1
+    parts.append("".join(buf))
+    return parts
+
+
+def _find_key_colon(text: str) -> int:
+    """Find the index of the mapping `:` separator outside quotes/brackets."""
+    in_single = False
+    in_double = False
+    depth_brace = 0
+    depth_bracket = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and in_double:
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            if in_single and i + 1 < n and text[i + 1] == "'":
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif not in_single and not in_double:
+            if ch == "{":
+                depth_brace += 1
+            elif ch == "}":
+                depth_brace = max(0, depth_brace - 1)
+            elif ch == "[":
+                depth_bracket += 1
+            elif ch == "]":
+                depth_bracket = max(0, depth_bracket - 1)
+            elif (
+                ch == ":"
+                and depth_brace == 0
+                and depth_bracket == 0
+                and (i + 1 == n or text[i + 1] in (" ", "\t"))
+            ):
+                return i
+        i += 1
+    return -1
+
+
+def _unescape_double_quoted(raw: str) -> str:
+    escapes = {
+        '"': '"',
+        "\\": "\\",
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+        "/": "/",
+    }
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        if raw[i] == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            out.append(escapes.get(nxt, "\\" + nxt))
+            i += 2
+        else:
+            out.append(raw[i])
+            i += 1
+    return "".join(out)
+
+
+def _parse_scalar_or_flow(raw: str) -> Any:
+    """Parse a YAML 1.2 scalar, flow mapping ``{...}``, or flow sequence ``[...]``.
+
+    Quoted strings are NEVER coerced to numeric, boolean, or null types.
+    """
+    val = raw.strip()
+    if not val:
+        return None
+
+    # Double-quoted string -> always str
+    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+        return _unescape_double_quoted(val[1:-1])
+
+    # Single-quoted string -> always str
+    if len(val) >= 2 and val[0] == "'" and val[-1] == "'":
+        return val[1:-1].replace("''", "'")
+
+    # Flow mapping { k: v, ... }
+    if val.startswith("{") and val.endswith("}"):
+        inner = val[1:-1].strip()
+        if not inner:
+            return {}
+        result: dict[str, Any] = {}
+        for entry in _split_top_level(inner, ","):
+            entry = entry.strip()
+            if not entry:
+                continue
+            colon_idx = _find_key_colon(entry)
+            if colon_idx == -1:
+                # Fallback for compact `{k:v}` without space after colon
+                colon_idx = entry.find(":")
+            if colon_idx == -1:
+                continue
+            k_raw = entry[:colon_idx].strip()
+            v_raw = entry[colon_idx + 1 :].strip()
+            key = str(_parse_scalar_or_flow(k_raw))
+            result[key] = _parse_scalar_or_flow(v_raw)
+        return result
+
+    # Flow sequence [ a, b, ... ]
+    if val.startswith("[") and val.endswith("]"):
+        inner = val[1:-1].strip()
+        if not inner:
+            return []
+        items: list[Any] = []
+        for entry in _split_top_level(inner, ","):
+            entry = entry.strip()
+            if entry:
+                items.append(_parse_scalar_or_flow(entry))
+        return items
+
+    # Unquoted YAML 1.2 core schema scalars
+    if val in ("null", "Null", "NULL", "~"):
+        return None
+    if val in ("true", "True", "TRUE"):
+        return True
+    if val in ("false", "False", "FALSE"):
+        return False
+    if re.fullmatch(r"-?[0-9]+", val):
+        return int(val)
+    if re.fullmatch(r"-?[0-9]+\.[0-9]+", val):
+        return float(val)
+
+    return val
+
+
+def _indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _skip_blank_and_comments(lines: list[str], idx: int) -> int:
+    n = len(lines)
+    while idx < n:
+        stripped = _strip_comment(lines[idx]).strip()
+        if stripped:
+            return idx
+        idx += 1
+    return n
+
+
+def _parse_yaml_node(lines: list[str], idx: int, min_indent: int) -> tuple[Any, int]:
+    idx = _skip_blank_and_comments(lines, idx)
+    if idx >= len(lines):
+        return None, idx
+
+    cur_indent = _indent_of(lines[idx])
+    if cur_indent < min_indent:
+        return None, idx
+
+    stripped = _strip_comment(lines[idx]).lstrip(" ")
+    if stripped == "-" or stripped.startswith("- "):
+        return _parse_yaml_list(lines, idx, cur_indent)
+    if _find_key_colon(stripped) != -1:
+        return _parse_yaml_map(lines, idx, cur_indent)
+    return _parse_scalar_or_flow(stripped), idx + 1
+
+
+def _parse_yaml_list(
+    lines: list[str], idx: int, list_indent: int
+) -> tuple[list[Any], int]:
+    items: list[Any] = []
+    n = len(lines)
+    while True:
+        idx = _skip_blank_and_comments(lines, idx)
+        if idx >= n:
+            break
+        cur_indent = _indent_of(lines[idx])
+        if cur_indent < list_indent:
+            break
+        if cur_indent > list_indent:
+            break
+        raw_line = _strip_comment(lines[idx])
+        stripped = raw_line[cur_indent:]
+        if not (stripped == "-" or stripped.startswith("- ")):
+            break
+
+        after_dash = stripped[1:].lstrip(" ")
+        if not after_dash:
+            val, idx = _parse_yaml_node(lines, idx + 1, list_indent + 1)
+            items.append(val)
+            continue
+
+        # Check if inline mapping item inside block list: `- key: value`
+        # (but not a flow map `- { ... }` or quoted string `- "a: b"`).
+        colon_idx = _find_key_colon(after_dash)
+        if (
+            colon_idx != -1
+            and not after_dash.startswith("{")
+            and not after_dash.startswith("[")
+        ):
+            item_indent = cur_indent + len(stripped) - len(after_dash)
+            # Synthesize a virtual line for the first key-value pair
+            virtual_lines = list(lines)
+            virtual_lines[idx] = (" " * item_indent) + after_dash
+            val, idx = _parse_yaml_map(virtual_lines, idx, item_indent)
+            items.append(val)
+        else:
+            items.append(_parse_scalar_or_flow(after_dash))
+            idx += 1
+
+    return items, idx
+
+
+def _parse_yaml_map(
+    lines: list[str], idx: int, map_indent: int
+) -> tuple[dict[str, Any], int]:
+    mapping: dict[str, Any] = {}
+    n = len(lines)
+    while True:
+        idx = _skip_blank_and_comments(lines, idx)
+        if idx >= n:
+            break
+        cur_indent = _indent_of(lines[idx])
+        if cur_indent < map_indent:
+            break
+        if cur_indent > map_indent:
+            break
+        raw_line = _strip_comment(lines[idx])
+        stripped = raw_line[cur_indent:]
+        if stripped == "-" or stripped.startswith("- "):
+            break
+
+        colon_idx = _find_key_colon(stripped)
+        if colon_idx == -1:
+            break
+
+        key_raw = stripped[:colon_idx].strip()
+        key = str(_parse_scalar_or_flow(key_raw))
+        val_raw = stripped[colon_idx + 1 :].strip()
+
+        if val_raw in ("|", ">", "|-", ">-"):
+            block_lines: list[str] = []
+            idx += 1
+            block_indent: int | None = None
+            while idx < n:
+                line = lines[idx]
+                if not line.strip():
+                    block_lines.append("")
+                    idx += 1
+                    continue
+                ind = _indent_of(line)
+                if ind <= map_indent:
+                    break
+                if block_indent is None:
+                    block_indent = ind
+                block_lines.append(line[block_indent:])
+                idx += 1
+            text_val = "\n".join(block_lines)
+            if val_raw.startswith(">"):
+                text_val = " ".join(part.strip() for part in block_lines).strip()
+            mapping[key] = text_val
+        elif val_raw:
+            mapping[key] = _parse_scalar_or_flow(val_raw)
+            idx += 1
+        else:
+            next_idx = _skip_blank_and_comments(lines, idx + 1)
+            if next_idx < n:
+                next_indent = _indent_of(lines[next_idx])
+                next_stripped = _strip_comment(lines[next_idx]).lstrip(" ")
+                if next_indent > map_indent:
+                    val, idx = _parse_yaml_node(lines, next_idx, next_indent)
+                    mapping[key] = val
+                elif next_indent == map_indent and (
+                    next_stripped == "-" or next_stripped.startswith("- ")
+                ):
+                    # Sequence indented at same level as parent key (valid YAML)
+                    val, idx = _parse_yaml_list(lines, next_idx, next_indent)
+                    mapping[key] = val
+                else:
+                    mapping[key] = None
+                    idx += 1
+            else:
+                mapping[key] = None
+                idx += 1
+
+    return mapping, idx
+
+
+def _parse_yaml(yaml_text: str) -> Any:
+    lines = yaml_text.splitlines()
+    val, _ = _parse_yaml_node(lines, 0, 0)
+    return val
+
+
+def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
+    """Parse OKF v0.3 YAML 1.2 frontmatter and return ``(frontmatter, body)``.
+
+    If *text* does not begin with a valid ``---`` frontmatter block, returns
+    ``({}, text)``. Quoted strings such as ``okf_version: "0.3"`` are always
+    preserved as ``str``.
+    """
+    if not text:
+        return {}, ""
+
+    cleaned = text.lstrip("\ufeff")
+    match_open = re.match(r"^---[ \t]*\r?\n", cleaned)
+    if not match_open:
+        return {}, text
+
+    rest = cleaned[match_open.end() :]
+    match_close = re.search(r"^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)", rest, re.MULTILINE)
+    if not match_close:
+        return {}, text
+
+    yaml_block = rest[: match_close.start()]
+    body = rest[match_close.end() :]
+
+    parsed = _parse_yaml(yaml_block)
+    if not isinstance(parsed, dict):
+        return {}, body
+    return parsed, body
+
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=str(path.parent),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
 
 CANONICAL_SUBSYSTEMS: tuple[str, ...] = (
     "execution-harness",
@@ -199,7 +614,7 @@ def _extract_legacy_section_value(body: str, heading: str) -> str | None:
 def _clean_title(raw_title: str) -> str:
     """Strip leading ID / boilerplate prefix from a heading or title."""
     t = raw_title.strip()
-    # Strip leading markdown ID prefix like "ADR-foo: Title" or "PDR-046: Title" or "ADR-foo Amendment 1: Title"
+    # Strip leading markdown ID prefix like "ADR-foo: Title" or "ADR-foo Amendment 1: Title"
     m_amend = re.match(
         r"^(?:ADR|PDR|ChDR|CHDR|CDR)-[A-Za-z0-9_-]+\s+(Amendment(?:\s+\d+)?)\s*[:—–-]\s*(.+)$",
         t,
@@ -768,7 +1183,7 @@ def plan_migration(repo_root: Path) -> dict[str, Any]:
         parsed_entries: list[tuple[Path, dict[str, Any], str, str | None]] = []
         for f in fam_files:
             raw_text = f.read_text(encoding="utf-8")
-            fm, body = mc.parse_frontmatter(raw_text)
+            fm, body = parse_frontmatter(raw_text)
             reason = _needs_slug_rename(f.name, family)
             if reason is None:
                 used_stems.add(f.stem.lower())
@@ -886,11 +1301,11 @@ def _ensure_bundle_root_files(new_root: Path, *, has_constitution: bool = False)
 
     sub_yml = new_root / "subsystems.yml"
     if not sub_yml.is_file():
-        mi._atomic_write_text(sub_yml, _render_subsystems_yml())
+        _atomic_write_text(sub_yml, _render_subsystems_yml())
 
     root_idx = new_root / "index.md"
     if not root_idx.is_file():
-        mi._atomic_write_text(
+        _atomic_write_text(
             root_idx,
             (
                 "---\n"
@@ -910,7 +1325,7 @@ def _ensure_bundle_root_files(new_root: Path, *, has_constitution: bool = False)
             if has_constitution
             else ".\n\n"
         )
-        mi._atomic_write_text(
+        _atomic_write_text(
             memory_md,
             (
                 "# Workspace Memory\n\n"
@@ -948,7 +1363,7 @@ def _append_migration_log(
         lines.append(
             f"| {m.family.upper()} | `{m.old_rel}` | `docs/memory/{m.new_rel}` | {note} |"
         )
-    mi._atomic_write_text(mig_path, "\n".join(lines) + "\n")
+    _atomic_write_text(mig_path, "\n".join(lines) + "\n")
 
 
 def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -983,7 +1398,7 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
             "resource: ./docs/memory/constitution.md",
         )
         if updated_const != const_text:
-            mi._atomic_write_text(const_path, updated_const)
+            _atomic_write_text(const_path, updated_const)
 
     # Build lookup map for link rewriting
     target_map: dict[str, str] = {}
@@ -1002,7 +1417,7 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
             continue
 
         raw_text = src.read_text(encoding="utf-8")
-        fm, body = mc.parse_frontmatter(raw_text)
+        fm, body = parse_frontmatter(raw_text)
 
         new_fm = _normalize_frontmatter(
             fm,
@@ -1025,7 +1440,7 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
             rendered += "\n"
 
         _git_mv_or_move(repo, src, dst)
-        mi._atomic_write_text(dst, rendered)
+        _atomic_write_text(dst, rendered)
 
     if moves:
         _append_migration_log(new_root, moves)

@@ -242,13 +242,14 @@ echo ""
 # memory-stats.sh (OKF v0.3 canonical docs/memory/ -> docs/adlc/memory/ ->
 # .adlc/memory/, case-insensitive ChDR prefixes, sub-system folders) when
 # memory-tools is installed; fall back to inline counters otherwise.
-_BOOT_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 _MEMORY_STATS_SH=""
 for _cand in \
+  "${ADLC_MEMORY_STATS:-}" \
   ".agents/skills/memory-tools/scripts/bash/memory-stats.sh" \
-  "$_BOOT_SCRIPT_DIR/../../../memory-tools/scripts/bash/memory-stats.sh" \
-  "$_BOOT_SCRIPT_DIR/../../../../memory/memory-tools/scripts/bash/memory-stats.sh"; do
-  if [ -f "$_cand" ]; then
+  "${_REPO_ROOT:+$_REPO_ROOT/.agents/skills/memory-tools/scripts/bash/memory-stats.sh}" \
+  "${HOME:+$HOME/.agents/skills/memory-tools/scripts/bash/memory-stats.sh}"; do
+  if [ -n "$_cand" ] && [ -f "$_cand" ]; then
     _MEMORY_STATS_SH="$_cand"
     break
   fi

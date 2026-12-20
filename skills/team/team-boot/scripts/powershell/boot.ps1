@@ -270,13 +270,20 @@ Write-Output ""
 # memory-stats.ps1 (OKF v0.3 canonical docs/memory/ -> docs/adlc/memory/ ->
 # .adlc/memory/, case-insensitive ChDR prefixes, sub-system folders) when
 # memory-tools is installed; fall back to inline counters otherwise.
+$RepoRoot = $null
+try { $RepoRoot = (git rev-parse --show-toplevel 2>$null) } catch { $RepoRoot = $null }
+$MemoryStatsCandidates = @()
+if ($env:ADLC_MEMORY_STATS) { $MemoryStatsCandidates += $env:ADLC_MEMORY_STATS }
+$MemoryStatsCandidates += ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1"
+if ($RepoRoot) {
+    $MemoryStatsCandidates += (Join-Path $RepoRoot ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1")
+}
+if ($HOME) {
+    $MemoryStatsCandidates += (Join-Path $HOME ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1")
+}
 $MemoryStatsPs1 = $null
-foreach ($cand in @(
-    ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1",
-    (Join-Path $PSScriptRoot "../../../memory-tools/scripts/powershell/memory-stats.ps1"),
-    (Join-Path $PSScriptRoot "../../../../memory/memory-tools/scripts/powershell/memory-stats.ps1")
-)) {
-    if (Test-Path $cand -PathType Leaf) {
+foreach ($cand in $MemoryStatsCandidates) {
+    if ($cand -and (Test-Path $cand -PathType Leaf)) {
         $MemoryStatsPs1 = $cand
         break
     }

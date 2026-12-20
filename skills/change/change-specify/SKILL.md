@@ -124,11 +124,17 @@ scripts/bash/setup-change-specify.sh
 Parse the JSON output for `REPO_ROOT`, `CHDR_DRAFTS_DIR`, `id_allocation`,
 `EXISTING_CHDRS`, `GIT_AVAILABLE`, `TD_CONFIGURED`.
 
+**Security: Path Validation**:
+1. Ensure `REPO_ROOT` resolves to an absolute directory and exists.
+2. Verify `CHDR_DRAFTS_DIR` resolves strictly inside `REPO_ROOT` (relative path from `REPO_ROOT` must not start with `..`).
+3. Reject any path containing `..` traversal sequences, null bytes, or shell metacharacters.
+4. If `CHDR_DRAFTS_DIR` is a symlink, verify its target stays within `REPO_ROOT`.
+
 **If the setup script is unavailable or fails**, resolve manually:
 
 1. `REPO_ROOT` — walk up from cwd to find `.adlc/`, or
-   `git rev-parse --show-toplevel`, or `pwd`.
-2. `CHDR_DRAFTS_DIR` — `REPO_ROOT/.adlc/drafts/chdr`
+   `git rev-parse --show-toplevel`, or `pwd`. Verify the resolved path is absolute and exists.
+2. `CHDR_DRAFTS_DIR` — `REPO_ROOT/.adlc/drafts/chdr`. Ensure it does not escape `REPO_ROOT`.
 3. `id_allocation` — report "slug" to enable title-based ID generation.
 4. `GIT_AVAILABLE` — `git rev-parse --is-inside-work-tree` (exit 0 = true).
 5. `EXISTING_CHDRS` — count of `ChDR-*.md` in `CHDR_DRAFTS_DIR`.

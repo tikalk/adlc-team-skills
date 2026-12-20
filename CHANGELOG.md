@@ -7,9 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Two-sided check-validation harness, first retrofitted set** (adlc-workspace#44). Every check in the set —
+  `check-verdict-head.sh`, `merge-risk.sh` (+ pwsh twin), `verdict-schema.sh` (+ twin),
+  the `**Merge risk:**` band line — carries a witness scenario (`evals/promptfoo/goldset.json`
+  EVAL-020/021/022 + `goldset.md` criteria) and a breakage record
+  (`skills/factory/factory-review/mutants/records.md`: path, line, old → new, triggering input).
+  New binary graders `check_one_way_door.py` (rollback, AC4) and `check_sensitive_path.py`
+  (Impact gaps, AC5) with unit pins. New meta-check `two-sided-report.sh` (+ `.ps1` twin)
+  reports zero-unverified for the set, names seeded vacuous / witness-less drills,
+  and names the non-retrofitted rest as unverified; new advisory-only
+  `.github/workflows/two-sided-report.yml` posts one consolidated comment per policy PR
+  (one-comment rule).
+
 ### Fixed
 
-- **An issue no longer stays on `executing` with its code MR open** (adlc-workspace#254; #217 run 3fe34b4f posted "Mission done" and never moved the label). `post-completion.sh --outcome done` (+ PowerShell twin) now moves `executing` to `validation` itself, so `factory-mission` has no separate step to skip; it exits 3, and says so in the record, when the move fails. New `factory-runbook/scripts/bash/settle-run.sh` (+ twin) is the run-end check for a run that left no record: the lane or runtime must call it, and **nothing calls it yet**; it does not see code on another host than the issue. `set-lifecycle.sh` gains `--from <state>` (move only from that state).
+- **A run-end reconcile for the `executing` to `validation` edge** (adlc-workspace#254, with #248; reviews of PR 231). New `factory-runbook/scripts/bash/settle-run.sh` (+ PowerShell twin) decides edge 8 once, at the end of a run, from the agent's result, the checks' result (`--checks passed|failed|none`, required) and the open code MR/PR; it decides the label and posts one note about it. `post-completion.sh` is unchanged and still writes records only. `set-lifecycle.sh` gains `--from <state>` (move only from that state). **Nothing calls `settle-run.sh` yet:** each runner (lane workflow, `adlc-cli run`, CI, local mission) must call it after the run and its checks, and until then the existing step 3 in `factory-mission` still moves the label, before the checks, so the `--checks failed` guard only holds an issue back once that step is removed. It does not see code on another host than the issue.
+- **`commit-step.ps1` enforces its path allowlist case-sensitively** (adlc-team-skills#157, X2). The PowerShell twin used `-like`/`-eq`, which are case-insensitive, so `.adlc/Drafts/PDR/x.md` or `Docs/ADLC/Product/PRD.md` was staged and committed where the bash twin's `case` refuses it. The allowlist and run-state guard now use `-clike`/`-ceq`, matching the bash twin on every platform. Pinned by `test_commit_step_allowlist_is_case_sensitive` in `tests/unit/test_intent_run_helpers_pwsh.py`.
+
 - **A code MR in the issue's own project now closes the issue** (adlc-argo-wf !116 review; adlc-workspace#36 shape). `factory-runbook/scripts/bash/open-mr.sh --kind code` (+ PowerShell twin) wrote only the run line (and `Issue: <url>` cross-host), never a close keyword, so a single-repo mission's merge left the issue open in `validation` until someone closed it by hand. The created MR/PR description now ends with `Closes #<iid>` when the MR is in the issue's project on the same tracker. Child-repo MRs (the workspace pointer bump closes the issue), cross-host PRs (cannot close an issue on the other tracker) and intent MRs get none. An MR reused from an earlier run keeps its description. The host acts on the keyword only on a merge into its default branch, so a run against another target branch still needs a manual close. Documented in `tracker-integration.md`; pinned in `tests/unit/test_intent_run_helpers.py` and `_pwsh.py`.
 
 ## [0.37.0] - 2026-11-30

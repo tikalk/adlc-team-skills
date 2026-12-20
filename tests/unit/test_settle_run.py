@@ -45,7 +45,7 @@ def record(outcome, **kw):
     return note(f"factory-mission:step=complete status={status} run={RUN} type=decision outcome={outcome}", **kw)
 
 
-def run(cmd, tmp_path, labels=("executing",), mrs=None, thread=(), status="succeeded", env_extra=None, **knobs):
+def run(cmd, tmp_path, labels=("executing",), mrs=None, thread=(), status="succeeded", checks="passed", env_extra=None, **knobs):
     (tmp_path / "labels.json").write_text(json.dumps(list(labels)))
     (tmp_path / "mrs.json").write_text(json.dumps([mr()] if mrs is None else mrs))
     if thread:
@@ -55,7 +55,8 @@ def run(cmd, tmp_path, labels=("executing",), mrs=None, thread=(), status="succe
     env.update({"PATH": f"{FAKE}{os.pathsep}{env['PATH']}", "FAKE_TRACKER_DIR": str(tmp_path),
                 "GITLAB_HOST": "gitlab.example.test", "ADLC_RUN_ID": RUN}, **knobs)
     env.update(env_extra or {})
-    r = subprocess.run([*cmd, "--issue", ISSUE, "--run-status", status, "--since", SINCE],
+    flags = ["--checks", checks] if checks is not None else []
+    r = subprocess.run([*cmd, "--issue", ISSUE, "--run-status", status, *flags, "--since", SINCE],
                        capture_output=True, text=True, env=env, cwd=tmp_path)
     notes_file = tmp_path / "notes.json"
     return r, json.loads((tmp_path / "labels.json").read_text()), (
@@ -84,6 +85,7 @@ def test_an_open_draft_code_mr_with_no_record_moves_and_says_so_once(cmd, tmp_pa
     {"labels": ["done"]},
     {"labels": []},
     {"status": "failed"},
+    {"checks": "failed"},
     {"mrs": []},
     {"mrs": [mr(branch="factory/intent/octopus-next-1507")]},
     {"mrs": [mr(branch="factory/mission/octopus-next-15")]},
@@ -116,11 +118,50 @@ def test_a_record_that_does_not_stop_the_move(cmd, tmp_path, thread):
 
 
 @pytest.mark.parametrize("cmd", TWINS)
+def test_a_runner_with_no_checks_step_says_none_and_still_moves(cmd, tmp_path):
+    r, labels, _ = run(cmd, tmp_path, checks="none")
+    assert r.returncode == 0 and labels == ["validation"], r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("checks", [None, "maybe", ""])  # None = flag left out
+def test_a_missing_checks_result_never_says_done(cmd, tmp_path, checks):
+    """#248: "done" before the checks ran. A runner that forgot --checks gets
+    an error and the issue stays where it is."""
+    r, labels, notes = run(cmd, tmp_path, checks=checks)
+    assert r.returncode == 2 and "--checks" in r.stderr
+    assert labels == ["executing"] and notes == []
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("stray", [["intent", "executing"], ["executing", "done"]])
+def test_executing_beside_another_state_is_an_error_not_a_silent_skip(cmd, tmp_path, stray):
+    r, labels, notes = run(cmd, tmp_path, labels=stray)
+    assert r.returncode == 1 and "not 'executing' alone" in r.stderr
+    assert labels == stray and notes == []
+
+
+@pytest.mark.parametrize("cmd", TWINS)
 def test_the_list_names_every_mr_of_the_mission_branch(cmd, tmp_path):
     other = "https://gitlab.example.test/y/-/merge_requests/9"
     r, labels, notes = run(cmd, tmp_path, mrs=[mr(state="merged", url=other), mr()])
     assert r.returncode == 0 and labels == ["validation"]
     assert f"urls={other},{URL} -->" in notes[0]["body"]
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_a_github_fork_pull_is_not_the_runs_own(cmd, tmp_path):
+    fork = {"head": {"ref": BRANCH, "repo": {"full_name": "someone/octopus-next"}},
+            "base": {"repo": {"full_name": "tikalk/octopus-next"}},
+            "state": "open", "merged_at": None, "html_url": "https://github.com/tikalk/octopus-next/pull/9"}
+    (tmp_path / "labels.json").write_text('["executing"]')
+    (tmp_path / "mrs.json").write_text(json.dumps([fork]))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("FAKE_", "ADLC_")) and k != "WORKFLOW_INPUTS"}
+    env.update({"PATH": f"{FAKE}{os.pathsep}{env['PATH']}", "FAKE_TRACKER_DIR": str(tmp_path), "ISSUE_PROVIDER": "github"})
+    r = subprocess.run([*cmd, "--issue", "tikalk/octopus-next#1507", "--run-status", "succeeded", "--checks", "passed",
+                        "--since", SINCE], capture_output=True, text=True, env=env, cwd=tmp_path)
+    assert r.returncode == 0 and "left as is" in r.stdout, r.stdout + r.stderr
+    assert json.loads((tmp_path / "labels.json").read_text()) == ["executing"]
 
 
 @pytest.mark.parametrize("cmd", TWINS)
@@ -134,7 +175,7 @@ def test_github_pulls_are_read_and_a_half_done_move_heals(cmd, tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FAKE_", "ADLC_")) and k != "WORKFLOW_INPUTS"}
     env.update({"PATH": f"{FAKE}{os.pathsep}{env['PATH']}", "FAKE_TRACKER_DIR": str(tmp_path),
                 "ISSUE_PROVIDER": "github"})
-    args = [*cmd, "--issue", "tikalk/octopus-next#1507", "--run-status", "succeeded",
+    args = [*cmd, "--issue", "tikalk/octopus-next#1507", "--run-status", "succeeded", "--checks", "passed",
             "--since", "2026-11-09T12:00:00+02:00"]
     # GitHub adds and removes in two calls: here the remove does not happen.
     r = subprocess.run(args, capture_output=True, text=True, env={**env, "FAKE_IGNORE_REMOVE": "1"}, cwd=tmp_path)

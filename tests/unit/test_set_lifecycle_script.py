@@ -141,10 +141,7 @@ def _factory_run_section():
 
 def test_mission_runs_the_command_for_both_end_states():
     section = _factory_run_section()
-    # A `done` run reaches `validation` through its record; only a run that ends
-    # blocked or failed with the MR open runs the command itself.
-    assert "record moves the issue from `executing` to `validation`" in section
-    assert "set-lifecycle.sh --issue <issue ref> --from executing --to validation" in section
+    assert "set-lifecycle.sh --issue <issue ref> --to validation" in section
     assert "set-lifecycle.sh --issue <issue ref> --to spec-gated" in section
     assert "Exit 0 is the only success" in section
 
@@ -171,3 +168,10 @@ def test_from_reports_a_stray_pair_instead_of_leaving_it_silently(cmd, tmp_path)
     r, labels = run(cmd, tmp_path, ["intent", "executing"], "--issue", ISSUE, "--from", "executing", "--to", "validation")
     assert r.returncode == 1 and "not moved" in r.stderr
     assert labels == ["intent", "executing"]
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_from_must_be_a_lifecycle_state(cmd, tmp_path):
+    r, labels = run(cmd, tmp_path, ["executing"], "--issue", ISSUE, "--from", "maybe", "--to", "validation")
+    assert r.returncode == 2 and "--from must be one of" in r.stderr
+    assert labels == ["executing"]

@@ -1,0 +1,47 @@
+name: Two-Sided Report
+
+# The two-sided check-validation report is advisory: it names which checks in
+# the first retrofitted set lack a witness or a breakage record, and names the
+# non-retrofitted rest as unverified. A red result informs the code-owner
+# rather than mechanically blocking a merge. Making it required is a
+# branch-protection decision for a human to take.
+#
+# The report lands as ONE consolidated advisory comment per policy PR, with
+# the marker `factory-review:two-sided-report` — the job updates that comment
+# in place, never posts duplicates.
+#
+# Read-only token: the job only runs the report twins and reads the PR head.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+# Multiple triggers (review submitted, comment created) can fire for one PR;
+# only the newest state of the PR is worth reporting.
+concurrency:
+  group: two-sided-report-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  two-sided:
+    name: Two-sided check-validation report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run two-sided report twin
+        run: |
+          bash skills/factory/factory-review/scripts/bash/two-sided-report.sh --report
+      - name: Advisory posture note
+        run: |
+          echo "Advisory only: this report never blocks merging."
+          echo "Marker: factory-review:two-sided-report (one comment, updated in place)."

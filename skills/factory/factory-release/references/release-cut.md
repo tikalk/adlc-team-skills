@@ -44,3 +44,10 @@ new optional fields never break old readers.
 
 On the pre-merged path the cut starts at tag — but only after verifying the
 merged SHA is the exact reviewed head.
+
+## Pre-merged changelog variant
+
+On the `--no-merge` path, notes land via a follow-up change request through the normal
+publish path — never a direct trunk commit (invariant 4). Order stays
+merge (verified) → tag (tag-as-truth) → changelog change request opened same run,
+landed like any other change request with dry-run preview of the grouped notes first.

@@ -3,8 +3,8 @@
 # settle-run.sh; adlc-workspace#254). When it moves, its usage, exit codes and
 # why it is never called from inside a mission: see the bash twin.
 #
-# Usage: settle-run.ps1 --run-status <succeeded|failed> --since <ISO time>
-#          [--issue <group>/<project>#<iid>]
+# Usage: settle-run.ps1 --run-status <succeeded|failed> --checks <passed|failed|none>
+#          --since <ISO time> [--issue <group>/<project>#<iid>]
 
 $ErrorActionPreference = 'Stop'
 $script:ErrorView = 'ConciseView'
@@ -18,22 +18,25 @@ function json([string]$Script, [string[]]$JArgs = @()) {
     if ($JArgs.Count -gt 0) { node -e $Script @JArgs } else { node -e $Script }
 }
 
-$issue = ''; $status = ''; $since = ''
+$issue = ''; $status = ''; $checks = ''; $since = ''
 for ($i = 0; $i -lt $args.Count; $i += 2) {
     if ($i + 1 -ge $args.Count) { Die "missing value for $($args[$i])" }
     $value = $args[$i + 1]
     switch -CaseSensitive ([string]$args[$i]) {
         '--issue' { $issue = [string]$value }
         '--run-status' { $status = [string]$value }
+        '--checks' { $checks = [string]$value }
         '--since' { $since = [string]$value }
         default { Die "unknown argument '$($args[$i])'" }
     }
 }
 if (@('succeeded', 'failed') -cnotcontains $status) { Die '--run-status must be succeeded or failed' }
+if (@('passed', 'failed', 'none') -cnotcontains $checks) { Die '--checks must be passed, failed or none (none = this runner has no checks step)' }
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die 'node is required' }
 json 'process.exit(/^\d{4}-\d\d-\d\dT/.test(process.argv[1]) && Date.parse(process.argv[1]) ? 0 : 1)' @($since)
 if ($LASTEXITCODE -ne 0) { Die '--since must be an ISO-8601 time' }
 if ($status -ceq 'failed') { Write-Output 'settle-run: OK — the run did not succeed, left as is'; exit 0 }
+if ($checks -ceq 'failed') { Write-Output 'settle-run: OK — the checks failed, left as is'; exit 0 }
 
 . (Join-Path $PSScriptRoot 'run-context.ps1')
 if (-not $issue) { $issue = [string]$env:ADLC_ISSUE_REF }
@@ -105,7 +108,8 @@ const mine = pages(mrsFile)
 // newer, shorter list would let the issue settle too early.
 const listed = fresh.some(n => /<!--\s*factory-mission:mr_urls\s/.test(n.body || ""));
 const noted = fresh.some(n => (n.body || "").includes("<!-- factory-settle-run run=" + run + " -->"));
-if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || "none") + ")");
+if (on.split(",").includes("executing") && on !== "executing") console.log("stray " + on);
+else if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || "none") + ")");
 else if (stopped) console.log("leave the run recorded that it ended without a code change to review");
 else if (!mine.some(m => m.state === "opened")) console.log("leave no open code MR from " + branch);
 else console.log("move " + (noted ? "noted" : listed ? "listed" : "unlisted") + " " + mine.map(m => m.web_url).join(","));
@@ -124,6 +128,10 @@ try {
     if ($LASTEXITCODE -ne 0) { Die "the tracker's answer for $issue is not the expected JSON" }
 } finally {
     Remove-Item -LiteralPath $issueFile, $notesFile, $mrsFile -Force -ErrorAction SilentlyContinue
+}
+if ($decision.StartsWith('stray ')) {
+    [Console]::Error.WriteLine("settle-run: FAIL — $issue carries '$($decision.Substring(6))', not 'executing' alone, so it was not moved")
+    exit 1
 }
 if (-not $decision.StartsWith('move ')) {
     Write-Output "settle-run: OK — ${issue}: $($decision -replace '^leave ', ''), left as is"

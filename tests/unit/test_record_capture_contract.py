@@ -398,19 +398,24 @@ def test_factory_mission_enforces_early_exits_record_cap_and_spec_gated_bounce()
 
 
 def test_promotion_chain_supervised_gate_reject_flow_and_durable_record_captures():
+    # Records-only amendment: clarify owns promotion via move_*; implement
+    # skills only refresh the derived renderings. The pairing this test used
+    # to pin (clarify + implement) was narrowed by the record-check ADR
+    # proposal in `.adlc/drafts/adr/ADR-intent-records-only-clarify-owns-promotion.md`
+    # (workspace repo — proposal, pending clarify-owned promotion decision).
     brief_text = BRIEF_MD.read_text(encoding="utf-8")
     factory_text = FACTORY_MD.read_text(encoding="utf-8")
 
-    # Both skills must name clarify + implement to move Accepted proposals into docs/adlc/memory/.
+    # Both skills must name clarify-owned move_* promotion of Accepted proposals into docs/adlc/memory/.
     for label, doc in (
         ("mission-brief/SKILL.md", brief_text),
         ("factory-mission/SKILL.md", factory_text),
     ):
-        assert "`/architect-clarify` + `/architect-implement`" in doc, (
-            f"{label} must pair /architect-clarify + /architect-implement for promotion"
+        assert "clarify-owned" in doc, (
+            f"{label} must name clarify-owned move_* promotion"
         )
-        assert "`/product-clarify` + `/product-implement`" in doc, (
-            f"{label} must pair /product-clarify + /product-implement for promotion"
+        assert re.search(r"move_(pdr|adr)", doc), (
+            f"{label} must name the clarify-owned move_pdr/move_adr promotion"
         )
         assert "docs/adlc/memory/" in doc, (
             f"{label} must target docs/adlc/memory/ when promoting proposals"
@@ -423,10 +428,10 @@ def test_promotion_chain_supervised_gate_reject_flow_and_durable_record_captures
         "",
     )
     reject_idx = step8.index("rejects `gate-spec` (`on_reject: abort`)")
-    promote_idx = step8.index("`/architect-clarify` + `/architect-implement`")
+    promote_idx = step8.index("clarify-owned `move_adr`")
     rerun_idx = step8.index("re-runs `factory-supervised`")
     assert reject_idx < promote_idx < rerun_idx, (
-        "step 8 must order gate-spec reject -> promote via clarify+implement -> re-run factory-supervised"
+        "step 8 must order gate-spec reject -> promote via clarify-owned move_* -> re-run factory-supervised"
     )
 
     # Durable record_captures tracking: prior reason=decision-records issue comments + mission-state.json,

@@ -70,6 +70,16 @@ reverse: `adlc-cli skills add tikalk/adlc-team-skills --skill factory-runbook`.)
    --records <IDs> -- <paths the step wrote, moved or deleted>`. Stages ONLY
    allowlisted paths; prints `sha: <sha>` or `sha: none` for the
    step's bus marker.
+
+   **Security: Path Allowlist Enforcement**:
+   - `commit-step.sh` receives user-influenced paths after `--`. The script must reject:
+     - Absolute paths (must be relative to `REPO_ROOT`)
+     - Paths containing `..` traversal components
+     - Paths outside the hardcoded allowlist (e.g., `.adlc/drafts/`, `docs/adlc/`, `tests/`, `src/`)
+     - Symlinks that resolve outside `REPO_ROOT`
+     - Paths containing null bytes or shell metacharacters
+   - The script must exit non-zero (fail closed) if any path is rejected, rather than staging a subset.
+   - The `--` separator must be used to prevent option injection (e.g., `--paths` starting with `-`).
 3. **Before returning, always:** `bash scripts/bash/open-mr.sh [--kind <intent|code>]` —
    pushes the run branch only, finds or opens one draft MR — into the run's
    target branch when it has one, else the default branch — (merge commit, no
@@ -103,24 +113,30 @@ label in the same call, re-reads the labels and exits 0 only when exactly the
 target remains (1: another lifecycle label is still there; 2: usage or
 tracker error). `--issue` defaults to the run's issue.
 
-**Run-end check:** `bash scripts/bash/settle-run.sh --run-status
-<succeeded|failed> --since <ISO time the run started> [--issue <ref>]` is for
-the lane or runtime to call once a run has ENDED, so that a run that left no
-`done` record does not stay on `executing`. It moves the issue to `validation`
-only when the run succeeded, the issue's one lifecycle label is `executing`, no
-record since `--since` says blocked, failed, no-op or ended, and a code MR/PR
+**Run-end reconcile:** `bash scripts/bash/settle-run.sh --run-status
+<succeeded|failed> --checks <passed|failed|none> --since <ISO time the run
+started> [--issue <ref>]` is the one place that decides edge 8 at the end of a
+run, from the agent's result, the checks' result and the open MR together.
+**No runner calls it yet.** Each one (the lane workflow, `adlc-cli run`, a CI
+job, a local mission) is to call it once, after the run and its checks, never
+after a `--plan` phase or a gate wait and never from inside a run; until then
+`factory-mission` step 3 still moves the label, before the checks.
+`--checks none` means the runner has no checks step; the flag is required.
+It moves the issue to `validation` only when the run succeeded, the checks
+passed (or there are none), the issue's one lifecycle label is `executing`
+(`executing` beside another one is exit 1), the newest record since `--since`
+does not say blocked, failed, no-op or ended, and a code MR/PR
 from the mission branch is open (a draft counts; the records branch does not).
-It says so in one note. Code on another host than the issue is not seen. A
-mission never calls it itself, and the caller must not call it while another
-run holds the issue.
+It posts one note about the move and leaves failed runs and failed checks to edge 12.
+Code on another host than the issue is not seen. The caller must not call it
+while another run holds the issue.
 
 **Completion record:** `bash scripts/bash/post-completion.sh --outcome
 <done|no-op|blocked|failed> --conclusion "<one line>" [--mr-url <url>]...
 [--details-file <md>]` leaves a mission run's one completion record on its
 issue (`<!-- factory-mission:step=complete … run=<run id> … outcome=… -->`;
-blocked/failed records also carry the `factory-run:ended` marker).
-`--outcome done` also moves the issue from `executing` to `validation` (exit 3
-when the record is posted but that move failed). The run id
+blocked/failed records also carry the `factory-run:ended` marker). It writes
+records only, never labels. The run id
 comes from the run context only; a run whose newest record already says this
 outcome posts nothing, and a different outcome (the run was retried or resumed
 and ended differently) is posted as a record that names the one it replaces;

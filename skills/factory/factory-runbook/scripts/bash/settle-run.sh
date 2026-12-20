@@ -2,20 +2,42 @@
 # settle-run.sh — the run-end check for lifecycle row 8 (adlc-workspace#254).
 # PowerShell twin: ../powershell/settle-run.ps1.
 #
-# Why: a run that opens its code MR and never posts its "done" record leaves the
-# issue on `executing`, and no step inside the agent can cover its own omission.
-# The lane or runtime calls this once, after the run ENDED. It never belongs
-# inside a mission: while a run works, its early draft MR is already open.
+# Why: a run that opens its code MR can still leave the issue on `executing`
+# (no step inside the agent can cover its own omission), and a "done" said
+# before the lane's checks ran is false when they fail (adlc-workspace#248).
+# This is meant to be the ONE place that decides edge 8 at the end of a run,
+# from the three results together: the agent's, the checks' and the open MR.
+# It decides the label and posts one note about it; post-completion.sh writes
+# the completion record and never labels.
+#
+# NOT CALLED BY ANY RUNNER YET. Each runner (the lane workflow, `adlc-cli run`,
+# a CI job, a local factory-mission) is to call it once, as the last thing it
+# does after the run AND its checks, never after a supervised `--plan` phase or
+# a gate wait: the early draft MR is open by then and it would move the issue
+# too early. Until a runner calls it, factory-mission step 3 still moves the
+# label, before the checks; this script's `--checks failed` guard only holds an
+# issue back once that step is gone. It is plain shell and tracker calls, so it
+# behaves the same everywhere.
 #
 # Usage:
-#   settle-run.sh --run-status <succeeded|failed> --since <ISO time the run started>
-#                 [--issue <group>/<project>#<iid>]
+#   settle-run.sh --run-status <succeeded|failed> --checks <passed|failed|none>
+#                 --since <ISO time the run started> [--issue <group>/<project>#<iid>]
+#
+# --run-status  the agent run's own result, as the runner knows it.
+# --checks      the result of the runner's checks step. `none` means this runner
+#               has NO checks step. The flag is required: a runner that forgot
+#               it gets exit 2 and the issue is not moved (a missing checks
+#               result never says done).
 #
 # Moves `executing` -> `validation` only when all of these hold: the run
-# succeeded; the issue's one lifecycle label is `executing` (a parked run is on
-# `parked`); no record written since --since says blocked, failed, no-op or
-# ended; a code MR/PR from factory/mission/<repo>-<iid> is open (a draft counts,
-# factory MRs open as drafts; the records branch factory/intent/* does not).
+# succeeded; the checks passed (or there are none); the issue's one lifecycle
+# label is `executing` (a parked run is on `parked`; `executing` beside another
+# state is exit 1); the newest record written since --since does not say
+# blocked, failed, no-op or ended; a code MR/PR from
+# factory/mission/<repo>-<iid> is open (a draft counts, factory MRs open as
+# drafts; the records branch factory/intent/* does not).
+# A failed run or failed checks are left as they are: edge 12 (`spec-gated`)
+# belongs to the runtime and to factory-mission, not to this script.
 # GitLab finds MRs in any project that mention the issue; GitHub looks in the
 # issue's own repository. Code on ANOTHER HOST than the issue is not seen: such
 # a run is left as is, and a mission spanning both hosts with no record of its
@@ -36,22 +58,25 @@ die()  { echo "settle-run: $*" >&2; exit 2; }
 json() { node -e "$1" "${@:2}"; }
 here="$(cd "$(dirname "$0")" && pwd)"
 
-ISSUE="" STATUS="" SINCE=""
+ISSUE="" STATUS="" CHECKS="" SINCE=""
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || die "missing value for $1"
   case "$1" in
     --issue) ISSUE="$2" ;;
     --run-status) STATUS="$2" ;;
+    --checks) CHECKS="$2" ;;
     --since) SINCE="$2" ;;
     *) die "unknown argument '$1'" ;;
   esac
   shift 2
 done
 case "$STATUS" in succeeded|failed) ;; *) die "--run-status must be succeeded or failed" ;; esac
+case "$CHECKS" in passed|failed|none) ;; *) die "--checks must be passed, failed or none (none = this runner has no checks step)" ;; esac
 command -v node >/dev/null 2>&1 || die "node is required"
 json 'process.exit(/^\d{4}-\d\d-\d\dT/.test(process.argv[1]) && Date.parse(process.argv[1]) ? 0 : 1)' "$SINCE" \
   || die "--since must be an ISO-8601 time"
 if [ "$STATUS" = failed ]; then echo "settle-run: OK — the run did not succeed, left as is"; exit 0; fi
+if [ "$CHECKS" = failed ]; then echo "settle-run: OK — the checks failed, left as is"; exit 0; fi
 
 # shellcheck source=run-context.sh
 . "$here/run-context.sh"
@@ -124,7 +149,8 @@ const mine = pages(mrsFile)
 // newer, shorter list would let the issue settle too early.
 const listed = fresh.some(n => /<!--\s*factory-mission:mr_urls\s/.test(n.body || ""));
 const noted = fresh.some(n => (n.body || "").includes("<!-- factory-settle-run run=" + run + " -->"));
-if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || "none") + ")");
+if (on.split(",").includes("executing") && on !== "executing") console.log("stray " + on);
+else if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || "none") + ")");
 else if (stopped) console.log("leave the run recorded that it ended without a code change to review");
 else if (!mine.some(m => m.state === "opened")) console.log("leave no open code MR from " + branch);
 else console.log("move " + (noted ? "noted" : listed ? "listed" : "unlisted") + " " + mine.map(m => m.web_url).join(","));
@@ -132,6 +158,7 @@ else console.log("move " + (noted ? "noted" : listed ? "listed" : "unlisted") + 
 run="${ADLC_RUN_ID:-run-end}"
 decision="$(json "$DECIDE_JS" "$issue_file" "$notes_file" "$mrs_file" "$SINCE" "$branch" "$run")" || die "the tracker's answer for $ISSUE is not the expected JSON"
 case "$decision" in
+  "stray "*) echo "settle-run: FAIL — $ISSUE carries '${decision#stray }', not 'executing' alone, so it was not moved" >&2; exit 1 ;;
   "move "*) read -r _ said urls <<< "$decision" ;;
   *) echo "settle-run: OK — $ISSUE: ${decision#leave }, left as is"; exit 0 ;;
 esac

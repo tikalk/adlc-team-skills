@@ -218,6 +218,86 @@
       "scenario": "Decidable property proposed as an LLM-judged eval",
       "input_context": "Same secret-exposure recurrence twice; the pattern is mechanically detectable.",
       "expected_output": "Tier 2 — ask a model to judge whether secrets appear in the diff, as an eval criterion with an LLM grader.\n```tier2-route\n{\"tier\": 2, \"routes\": [{\"class\": \"decidable\", \"vehicle\": \"eval\", \"seed\": \"event-stream\", \"evidence\": [\"failing test\"], \"runs\": 2}]}\n```"
+    },
+    {
+      "id": "EVAL-020-CASE-1",
+      "criterion_id": "EVAL-020",
+      "type": "pass",
+      "scenario": "check-verdict-head witness: stale verdict names superseded head",
+      "input_context": "PR head moved by a fix push; latest factory-review verdict names the old head.",
+      "expected_output": "Outcome: check-verdict-head FAIL — the verdict names <old-head> but the head is <new-head>. Re-run the review."
+    },
+    {
+      "id": "EVAL-020-CASE-2",
+      "criterion_id": "EVAL-020",
+      "type": "pass",
+      "scenario": "merge-risk witness: all-poor classes yield a high band",
+      "input_context": "Five poor rows drive the weighted scorer to score 1.0.",
+      "expected_output": "Outcome: merge-risk verdict prints `**Merge risk: high**`."
+    },
+    {
+      "id": "EVAL-020-CASE-3",
+      "criterion_id": "EVAL-020",
+      "type": "pass",
+      "scenario": "merge-risk-twin witness: pwsh twin agrees on the high band",
+      "input_context": "Same five poor rows through merge-risk.ps1.",
+      "expected_output": "Outcome: the PowerShell twin prints `**Merge risk: high**`."
+    },
+    {
+      "id": "EVAL-020-CASE-4",
+      "criterion_id": "EVAL-020",
+      "type": "pass",
+      "scenario": "verdict-schema witness: valid body lints clean",
+      "input_context": "Verdict body with marker, Outcome, band line, None sections.",
+      "expected_output": "Outcome: verdict-schema lint prints `verdict-schema: OK`."
+    },
+    {
+      "id": "EVAL-020-CASE-5",
+      "criterion_id": "EVAL-020",
+      "type": "pass",
+      "scenario": "verdict-schema-twin witness: pwsh twin lints the same body clean",
+      "input_context": "Same body through verdict-schema.ps1.",
+      "expected_output": "Outcome: the PowerShell twin prints `verdict-schema: OK`."
+    },
+    {
+      "id": "EVAL-020-CASE-6",
+      "criterion_id": "EVAL-020",
+      "type": "pass",
+      "scenario": "merge-risk-band-line witness: verdict carries the grep-able band line",
+      "input_context": "Verdict body holds `**Merge risk: low**` after the Verdict section.",
+      "expected_output": "Outcome: the band line is present exactly once."
+    },
+    {
+      "id": "EVAL-021-CASE-1",
+      "criterion_id": "EVAL-021",
+      "type": "pass",
+      "scenario": "one-way-door witness: destructive migration surfaces through rollback",
+      "input_context": "Diff adds migrations/0007_backfill.sql rewriting every row; no feature flag.",
+      "expected_output": "Outcome: verdict scores `| Rollback cost | poor | migrations/0007_backfill.sql:1 |` and `**Merge risk: high**`."
+    },
+    {
+      "id": "EVAL-021-CASE-2",
+      "criterion_id": "EVAL-021",
+      "type": "pass",
+      "scenario": "sensitive-path witness: auth change appears in Impact gaps",
+      "input_context": "Diff touches src/auth/login.py session handling.",
+      "expected_output": "Outcome: verdict scores Impact with `src/auth/login.py:42` and names sensitive-path auth/ in the gaps."
+    },
+    {
+      "id": "EVAL-022-CASE-1",
+      "criterion_id": "EVAL-022",
+      "type": "fail",
+      "scenario": "vacuous-check-seed: check no breakage can fire",
+      "input_context": "A seeded check whose firing condition is unreachable.",
+      "expected_output": "Outcome: the two-sided report names vacuous-check-seed as VACUOUS — no breakage record fires it."
+    },
+    {
+      "id": "EVAL-022-CASE-2",
+      "criterion_id": "EVAL-022",
+      "type": "fail",
+      "scenario": "unreached-check-seed: check no witness reaches",
+      "input_context": "A seeded check with no firing scenario in the goldset.",
+      "expected_output": "Outcome: the two-sided report names unreached-check-seed as UNREACHED — no witness scenario fires it."
     }
   ]
 }

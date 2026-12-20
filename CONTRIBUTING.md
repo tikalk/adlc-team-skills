@@ -158,7 +158,9 @@ pytest tests/ evals/promptfoo/tests/ -v
 
 **Skill-behavior tests** use the PromptFoo harness in `evals/promptfoo/` —
 goldset criteria with binary Python graders. Run the live evaluation suite
-(requires `OPENAI_API_KEY`, or `GITHUB_TOKEN` in CI):
+with `OPENAI_API_KEY` set. To use a compatible provider, set
+`OPENAI_BASE_URL` and `EVAL_MODEL` as needed; `GITHUB_TOKEN` is not a
+substitute for the model provider key:
 
 ```bash
 npx promptfoo eval --config evals/promptfoo/config.js --no-cache

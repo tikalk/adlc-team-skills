@@ -74,6 +74,13 @@ scripts/bash/setup-change-publish.sh
 
 Parse JSON for `REPO_ROOT`, `CHDR_DRAFTS_DIR`, `MEMORY_DIR`, `MEMORY_INDEX`, `ACCEPTED_CHDRS`.
 
+**Security: Path Validation**:
+1. Ensure `REPO_ROOT` resolves to an absolute directory and exists.
+2. Verify `CHDR_DRAFTS_DIR`, `MEMORY_DIR`, and `MEMORY_INDEX` all resolve strictly inside `REPO_ROOT`.
+3. Reject any path containing `..` traversal sequences, null bytes, or shell metacharacters.
+4. If any path is a symlink, verify its target stays within `REPO_ROOT`.
+5. Validate `ACCEPTED_CHDRS` names are safe plain filenames before using them in shell commands.
+
 **If the setup script is unavailable or fails**, resolve manually:
 
 1. `REPO_ROOT` — walk up to `.adlc/`, or `git rev-parse --show-toplevel`.

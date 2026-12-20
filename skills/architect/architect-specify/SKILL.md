@@ -553,9 +553,13 @@ Chosen option: "{title option 1}", because {justification}.
 
 2. **Write ADRs**:
    - Write each new ADR as `{REPO_ROOT}/.adlc/drafts/adr/ADR-{slug}.md`
-   - The setup script auto-generates `adr.md` and `adr.md` index after writes
+   - **Security: Slug & Path Validation**:
+     - Validate `{slug}` is a safe plain filename: only `[a-zA-Z0-9_-]`, no path separators (`/`, `\`), no `..`, no null bytes, no shell metacharacters.
+     - Ensure the resolved path `{REPO_ROOT}/.adlc/drafts/adr/ADR-{slug}.md` stays strictly inside `{REPO_ROOT}`.
+     - Reject any destination that resolves outside `{REPO_ROOT}` via symlinks.
+     - Check file existence before write; preserve any existing ADRs (never overwrite without explicit user confirmation).
+   - The setup script auto-generates `adr.md` index after writes
    - Update ADR index table at top of file (include Sub-System column)
-   - Preserve any existing ADRs (don't overwrite)
    - **If decomposed**: Add section headers for each sub-system
 
 3. **Report Summary**:

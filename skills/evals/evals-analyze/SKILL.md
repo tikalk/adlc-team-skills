@@ -66,6 +66,11 @@ Categorizes each failure trace:
 - Generates a stakeholder-specific report in `evals/results/team_insights.md` (tailored for PMs, domain experts, and AI engineers).
 - If git remote and gh CLI are available, commits rule/eval changes in `team-ai-directives` and opens a draft PR (uses `team-levelup` logic under the hood).
 
+**Security: Shell & Git Execution Guards**:
+1. **Branch and PR Title/Body Sanitization**: Before executing `git commit` or `gh pr create`, strictly validate that branch names contain only `[a-zA-Z0-9._/-]` and do not start with `-`. Do not interpolate raw untrusted trace messages directly into shell command arguments; pass commit messages and PR bodies via files or stdin (e.g., `gh pr create --body-file ...`).
+2. **Path Confinement**: Ensure all generated reports (`team_insights.md`, `evaluator_backlog.md`) are written strictly inside `{REPO_ROOT}/evals/results/`.
+3. **No Credential Exfiltration**: Ensure git remote push targets are strictly verified and do not transmit sensitive local credentials or tokens.
+
 ## Verification
 - Trajectory failure traces analyzed and classified
 - Mechanical specification failures routed to grader/unit-test fixes (deterministic checks); judgment-gap failures routed to `/team-levelup` (proposes CDRs in `adlc branch drafts/cdr/`)

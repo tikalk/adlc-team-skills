@@ -57,6 +57,13 @@ ps: scripts/powershell/setup-product-specify.ps1
 ```
 The script reports `id_allocation` — the PDR ID scheme; Phase 6 derives slugs from titles
 
+**Security: Validate Setup Output & Paths**:
+1. Ensure `REPO_ROOT` resolves to an absolute directory and exists.
+2. Verify `PDR_DRAFTS_DIR` resolves strictly inside `REPO_ROOT` (relative path from `REPO_ROOT` must not start with `..`).
+3. Verify `PRD_FILE` resolves strictly inside `REPO_ROOT`.
+4. Reject any resolved path that escapes `REPO_ROOT` via symlinks.
+5. If the setup script is not available, resolve paths manually by walking up from cwd to find `.adlc/`, but always verify containment within the discovered `REPO_ROOT`.
+
 ### Phase 1: Feature-Area Decomposition (Optional)
 
 Analyze the product for distinct business domains. Auto-decompose if multiple domains detected. Use `--no-decompose` to skip.

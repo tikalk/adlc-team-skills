@@ -54,5 +54,11 @@ Scan and measure the sizes/counts of:
 2. Ask the user to select exact candidate identifiers within each group. Default to selecting nothing.
 3. Show the exact commands that will run.
 4. **Re-verify liveness immediately before each deletion**: if a run started or gained unsaved work since the inventory, skip it and report the conflict.
-5. Delete one item at a time, stopping at the first error rather than continuing through a broken assumption.
-6. Report what was reclaimed, what was skipped, and the actual space recovered (measured again, not assumed).
+5. **Security: Path Validation Before Deletion**:
+   - Before deleting any path, re-validate it resolves strictly inside the project root (`REPO_ROOT`).
+   - Reject any path containing `..` traversal, absolute paths, or symlinks that resolve outside `REPO_ROOT`.
+   - Verify the path is within the known inventory (`.adlc/worktrees/`, `.adlc/clones/`, dependency dirs, build output). Never delete paths outside these known scopes.
+   - Confirm the path has deterministic ownership labels proving this skill family created it.
+   - If any validation fails, skip the item and report it as `validation-failed` (do not attempt deletion).
+6. Delete one item at a time, stopping at the first error rather than continuing through a broken assumption.
+7. Report what was reclaimed, what was skipped, and the actual space recovered (measured again, not assumed).

@@ -183,13 +183,34 @@ $AdlcDirsCreated = New-AdlcStructure -AdlcDir $AdlcDir
 # Check .gitignore rules
 $GitignoreRulesMissing = Test-GitignoreRules
 
+# Source shared security library if available
+$SecurityPs1 = Join-Path $ProjectRoot "skills/common/scripts/powershell/security.ps1"
+if (Test-Path $SecurityPs1) { . $SecurityPs1 }
+
 # Discover child repos
 $ChildRepoNames = Get-ChildRepos -Root $ProjectRoot
 
-# Build child repo array
+# Build child repo array (with security validation)
 $ChildRepos = @()
 foreach ($repoName in $ChildRepoNames) {
+    # Security: Validate child repo name is safe (no path traversal)
+    if (Get-Command Test-SafeFilename -ErrorAction SilentlyContinue) {
+        if (-not (Test-SafeFilename -Name $repoName)) {
+            Write-Warning "Skipping unsafe child repo name: $repoName"
+            continue
+        }
+    }
+
     $repoPath = Join-Path $ProjectRoot $repoName
+
+    # Security: Verify path is contained within ProjectRoot
+    if (Get-Command Resolve-SafePath -ErrorAction SilentlyContinue) {
+        $safePath = Resolve-SafePath -RepoRoot $ProjectRoot -RelativePath $repoName
+        if (-not $safePath) {
+            Write-Warning "Skipping repo path that escapes root: $repoPath"
+            continue
+        }
+    }
     $remote = Get-RemoteUrl -RepoPath $repoPath
     $isSubmodule = Test-Submodule -Path $repoName
     $isTracked = Test-TrackedInParent -Path $repoName

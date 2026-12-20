@@ -93,6 +93,32 @@ $IdAllocation = "slug"
 $ExistingChdrs = @(Get-ChildItem -Path $ChdrDraftsDir -Filter "ChDR-*.md" -ErrorAction SilentlyContinue).Count
 $TdConfigured = if (Test-Path $TeamAiDirectives) { "true" } else { "false" }
 
+# Deliberate repo-store enable step (ADR-514) — family-local twin of
+# Enable-ChdrStore in chdr-lib.ps1 (init entry point; same contract).
+function Enable-ChdrStore {
+    param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { $Repo = $ProjectRoot }
+    if (-not $Repo) { throw "Enable-ChdrStore: repo root required" }
+    $memBase = if ($DOCS_ADLC_MEMORY) { $DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
+    $store = Join-Path $Repo "$memBase/chdr"
+    if (-not (Test-Path $store)) {
+        New-Item -ItemType Directory -Path $store -Force | Out-Null
+        $name = Split-Path $Repo -Leaf
+        [Console]::Error.WriteLine("No decision-record store found — initialized $store; commit it to opt $name into repo-scoped memory.")
+    }
+    if ($Workspace -and (Test-Path (Join-Path $Workspace "$memBase/chdr"))) {
+        $wsStore = Join-Path $Workspace "$memBase/chdr"
+        # Records carry no repo field, so the helper cannot tell which ones
+        # belong to this repo: point at the workspace store instead of listing.
+        $n = @(Get-ChildItem -Path $wsStore -Filter "*.md" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "chdr.md" }).Count
+        if ($n -gt 0) {
+            $name = Split-Path $Repo -Leaf
+            [Console]::Error.WriteLine("Workspace store $wsStore holds $n chdr record(s); review them there for $name.")
+            [Console]::Error.WriteLine("Manual move: copy only the records this repo needs into $store/, then commit. Nothing was moved automatically.")
+        }
+    }
+}
+
 $output = @{
     REPO_ROOT = $projectRoot
     CHDR_DRAFTS_DIR = $ChdrDraftsDir

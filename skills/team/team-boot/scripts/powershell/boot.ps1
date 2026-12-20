@@ -35,6 +35,15 @@ if ($env:ADLC_EVENT -eq "file_edited") {
     exit 0
 }
 
+# Project root, found like the other team-* readers, so a session started in a
+# subfolder still finds .adlc/ and a relative team_ai_directives.
+$ProjectRoot = if ($env:PROJECT_ROOT) { $env:PROJECT_ROOT } else {
+    try { (git rev-parse --show-toplevel 2>$null) } catch { $null }
+}
+if (-not $ProjectRoot) { $ProjectRoot = (Get-Location).Path }
+try { Set-Location -LiteralPath $ProjectRoot } catch { exit 0 }
+$ProjectRoot = (Get-Location).Path
+
 $INIT_FILE = ".adlc/init-options.json"
 
 if (-not (Test-Path $INIT_FILE) -and -not $env:TEAM_AI_DIRECTIVES) {
@@ -56,9 +65,9 @@ if (-not $TEAM_AI_DIRECTIVES -or $TEAM_AI_DIRECTIVES -eq "null") {
     exit 0
 }
 
-# A relative value is relative to the project root (the hook's working directory).
+# A relative value is relative to the project root.
 if (-not ([System.IO.Path]::IsPathRooted($TEAM_AI_DIRECTIVES) -or $TEAM_AI_DIRECTIVES.StartsWith('~'))) {
-    $TEAM_AI_DIRECTIVES = Join-Path (Get-Location).Path ($TEAM_AI_DIRECTIVES -replace '^\./', '')
+    $TEAM_AI_DIRECTIVES = Join-Path $ProjectRoot ($TEAM_AI_DIRECTIVES -replace '^\./', '')
 }
 
 if (-not (Test-Path $TEAM_AI_DIRECTIVES)) {

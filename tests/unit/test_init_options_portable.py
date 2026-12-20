@@ -403,6 +403,20 @@ def test_wire_refuses_corrupt_tracked_file(twin, tmp_path):
 
 
 @pytest.mark.parametrize("twin", TWINS)
+def test_boot_started_in_a_subfolder_finds_the_project_root(twin, tmp_path):
+    project = _project(tmp_path, tracked={"team_ai_directives": "team-ai-directives"})
+    _make_directives(project / "team-ai-directives")
+    sub = project / "src" / "deep"
+    sub.mkdir(parents=True)
+    r = subprocess.run(_script(twin, BOOT_SH, BOOT_PS1), cwd=sub, env={"PATH": "/usr/bin:/bin:/opt/homebrew/bin"},
+                       capture_output=True, text=True)  # no PROJECT_ROOT: found through git, like the other readers
+    assert r.returncode == 0, r.stderr
+    assert "not configured" not in r.stdout
+    path = [ln for ln in r.stdout.splitlines() if ln.startswith("Path: ")][0][len("Path: "):]
+    assert _same(path, project / "team-ai-directives")
+
+
+@pytest.mark.parametrize("twin", TWINS)
 def test_wire_outside_project_creates_nothing_in_a_bare_project(twin, tmp_path):
     project = tmp_path / "bare"
     project.mkdir()

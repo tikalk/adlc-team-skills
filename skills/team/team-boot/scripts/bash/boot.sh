@@ -30,6 +30,12 @@ if [ "${ADLC_EVENT:-}" = "file_edited" ]; then
   exit 0
 fi
 
+# Project root, found like the other team-* readers, so a session started in a
+# subfolder still finds .adlc/ and a relative team_ai_directives.
+PROJECT_ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+cd "$PROJECT_ROOT" || exit 0
+PROJECT_ROOT="$(pwd)"
+
 INIT_FILE=".adlc/init-options.json"
 
 if [ ! -f "$INIT_FILE" ] && [ -z "${TEAM_AI_DIRECTIVES:-}" ]; then
@@ -61,8 +67,8 @@ if [ -z "$TEAM_AI_DIRECTIVES" ] || [ "$TEAM_AI_DIRECTIVES" = "null" ]; then
   exit 0
 fi
 
-# A relative value is relative to the project root (the hook's working directory).
-case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="$(pwd)/${TEAM_AI_DIRECTIVES#./}" ;; esac
+# A relative value is relative to the project root.
+case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/${TEAM_AI_DIRECTIVES#./}" ;; esac
 
 # Verify path exists.
 if [ ! -d "$TEAM_AI_DIRECTIVES" ]; then

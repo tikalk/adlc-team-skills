@@ -211,3 +211,82 @@ def test_memory_doctor_active_table_purity_and_check_dup_path_overlap(tmp_path):
     assert r_dup.returncode == 0
     sim = json.loads(r_dup.stdout)["similarTo"]
     assert any("ADR-active.md" in m["path"] for m in sim)
+
+
+def test_memory_doctor_active_table_purity_does_not_false_positive_on_suffix_match(tmp_path):
+    mem = tmp_path / "docs/memory"
+    (mem / "adr/core").mkdir(parents=True)
+    (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
+    (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Boundary"\n---\n')
+    (mem / "adr/core/ADR-001.md").write_text(
+        '---\ntype: ADR\ntitle: "Deprecated 001"\nstatus: deprecated\n'
+        'superseded_by: "/adr/core/legacy-ADR-001.md"\nx-adlc-sub-system: core\n---\nBody\n'
+    )
+    (mem / "adr/core/legacy-ADR-001.md").write_text(
+        '---\ntype: ADR\ntitle: "Active Suffix Match"\nstatus: stable\n'
+        'x-adlc-sub-system: core\n---\nBody\n'
+    )
+    (mem / "adr/core/index.md").write_text(
+        "# ADR — core\n\n* [legacy-ADR-001](legacy-ADR-001.md) — Active Suffix Match\n"
+    )
+    (mem / "adr/adr.md").write_text(
+        "# ADR\n\n## Active\n\n"
+        "| ID | Sub-System | Title | Status | Trust | Use When |\n"
+        "|----|------------|-------|--------|-------|----------|\n"
+        "| [legacy-ADR-001](core/legacy-ADR-001.md) | core | Active Suffix Match | stable | unverified | test |\n"
+    )
+
+    r = subprocess.run(["bash", str(SCRIPT), "--root", str(mem), "--json"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(r.stdout)["errors"] == []
+
+
+def test_memory_doctor_duplicate_cdr_id_uses_distinct_error_code(tmp_path):
+    directives = tmp_path / "directives"
+    (directives / "context_modules/rules/a").mkdir(parents=True)
+    (directives / "context_modules/rules/a/one.md").write_text(
+        '---\ncdr_ref: CDR-2026-027\ntype: Rule\ntitle: "One"\nstatus: stable\n---\nBody\n'
+    )
+    (directives / "context_modules/rules/a/two.md").write_text(
+        '---\ncdr_ref: CDR-2026-027\ntype: Rule\ntitle: "Two"\nstatus: stable\n---\nBody\n'
+    )
+    (directives / "CDR.md").write_text(
+        "# CDR\n\n"
+        "| ID | Path |\n|---|---|\n"
+        "| CDR-2026-027 | context_modules/rules/a/one.md |\n"
+        "| CDR-2026-027 | context_modules/rules/a/two.md |\n"
+    )
+
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--directives", str(directives), "--family", "org", "--json"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 1
+    codes = {f["code"] for f in json.loads(r.stdout)["errors"]}
+    assert "DUPLICATE_CDR_ID" in codes
+    assert "MISSING_CDR_ENTRY" not in codes
+
+
+def test_memory_doctor_reports_and_fixes_both_filename_and_frontmatter_id_prefix_casing(tmp_path):
+    mem = tmp_path / "docs/memory"
+    (mem / "chdr/core").mkdir(parents=True)
+    (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
+    (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Casing Fix"\n---\n')
+    bad_file = mem / "chdr/core/CHDR-both-bad.md"
+    bad_file.write_text(
+        '---\nid: "CHDR-both-bad"\ntype: ChDR\ntitle: "Both Bad"\nstatus: stable\n'
+        'x-adlc-sub-system: core\n---\nBody\n'
+    )
+
+    r_before = subprocess.run(["bash", str(SCRIPT), "--root", str(mem), "--json"], capture_output=True, text=True)
+    assert r_before.returncode == 1
+    casing_errors = [e for e in json.loads(r_before.stdout)["errors"] if e["code"] == "PREFIX_CASING"]
+    assert len(casing_errors) == 2
+
+    r_fix = subprocess.run(["bash", str(SCRIPT), "--root", str(mem), "--fix", "--json"], capture_output=True, text=True)
+    assert r_fix.returncode == 0, r_fix.stdout + r_fix.stderr
+    assert json.loads(r_fix.stdout)["errors"] == []
+    fixed_file = mem / "chdr/core/ChDR-both-bad.md"
+    assert fixed_file.is_file()
+    assert 'id: "ChDR-both-bad"' in fixed_file.read_text(encoding="utf-8")

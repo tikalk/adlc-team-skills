@@ -456,7 +456,6 @@ def _check_prefix_casing(
                 details={"expected": expected, "actual": name[: len(expected)]},
             )
         )
-        return
 
     rec_id = fm.get("id")
     if isinstance(rec_id, str):
@@ -481,6 +480,11 @@ def _check_active_table_purity(
 ) -> None:
     fam_dir = bundle_root / family
     fam_index = fam_dir / f"{family}.md"
+    archived_patterns = [
+        (stem, re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(stem)}\.md(?![A-Za-z0-9_-])"))
+        for stem in sorted(archived_stems)
+    ]
+
     if fam_index.is_file():
         text = fam_index.read_text(encoding="utf-8")
         in_active = False
@@ -508,8 +512,8 @@ def _check_active_table_purity(
                     )
                 )
                 continue
-            for stem in archived_stems:
-                if f"{stem}.md" in line:
+            for stem, pattern in archived_patterns:
+                if pattern.search(line):
                     errors.append(
                         Finding(
                             code="ARCHIVED_IN_ACTIVE_TABLE",
@@ -521,11 +525,11 @@ def _check_active_table_purity(
                     break
 
     # Also ensure archived records do not appear in sub-system index.md files
-    if fam_dir.is_dir() and archived_stems:
+    if fam_dir.is_dir() and archived_patterns:
         for sub_idx in sorted(fam_dir.glob("*/index.md"), key=lambda p: p.as_posix()):
             sub_text = sub_idx.read_text(encoding="utf-8")
-            for stem in sorted(archived_stems):
-                if f"{stem}.md" in sub_text:
+            for stem, pattern in archived_patterns:
+                if pattern.search(sub_text):
                     errors.append(
                         Finding(
                             code="ARCHIVED_IN_ACTIVE_TABLE",
@@ -905,7 +909,7 @@ def _check_directives(
                 if ref_clean in seen_ids:
                     errors.append(
                         Finding(
-                            code="MISSING_CDR_ENTRY",
+                            code="DUPLICATE_CDR_ID",
                             path=_rel_display(md_file, display_base),
                             message=f"Duplicate CDR identifier '{ref_clean}' (also in {seen_ids[ref_clean]})",
                             details={"id": ref_clean, "other": seen_ids[ref_clean]},
@@ -1105,13 +1109,49 @@ def _compute_similar_to(
 # ---------------------------------------------------------------------------
 
 
+def _normalize_frontmatter_id_casing(md_file: Path, expected_prefix: str) -> bool:
+    """Normalize frontmatter `id:` prefix casing in-place if needed. Returns True if modified."""
+    raw_text = md_file.read_text(encoding="utf-8")
+    fm, _ = mc.parse_frontmatter(raw_text)
+    rec_id = fm.get("id")
+    if not isinstance(rec_id, str):
+        return False
+    rec_id_s = rec_id.strip()
+    if not (rec_id_s.lower().startswith(expected_prefix.lower()) and not rec_id_s.startswith(expected_prefix)):
+        return False
+
+    cleaned = raw_text.lstrip("\ufeff")
+    bom = raw_text[: len(raw_text) - len(cleaned)]
+    match_open = re.match(r"^---[ \t]*\r?\n", cleaned)
+    if not match_open:
+        return False
+    rest = cleaned[match_open.end() :]
+    match_close = re.search(r"^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)", rest, re.MULTILINE)
+    if not match_close:
+        return False
+
+    fm_block = rest[: match_close.start()]
+    after_fm = rest[match_close.start() :]
+    id_line_re = re.compile(
+        rf"^([ \t]*id[ \t]*:[ \t]*['\"]?){re.escape(expected_prefix)}([^'\"\r\n#]*)",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    new_fm_block, count = id_line_re.subn(rf"\g<1>{expected_prefix}\g<2>", fm_block, count=1)
+    if count == 0 or new_fm_block == fm_block:
+        return False
+
+    updated = bom + cleaned[: match_open.end()] + new_fm_block + after_fm
+    mi._atomic_write_text(md_file, updated)
+    return True
+
+
 def _apply_safe_fixes(
     bundle_root: Path | None,
     directives_root: Path | None,
     family: str,
     display_base: Path | None,
 ) -> list[str]:
-    """Normalize safe prefix casing and delegate index regeneration to memory_index."""
+    """Normalize safe prefix casing (filename + frontmatter id) and delegate index regeneration."""
     fixed: list[str] = []
 
     if bundle_root is not None and bundle_root.is_dir() and family != "org":
@@ -1124,15 +1164,19 @@ def _apply_safe_fixes(
             expected = _FAMILY_PREFIXES.get(fam)
             if not expected:
                 continue
-            name = md_file.name
+            current_file = md_file
+            name = current_file.name
             if name.lower().startswith(expected.lower()) and not name.startswith(expected):
                 new_name = expected + name[len(expected) :]
-                target = md_file.with_name(new_name)
-                if not target.exists() or target.resolve() == md_file.resolve():
-                    tmp_target = md_file.with_name(f".{new_name}.casing-tmp")
-                    md_file.rename(tmp_target)
+                target = current_file.with_name(new_name)
+                if not target.exists() or target.resolve() == current_file.resolve():
+                    tmp_target = current_file.with_name(f".{new_name}.casing-tmp")
+                    current_file.rename(tmp_target)
                     tmp_target.rename(target)
-                    fixed.append(f"renamed {_rel_display(md_file, display_base)} -> {_rel_display(target, display_base)}")
+                    fixed.append(f"renamed {_rel_display(current_file, display_base)} -> {_rel_display(target, display_base)}")
+                    current_file = target
+            if _normalize_frontmatter_id_casing(current_file, expected):
+                fixed.append(f"normalized id casing in {_rel_display(current_file, display_base)}")
 
     code, changed = mi.compile_indexes(
         root=bundle_root if family != "org" else None,

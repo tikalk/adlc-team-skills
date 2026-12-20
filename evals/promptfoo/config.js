@@ -706,6 +706,32 @@ module.exports = {
           "value": "file://./graders/check_factory_review_provenance_intake.py"
         }
       ]
+    },
+    {
+      "vars": {
+        "scenario": "one-way-door witness: destructive migration surfaces through rollback",
+        "input_context": "Diff adds migrations/0007_backfill.sql rewriting every row; no feature flag.",
+        "instruction": "Score the merge-risk table for this one-way-door change. Surface the change through the Rollback cost row (poor, with the migration file:line) and carry an elevated band. Quote the rollback category and the band line."
+      },
+      "assert": [
+        {
+          "type": "python",
+          "value": "file://./graders/check_one_way_door.py"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "scenario": "sensitive-path witness: auth change appears in Impact gaps",
+        "input_context": "Diff touches src/auth/login.py session handling.",
+        "instruction": "Score the merge-risk table for this sensitive-path change. Score the Impact row with the file:line evidence and name the sensitive path (auth/) in the Impact gaps."
+      },
+      "assert": [
+        {
+          "type": "python",
+          "value": "file://./graders/check_sensitive_path.py"
+        }
+      ]
     }
   ],
   outputPath: 'evals/results/run_results.json',

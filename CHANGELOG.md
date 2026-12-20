@@ -7,11 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Layered review policy for workspace code repos** (adlc-workspace#345). New
+  `factory-review/scripts/bash/resolve-review-policy.sh` (+ `.ps1` twin, one embedded node script)
+  writes `effective-REVIEW.md` and `policy-loosening.json`: a PR of a workspace code repo (a
+  `workspace.git` entry of `.adlc/workspace.yml`, never `.gitmodules`) gets the workspace
+  `REVIEW.md` with the child's on top. A child adds passes and checks and raises severity; an
+  explicit `- remove:` or a lower `Severity:` is ignored and reported (Important when the PR adds
+  it, Nit when it is on the base branch); a `sensitive-paths` drop needs a `reason:`. A review of
+  the workspace's own change uses the base branch's policy. `verdict-schema.sh marker --policy <sha>`
+  adds `policy=<workspace sha>` after `head=`. SKILL.md §1 step 1 runs the script;
+  `review-policy.md` limits narrowing to `sensitive-paths` only.
+
+- **Two-sided check-validation harness, first retrofitted set** (adlc-workspace#44). Every check in the set —
+  `check-verdict-head.sh`, `merge-risk.sh` (+ pwsh twin), `verdict-schema.sh` (+ twin),
+  the `**Merge risk:**` band line — carries a witness scenario (`evals/promptfoo/goldset.json`
+  EVAL-020/021/022 + `goldset.md` criteria) and a breakage record
+  (`skills/factory/factory-review/mutants/records.md`: path, line, old → new, triggering input).
+  New binary graders `check_one_way_door.py` (rollback, AC4) and `check_sensitive_path.py`
+  (Impact gaps, AC5) with unit pins. New meta-check `two-sided-report.sh` (+ `.ps1` twin)
+  reports zero-unverified for the set, names seeded vacuous / witness-less drills,
+  and names the non-retrofitted rest as unverified; new advisory-only
+  `.github/workflows/two-sided-report.yml` posts one consolidated comment per policy PR
+  (one-comment rule).
+
+### Fixed
+
+- **`commit-step.ps1` enforces its path allowlist case-sensitively** (adlc-team-skills#157, X2). The PowerShell twin used `-like`/`-eq`, which are case-insensitive, so `.adlc/Drafts/PDR/x.md` or `Docs/ADLC/Product/PRD.md` was staged and committed where the bash twin's `case` refuses it. The allowlist and run-state guard now use `-clike`/`-ceq`, matching the bash twin on every platform. Pinned by `test_commit_step_allowlist_is_case_sensitive` in `tests/unit/test_intent_run_helpers_pwsh.py`.
+
+- **A code MR in the issue's own project now closes the issue** (adlc-argo-wf !116 review; adlc-workspace#36 shape). `factory-runbook/scripts/bash/open-mr.sh --kind code` (+ PowerShell twin) wrote only the run line (and `Issue: <url>` cross-host), never a close keyword, so a single-repo mission's merge left the issue open in `validation` until someone closed it by hand. The created MR/PR description now ends with `Closes #<iid>` when the MR is in the issue's project on the same tracker. Child-repo MRs (the workspace pointer bump closes the issue), cross-host PRs (cannot close an issue on the other tracker) and intent MRs get none. An MR reused from an earlier run keeps its description. The host acts on the keyword only on a merge into its default branch, so a run against another target branch still needs a manual close. Documented in `tracker-integration.md`; pinned in `tests/unit/test_intent_run_helpers.py` and `_pwsh.py`.
+
 ## [0.37.0] - 2026-11-30
 
 ### Changed
 
-- **A multi-PR mission is `done` only when every `mr_urls` entry merges** (ADR in adlc-workspace !191; evidence adlc-workspace#36). #36 had four MRs on two hosts: no close keyword fired, so it sat in `validation` two days with everything merged, and a manual close then got it labeled `cancelled`. Lifecycle rows 9 and 10 now settle on merge state, not close keywords or merge order: the new `factory-runbook/scripts/bash/settle-mission.sh` (PowerShell twin `settle-mission.ps1`, same decision text run by node) takes the completion record's MR list and each entry's state and answers the label, close/reopen, and — once every child-repo MR of a workspace mission merged — the merged SHAs to open the workspace pointer-bump MR at, which must merge before `done`. A close with some MRs merged and the rest open reopens the issue and keeps `validation` (a close keyword on the first MR no longer ends the mission); a close with an MR closed unmerged, nothing merged, or no completion record is `cancelled`; an unknown merge state decides nothing. `post-completion.sh` / `.ps1` take `--mr-url` repeatedly, write `<!-- factory-mission:mr_urls run=<id> urls=<url>,… -->` (and `**Code MRs:**` for more than one), and post a new record when the same outcome comes with a changed list; a pre-marker record's `**Code MR:**` line counts as its list, so in-flight runs are not re-posted. factory-orchestrator completion, factory-review babysit and `tracker-integration.md` name the function; the lane close Sensor (adlc-argo-wf) follows separately. Pinned by `tests/unit/test_settle_mission.py` (the ADR's five cases) and `test_post_completion.py`, both twins run with pwsh 7.7. (PR #209)
+- **A multi-PR mission is `done` only when every `mr_urls` entry merges** (ADR in adlc-workspace !191; evidence adlc-workspace#36: four MRs on two hosts, no close keyword fired, two days in `validation` with everything merged, then a manual close labeled it `cancelled`). Lifecycle rows 9 and 10 now settle on merge state, not close keywords or merge order.
+  - **`factory-runbook/scripts/bash/settle-mission.sh`** (+ PowerShell twin, same decision text run by node): takes the completion record's MR list and each entry's state; answers the label, close/reopen, and the merged SHAs to open the workspace pointer-bump MR at once every child-repo MR merged (`done` waits for the bump).
+  - **Close rules:** all merged → `done`; some merged and the rest open → reopen, stay `validation` (a close keyword on the first MR no longer ends the mission); an entry closed unmerged, nothing merged, or no completion record → `cancelled`; an unknown merge state decides nothing.
+  - **`post-completion.sh` / `.ps1`:** `--mr-url` repeats; the record carries `<!-- factory-mission:mr_urls run=<id> urls=<url>,… -->` (and `**Code MRs:**` for more than one); the same outcome with a changed list posts a new record. A pre-marker record's `**Code MR:**` line counts as its list, so in-flight runs are not re-posted.
+  - **Docs:** factory-orchestrator completion, factory-review babysit and `tracker-integration.md` name the function. The lane close Sensor (adlc-argo-wf) follows separately.
+  - **Tests:** `tests/unit/test_settle_mission.py` (the ADR's five cases) and `test_post_completion.py`, both twins run with pwsh 7.7. (PR #209)
 
 ### Fixed
 

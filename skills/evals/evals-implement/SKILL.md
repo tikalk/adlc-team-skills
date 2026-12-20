@@ -43,6 +43,19 @@ $ARGUMENTS
 - `--system SYSTEM` — Override active evaluation framework (`promptfoo` or `deepeval`)
 - `--no-tests` — Skip automated unit test generation for graders (not recommended)
 
+### Security: Input Validation & Code Injection Prevention
+
+Before executing Phase 1 synthesis and running any generated code:
+1. **`SYSTEM` name**: Must match `^[a-zA-Z0-9_-]+$`. Reject any path separators (`/`, `\`), `..` traversal, or shell metacharacters.
+2. **Path confinement**: Ensure `evals/{system}/` resolves strictly inside the project root. Compute the relative path from `REPO_ROOT` and reject if it starts with `..` or escapes via symlinks.
+3. **Goldset content sanitization**: Before synthesizing Python code from `goldset.json`, validate that all string fields (`pass_condition`, `fail_condition`, `examples`, root cause analysis, axial coding notes) do not contain:
+   - Python `import` statements or `__import__` calls
+   - `exec(`, `eval(`, `compile(`, `subprocess`, `os.system`, `open(` patterns
+   - Null bytes (`\0`)
+   - Shell metacharacters (`` ` ``, `$`, `;`, `|`, `&`, `<`, `>`)
+   If dangerous patterns are detected, abort with an error listing the offending fields. Never synthesize code from untrusted or unsanitized inputs.
+4. **Grader execution sandbox**: Run all generated graders in a restricted environment (e.g., via `pytest` with minimal PYTHONPATH, no network access, read-only filesystem where possible).
+
 ### Execution Steps
 
 #### Phase 1: Trace-to-Grader Synthesis (Automated Eval Engineering)

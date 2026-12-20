@@ -92,12 +92,14 @@ Each ADR should have:
 
 1. **Run Prerequisites Script**:
    - Execute `scripts/bash/setup-architect.sh <action>` from repo root — never bare: the script needs an explicit action (`specify` for greenfield, `init` for brownfield, `clarify` to refine, `implement` to compile). With no action and no AD.md it defaults to `init`, not `specify`.
+   - **Security: Action Validation**: Before executing, validate `<action>` is strictly one of `specify`, `init`, `clarify`, `implement`. Reject any action containing shell metacharacters (`` ` ``, `$`, `;`, `|`, `&`, `(`, `)`, `<`, `>`, `\n`), path traversal (`..`, `/`), or null bytes.
    - Parse JSON for paths to memory files
    - Handle errors gracefully if files don't exist
 
 2. **Load ADR File**:
    - Read `{REPO_ROOT}/.adlc/drafts/adr/adr.md` for the ADR list
    - Read individual ADRs from `{REPO_ROOT}/.adlc/drafts/adr/ADR-{slug}.md`
+   - **Security: Path Confinement**: Verify `{REPO_ROOT}` resolves to an absolute path and all ADR paths resolve strictly inside `{REPO_ROOT}`. Reject if `ADR-{slug}.md` contains `..`, path separators, or resolves outside `{REPO_ROOT}` via symlinks.
    - Count total ADRs and identify status distribution
 
 3. **Load Constitution**:
@@ -453,6 +455,16 @@ After approval (or if user chooses C to defer):
 
 Run `/architect-implement` to generate AD.md from accepted ADRs.
 ```
+
+#### Phase 5.6: Gate-Triggered Promotion (second clarify pass only)
+
+Promotion is reachable ONLY from a gate answer whose gate glob lists `.adlc/drafts/adr/` paths — the second clarify pass after the gate, never during the initial clarify run. When that gate answer arrives, run the `move_adr` promotion for each Accepted ADR (scope `drafts memory`), which regenerates both scopes' indexes. Promotion never fires on the initial clarify pass: no gate answer, no promotion.
+
+**Eval-evidence quality check:** when the promoted ADRs govern agent-mediated behavior (skill/hook/prompt behavior rather than deterministic code), each such record must cite its eval evidence — an eval criterion plus a grader via `/evals-specify` (split and seed admissibility: `factory-learn/references/eval-seed-taxonomy.md`). A promotion that approves agent-mediated decisions without eval evidence is incomplete: hold those records at their current status and route them back through clarification.
+
+##### factory-clarify post-gate hook
+
+`factory-clarify` owns this trigger (present-case): after its `gate-adr` approves (glob `.adlc/drafts/adr/ADR-*.md`), its `promote-adr` step invokes this skill with `--promote <ids>`. That invocation IS the gate answer: skip clarification questions and run only the `move_adr` promotion above for each listed record whose status is Accepted. Any other invocation never promotes.
 
 ##### Post-Approval State Update
 

@@ -184,3 +184,42 @@ def test_twins_run_the_same_decision_text():
     js_sh = BASH.read_text().split("SETTLE_JS='\n", 1)[1].split("\n'\n", 1)[0]
     js_ps = PWSH.read_text().split("$settleJs = @'\n", 1)[1].split("\n'@", 1)[0]
     assert js_sh == js_ps
+
+
+# (vi) close with no completion record + close context (kanfil, adlc-workspace#263):
+# combined rule — record wins when present; only with no record, fall back to
+# what closed the issue (last close event in resource_state_events).
+# Port of chart 880b088 into the skills script so Temporal/Coder get it too.
+def close_no_record(close_event, merged_ids=()):
+    return {"event": "close", "record": None, "mrs": {},
+            "close_context": {"last_close_event": close_event,
+                              "merged_mr_ids": list(merged_ids)}}
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_vi_close_by_merged_mr_with_no_record_is_done(cmd):
+    # adlc-workspace#138 (#116): merged cross-project MR closed the issue.
+    out = settle(cmd, close_no_record({"source_merge_request_id": 84}, [84]))
+    assert out["label"] == "done"
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_vi_close_by_merged_commit_with_no_record_is_done(cmd):
+    # source_commit rode with a merged linked MR.
+    out = settle(cmd, close_no_record({"source_commit": "abc123"}, [84]))
+    assert out["label"] == "done"
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_vi_hand_close_with_merged_mentions_stays_cancelled(cmd):
+    # adlc-workspace#138 (#111): merged MRs only mention the issue;
+    # the last close event carries no source MR/commit.
+    out = settle(cmd, close_no_record(
+        {"source_merge_request_id": None, "source_commit": None}, [19, 32]))
+    assert out["label"] == "cancelled"
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_vi_no_record_no_context_stays_cancelled(cmd):
+    out = settle(cmd, {"event": "close", "record": None, "mrs": {}})
+    assert out["label"] == "cancelled"

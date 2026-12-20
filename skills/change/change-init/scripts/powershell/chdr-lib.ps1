@@ -94,6 +94,29 @@ function Ensure-MemoryStore {
     }
 }
 
+function Enable-ChdrStore {
+    param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { $Repo = $REPO_ROOT }
+    if (-not $Repo) { throw "Enable-ChdrStore: repo root required" }
+    $store = Join-Path $Repo "$DOCS_ADLC_MEMORY/chdr"
+    if (-not (Test-Path $store)) {
+        New-Item -ItemType Directory -Path $store -Force | Out-Null
+        $name = Split-Path $Repo -Leaf
+        [Console]::Error.WriteLine("No decision-record store found — initialized $store; commit it to opt $name into repo-scoped memory.")
+    }
+    if ($Workspace -and (Test-Path (Join-Path $Workspace "$DOCS_ADLC_MEMORY/chdr"))) {
+        $wsStore = Join-Path $Workspace "$DOCS_ADLC_MEMORY/chdr"
+        # Records carry no repo field, so the helper cannot tell which ones
+        # belong to this repo: point at the workspace store instead of listing.
+        $n = @(Get-ChildItem -Path $wsStore -Filter "*.md" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "chdr.md" }).Count
+        if ($n -gt 0) {
+            $name = Split-Path $Repo -Leaf
+            [Console]::Error.WriteLine("Workspace store $wsStore holds $n chdr record(s); review them there for $name.")
+            [Console]::Error.WriteLine("Manual move: copy only the records this repo needs into $store/, then commit. Nothing was moved automatically.")
+        }
+    }
+}
+
 if (-not $MEMORY_ROOT) { $MEMORY_ROOT = Resolve-MemoryRoot }
 
 # ============================================================================

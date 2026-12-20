@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Layered review policy for workspace code repos** (adlc-workspace#345). New
+  `factory-review/scripts/bash/resolve-review-policy.sh` (+ `.ps1` twin, one embedded node script)
+  writes `effective-REVIEW.md` and `policy-loosening.json`: a PR of a workspace code repo (a
+  `workspace.git` entry of `.adlc/workspace.yml`, never `.gitmodules`) gets the workspace
+  `REVIEW.md` with the child's on top. A child adds passes and checks and raises severity; an
+  explicit `- remove:` or a lower `Severity:` is ignored and reported (Important when the PR adds
+  it, Nit when it is on the base branch); a `sensitive-paths` drop needs a `reason:`. A review of
+  the workspace's own change uses the base branch's policy. `verdict-schema.sh marker --policy <sha>`
+  adds `policy=<workspace sha>` after `head=`. SKILL.md §1 step 1 runs the script;
+  `review-policy.md` limits narrowing to `sensitive-paths` only.
+
 - **Two-sided check-validation harness, first retrofitted set** (adlc-workspace#44). Every check in the set —
   `check-verdict-head.sh`, `merge-risk.sh` (+ pwsh twin), `verdict-schema.sh` (+ twin),
   the `**Merge risk:**` band line — carries a witness scenario (`evals/promptfoo/goldset.json`

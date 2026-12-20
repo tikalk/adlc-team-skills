@@ -106,7 +106,7 @@ Paths whose changes carry elevated merge risk. They feed the Impact row of the m
   - `billing/` — payments, invoicing, entitlements
   - `migrations/` — schema/data migrations (hard to roll back)
 
-A repository extends this list in its own REVIEW.md; the defaults above always apply unless explicitly narrowed with a stated reason.
+A repository extends this list in its own REVIEW.md, and the defaults above always apply. In a workspace code repo, the child REVIEW.md may drop a workspace entry only with a reason: ``- remove: `migrations/` — reason: <why>``. Narrowing applies to `sensitive-paths:` only, never to passes or checks (see "Layered policy in a workspace" after this template).
 
 ## Codeowners
 
@@ -115,6 +115,23 @@ Advisory-only routing hints — who should look at a finding. A missing or unres
 - `codeowners:`
   - `<path-glob>: @owner` — e.g. `migrations/: @backend-leads`
 ```
+
+
+## Layered policy in a workspace
+
+A PR of a workspace code repo is reviewed against the workspace `REVIEW.md` with the child's own `REVIEW.md` on top (ADR-layered-review-policy-for-workspace-child-repo-prs). `scripts/bash/resolve-review-policy.sh` merges the two into `effective-REVIEW.md`:
+
+| Child `REVIEW.md` says | Effect |
+|--|--|
+| a `### pass:` with a new name | added (it needs its own `Severity:`) |
+| a pass the workspace has, with more checks or a higher `Severity:` | checks added, severity raised |
+| a pass or check left out | inherited from the workspace; not a finding |
+| `- remove: <check>` in a pass the workspace has | ignored, reported in `policy-loosening.json` |
+| a lower `Severity:` than the workspace's | ignored, reported |
+| ``- remove: `path/` — reason: <why>`` under `## Sensitive Paths` | the path is dropped and listed in the verdict |
+| ``- remove: `path/` `` with no reason | ignored, reported |
+
+A reported loosening is Important when the PR adds it and a Nit when it is already on the base branch. Other sections of the child file are kept as context; where they differ from a workspace section, the workspace section applies.
 
 ---
 

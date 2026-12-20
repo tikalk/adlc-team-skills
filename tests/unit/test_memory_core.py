@@ -135,6 +135,15 @@ def test_compute_trust_tier_unverified_and_no_generated():
     assert mc.compute_trust_tier({
         "verified": [{"by": "human:lior", "at": "2026-12-10T10:00:00Z"}],
     }) == "human-reviewed"
+    # Malformed generated.at must fail closed to "unverified"
+    assert mc.compute_trust_tier({
+        "generated": {"by": "bot", "at": "invalid"},
+        "verified": [{"by": "human:lior", "at": "2026-12-10T10:00:00Z"}],
+    }) == "unverified"
+    assert mc.compute_trust_tier({
+        "generated": {"by": "bot", "at": ""},
+        "verified": [{"by": "human:lior"}],
+    }) == "unverified"
 
 
 def test_resolve_okf_path_edge_cases(tmp_path):
@@ -142,6 +151,10 @@ def test_resolve_okf_path_edge_cases(tmp_path):
     target = bundle / "adr/knowledge-plane/ADR-okf.md"
     target.parent.mkdir(parents=True)
     target.write_text("---\ntype: ADR\n---\n")
+    dotted_target = bundle / "adr/okf-v0.3-migration.md"
+    dotted_target.write_text("---\ntype: ADR\n---\n")
+    dotted_id_target = bundle / "adr/ADR-1.2.md"
+    dotted_id_target.write_text("---\ntype: ADR\n---\n")
     (bundle / "subsystems.yml").write_text("subsystems:\n  - knowledge-plane\n")
     src = bundle / "pdr/system/PDR-x.md"
     src.parent.mkdir(parents=True)
@@ -151,10 +164,12 @@ def test_resolve_okf_path_edge_cases(tmp_path):
 
     # Relative path from source_file.parent works in v0.3
     assert mc.resolve_okf_path("../../adr/knowledge-plane/ADR-okf.md", src, bundle, "0.3") == target
-    # Wikilink with alias, fragment, and explicit extension
+    # Wikilink with alias, fragment, explicit extension, and dots in filename stem
     assert mc.resolve_okf_path("[[adr/knowledge-plane/ADR-okf|OKF ADR]]", src, bundle, "0.3") == target
     assert mc.resolve_okf_path("[[adr/knowledge-plane/ADR-okf#context]]", src, bundle, "0.3") == target
     assert mc.resolve_okf_path("[[subsystems.yml]]", src, bundle, "0.3") == bundle / "subsystems.yml"
+    assert mc.resolve_okf_path("[[adr/okf-v0.3-migration]]", src, bundle, "0.3") == dotted_target
+    assert mc.resolve_okf_path("[[adr/ADR-1.2]]", src, bundle, "0.3") == dotted_id_target
     # v0.1 and None also fall back to bundle_root (§12.1)
     assert mc.resolve_okf_path("adr/knowledge-plane/ADR-okf.md", src, bundle, "0.1") == target
     assert mc.resolve_okf_path("adr/knowledge-plane/ADR-okf.md", src, bundle, None) == target

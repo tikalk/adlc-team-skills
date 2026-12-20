@@ -566,6 +566,8 @@ def compute_trust_tier(fm: dict[str, Any]) -> str:
     gen_at: datetime | None = None
     if isinstance(generated, dict) and generated.get("at") is not None:
         gen_at = _parse_iso_timestamp(generated.get("at"))
+        if gen_at is None:
+            return "unverified"
 
     verified = fm.get("verified")
     if not isinstance(verified, list):
@@ -643,11 +645,13 @@ def resolve_okf_path(
         inner = inner.lstrip("/")
         if not inner:
             return None
-        if Path(inner).suffix == "":
-            inner = f"{inner}.md"
         candidate = (bundle_res / inner).resolve()
-        if _within_bundle(candidate, bundle_res) and candidate.exists():
+        if _within_bundle(candidate, bundle_res) and candidate.is_file():
             return candidate
+        if not inner.endswith(".md"):
+            md_candidate = (bundle_res / f"{inner}.md").resolve()
+            if _within_bundle(md_candidate, bundle_res) and md_candidate.is_file():
+                return md_candidate
         return None
 
     # Standard markdown/path reference

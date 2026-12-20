@@ -11,7 +11,7 @@
 # typed, and post-verdict lints every body before it is sent.
 #
 # Usage:
-#   verdict-schema marker --iter <k> --important <n> --nits <n> --head <sha40> [--status completed|failed]
+#   verdict-schema marker --iter <k> --important <n> --nits <n> --head <sha40> [--status completed|failed] [--policy <sha40>]
 #       prints the ONE canonical marker line. run= is resolved, never passed:
 #       ADLC_RUN_ID, else the lane's WORKFLOW_INPUTS.run_id, else
 #       "interactive" (a local session). outcome= and findings= are derived:
@@ -27,6 +27,9 @@
 #   2. Marker tokens, in this order, nothing else:
 #      step=review run=<id> iter=<k> status=<completed|failed>
 #      outcome=<merge-ready|not-merge-ready> findings=<n> important=<n> nits=<n> head=<sha40>
+#      then optionally policy=<sha40>: the workspace commit whose REVIEW.md a
+#      layered child review applied (resolve-review-policy prints it); readers
+#      that look only for head= are unaffected.
 #   3. findings = important + nits; outcome=merge-ready exactly when
 #      status=completed and important=0; head= is lowercase.
 #   4. run= equals the resolved run id (see marker).
@@ -52,7 +55,7 @@ function Die([string]$Message) {
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die 'node is required' }
 $cmd = if ($args.Count -gt 0) { [string]$args[0] } else { '' }
 if ($cmd -cnotin @('marker', 'lint', 'run-id')) {
-    Die 'usage: verdict-schema.ps1 marker --iter <k> --important <n> --nits <n> --head <sha40> [--status completed|failed] | lint <body-file> | run-id'
+    Die 'usage: verdict-schema.ps1 marker --iter <k> --important <n> --nits <n> --head <sha40> [--status completed|failed] [--policy <sha40>] | lint <body-file> | run-id'
 }
 
 $verdictJs = @'
@@ -81,7 +84,7 @@ if (cmd === "run-id") {
   console.log(runId());
 } else if (cmd === "marker") {
   const opt = { status: "completed" };
-  const known = ["--iter", "--important", "--nits", "--head", "--status"];
+  const known = ["--iter", "--important", "--nits", "--head", "--status", "--policy"];
   for (let i = 0; i < rest.length; i += 2) {
     if (!known.includes(rest[i])) die(`unknown argument ${JSON.stringify(rest[i])}`);
     if (rest[i + 1] === undefined || rest[i + 1] === "") die(`${rest[i]} requires a value`);
@@ -92,9 +95,11 @@ if (cmd === "run-id") {
   }
   if (!/^[0-9a-fA-F]{40}$/.test(opt.head || "")) die("--head must be the full 40-character SHA");
   if (!["completed", "failed"].includes(opt.status)) die("--status is completed or failed");
+  if (opt.policy !== undefined && !/^[0-9a-fA-F]{40}$/.test(opt.policy)) die("--policy must be the full 40-character SHA of the workspace policy commit");
   const imp = Number(opt.important), nits = Number(opt.nits);
   console.log(`<!-- factory-review:step=review run=${runId()} iter=${Number(opt.iter)} status=${opt.status} ` +
-    `outcome=${outcomeFor(opt.status, imp)} findings=${imp + nits} important=${imp} nits=${nits} head=${opt.head.toLowerCase()} -->`);
+    `outcome=${outcomeFor(opt.status, imp)} findings=${imp + nits} important=${imp} nits=${nits} head=${opt.head.toLowerCase()}` +
+    (opt.policy ? ` policy=${opt.policy.toLowerCase()}` : "") + " -->");
 } else if (cmd === "lint") {
   if (rest.length !== 1) die("usage: verdict-schema lint <body-file>");
   let s;
@@ -109,7 +114,7 @@ if (cmd === "run-id") {
   if (markers.length >= 1) {
     const toks = markers[0][1].trim().replace(/^factory-review:/, "").split(/\s+/);
     const keys = toks.map(t => t.split("=")[0]);
-    if (keys.join(" ") !== ORDER.join(" ")) errs.push(`marker: tokens must be exactly "${ORDER.join(" ")}" in that order, got "${keys.join(" ")}"`);
+    if (keys.join(" ") !== ORDER.join(" ") && keys.join(" ") !== [...ORDER, "policy"].join(" ")) errs.push(`marker: tokens must be exactly "${ORDER.join(" ")}" in that order, optionally followed by "policy", got "${keys.join(" ")}"`);
     for (const t of toks) { const i = t.indexOf("="); if (i > 0 && !(t.slice(0, i) in m)) m[t.slice(0, i)] = t.slice(i + 1); }
     const int = k => (/^[0-9]+$/.test(m[k] || "") ? Number(m[k]) : NaN);
     const want = runId();
@@ -125,6 +130,7 @@ if (cmd === "run-id") {
       if (m.outcome && m.outcome !== outcomeFor(m.status, im)) errs.push(`marker: outcome=${m.outcome} contradicts status=${m.status} important=${im} (merge-ready exactly when status=completed and important=0)`);
     }
     if (!/^[0-9a-f]{40}$/.test(m.head || "")) errs.push("marker: head= must be the full lowercase 40-character SHA");
+    if ("policy" in m && !/^[0-9a-f]{40}$/.test(m.policy)) errs.push("marker: policy= must be the full lowercase 40-character SHA");
   }
   // Headings outside fenced code blocks.
   const heads = []; let fence = false;
@@ -182,7 +188,7 @@ if (cmd === "run-id") {
   if (errs.length) { for (const e of errs) console.log("verdict-schema: " + e); process.exit(1); }
   console.log("verdict-schema: OK");
 } else {
-  die("usage: verdict-schema marker --iter <k> --important <n> --nits <n> --head <sha40> [--status completed|failed] | lint <body-file> | run-id");
+  die("usage: verdict-schema marker --iter <k> --important <n> --nits <n> --head <sha40> [--status completed|failed] [--policy <sha40>] | lint <body-file> | run-id");
 }
 '@
 

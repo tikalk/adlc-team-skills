@@ -1,6 +1,6 @@
 """factory-review reviews from the exact-head checkout pod startup created
 (adlc-workspace#297): `adlc-cli workspace setup` puts the head in an isolated
-worktree (own-repo MR) or in the submodule folder (child MR). §2 step 2 describes
+worktree (own-repo MR) or in the code repo's folder (child MR). §2 step 2 describes
 that state and bars touching other worktrees; it no longer creates the checkout.
 """
 import re
@@ -19,8 +19,9 @@ def test_step_describes_what_startup_created_and_does_not_create_it():
     s = step2()
     assert "pod startup (`adlc-cli workspace setup`) has already created it" in s
     assert ".adlc/worktrees/factory-review-<sha7>/" in s
-    assert "the submodule's folder" in s
-    assert "a child repo carries no `REVIEW.md`" in s
+    # #128 finds code repos in workspace.yml; #345 layers the child REVIEW.md.
+    assert "the code repo's folder" in s
+    assert "the child's layered on top" in s
     # The factory-run path does not instruct the agent to run git commands;
     # the local-session fallback does.
     assert "git worktree add" not in s

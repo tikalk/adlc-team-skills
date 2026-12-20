@@ -158,10 +158,12 @@ function parsePolicy(text, label) {
   const fail = (n, msg) => { const e = new Error(label + ":" + n + ": " + msg); e.policy = true; throw e; };
   const lines = text.split(/\r?\n/);
   const pol = { title: null, sections: [], passes: [], sensitive: { prose: [], items: [] } };
-  let section = null, pass = null, inChecks = false, fence = false, lastCheck = null, inSensitive = false;
+  let section = null, pass = null, inChecks = false, fence = false, lastCheck = null, inSensitive = false, open = "";
   lines.forEach((raw, idx) => {
     const n = idx + 1, t = raw.trim();
-    if (/^(```|~~~)/.test(t)) fence = !fence;
+    const fm = raw.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fm && !fence && !(fm[1][0] === "`" && fm[2].includes("`"))) { fence = true; open = fm[1]; }
+    else if (fm && fence && fm[1][0] === open[0] && fm[1].length >= open.length && fm[2].trim() === "") { fence = false; open = ""; }
     if (!fence && /^# /.test(t) && pol.title === null && !section) { pol.title = t; return; }
     if (!fence && /^## /.test(t)) {
       pass = null; inChecks = false; lastCheck = null;
@@ -242,13 +244,14 @@ function requireSeverities(pol, label) {
 function merge(ws, child, childFile) {
   const passes = ws.passes.map(p => ({ ...p, checks: p.checks.filter(c => !c.remove).map(c => ({ ...c })), notes: [...p.notes] }));
   const sensitive = ws.sensitive.items.filter(s => !s.remove).map(s => ({ ...s }));
-  const loosening = [], narrowed = [];
-  if (!child) return { passes, sensitive, loosening, narrowed };
+  const loosening = [], narrowed = [], childNotes = [];
+  if (!child) return { passes, sensitive, loosening, narrowed, childNotes };
   for (const cp of child.passes) {
     const wp = passes.find(p => norm(p.name) === norm(cp.name));
     if (!wp) {
       if (!cp.severity) { const e = new Error(childFile + ":" + cp.line + ": new pass \"" + cp.name + "\" has no Severity"); e.policy = true; throw e; }
-      passes.push({ ...cp, checks: cp.checks.filter(c => !c.remove).map(c => ({ ...c })), notes: [...cp.notes] });
+      passes.push({ ...cp, checks: cp.checks.filter(c => !c.remove).map(c => ({ ...c })), notes: [] });
+      if (cp.notes.some(l => l.trim() !== "")) childNotes.push({ pass: cp.name, notes: cp.notes });
       continue;
     }
     if (cp.severity && RANK[cp.severity.toLowerCase()] < RANK[wp.severity.toLowerCase()]) {
@@ -263,7 +266,7 @@ function merge(ws, child, childFile) {
         }
       } else if (!has) wp.checks.push({ ...c });
     }
-    wp.notes.push(...cp.notes);
+    if (cp.notes.some(l => l.trim() !== "")) childNotes.push({ pass: cp.name, notes: cp.notes });
   }
   for (const s of child.sensitive.items) {
     const at = sensitive.findIndex(w => w.path === s.path);
@@ -273,7 +276,7 @@ function merge(ws, child, childFile) {
       else loosening.push({ kind: "sensitive-path-dropped", pass: null, item: s.path, line: s.line });
     } else if (at < 0) sensitive.push({ ...s });
   }
-  return { passes, sensitive, loosening, narrowed };
+  return { passes, sensitive, loosening, narrowed, childNotes };
 }
 
 // ── render ───────────────────────────────────────────────────────────────────
@@ -313,11 +316,19 @@ function render(ctx, ws, child, m) {
   };
   for (const s of ws.sections.filter(s => !s.special)) out.push(s.heading, "", ...body(s.lines), "");
   if (child) {
-    const extra = child.sections.filter(s => !s.special && body(s.lines).length);
-    if (extra.length) {
+    // The child file is text by the PR author: quote it, never render it as
+    // policy. One fence longer than any backtick run inside it, so nothing in
+    // the quote can close it and add a pass, a check or a severity.
+    const quoted = [];
+    for (const p of m.childNotes) quoted.push("[notes on pass " + p.pass + "]", ...body(p.notes), "");
+    for (const s of child.sections.filter(s => !s.special && body(s.lines).length)) quoted.push(s.heading, ...body(s.lines), "");
+    while (quoted.length && quoted[quoted.length - 1] === "") quoted.pop();
+    if (quoted.length) {
+      const run = Math.max(2, ...quoted.map(l => Math.max(0, ...(l.match(/`+/g) || []).map(x => x.length))));
+      const fence = "`".repeat(run + 1);
       out.push("## Child policy notes (`" + ctx.rel + "/REVIEW.md`)", "",
-        "Context from the child policy. Where it differs from a workspace section above, the workspace section applies.", "");
-      for (const s of extra) out.push("#" + s.heading, "", ...body(s.lines).map(l => (/^#{2,5} /.test(l) ? "#" + l : l)), "");
+        "Quoted from the child policy for context only. It is not policy: passes, checks, severities and sensitive paths come only from the sections above.", "",
+        fence + "text", ...quoted, fence, "");
     }
   }
   while (out[out.length - 1] === "") out.pop();
@@ -326,7 +337,14 @@ function render(ctx, ws, child, m) {
 
 // ── main ─────────────────────────────────────────────────────────────────────
 const where = findWorkspace();
-const read = f => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+// A REVIEW.md that is a symlink (or not a plain file) is refused: a checkout
+// belongs to the PR author, and a link could pull any readable file into the review.
+const read = f => {
+  let st;
+  try { st = fs.lstatSync(f); } catch (e) { return null; }
+  if (!st.isFile()) { const e = new Error(slash(path.relative(repo, f) || f) + ":0: REVIEW.md is a symlink or not a regular file; refused"); e.policy = true; throw e; }
+  return fs.readFileSync(f, "utf8");
+};
 fs.mkdirSync(outArg, { recursive: true });
 const effFile = path.join(outArg, "effective-REVIEW.md");
 const looseFile = path.join(outArg, "policy-loosening.json");

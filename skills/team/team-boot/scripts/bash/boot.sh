@@ -3,8 +3,9 @@
 # Pure shell (grep/sed), no runtime dependencies.
 set -euo pipefail
 
-# Layout roots (.adlc/ machine pipeline; docs/adlc/ human-facing deliverables)
+# Layout roots (.adlc/ machine pipeline; docs/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
 ADLC_DIR="${ADLC_DIR:-.adlc}"
+DOCS_MEMORY="${DOCS_MEMORY:-docs/memory}"
 DOCS_ADLC_DIR="${DOCS_ADLC_DIR:-docs/adlc}"
 DOCS_ADLC_MEMORY="${DOCS_ADLC_MEMORY:-docs/adlc/memory}"
 DOCS_ADLC_PRODUCT="${DOCS_ADLC_PRODUCT:-docs/adlc/product}"
@@ -212,13 +213,13 @@ echo "## Class Boots"
 echo ""
 echo "| Boot | Injects | Invoke When | Capture Via |"
 echo "|--|--|--|--|"
-echo "| architect-boot | ADR index (docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
-echo "| product-boot | PDR index (docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
-echo "| change-boot | ChDR index (docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
+echo "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
+echo "| product-boot | PDR index (docs/memory/pdr/ + docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
+echo "| change-boot | ChDR index (docs/memory/chdr/ + docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
 echo "| team-levelup | CDR module bodies (team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
 echo "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |"
 echo ""
-echo "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/adlc/memory/ index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
+echo "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/memory/ (or docs/adlc/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
 echo ""
 fi
 
@@ -237,46 +238,105 @@ echo ""
 echo "_Total: $SKILL_TOTAL skills available._"
 echo ""
 
-# Scope counts — accepted-record inventory per class. Cheap globs only, no
-# content is ever read (progressive disclosure intact): published indexes are
-# counted, never loaded into context. Arithmetic normalization strips wc -l
-# padding (a regex guard would zero real counts — wc pads with spaces).
-# dual-read: read docs/adlc/memory first, then legacy
-# .adlc/memory; counts sum both roots (migration overlap tolerated).
-ADR_COUNT=$(ls "${DOCS_ADLC_MEMORY:-docs/adlc/memory}"/adr/ADR-*.md .adlc/memory/adr/ADR-*.md 2>/dev/null | wc -l || true); ADR_COUNT=$((ADR_COUNT))
-PDR_COUNT=$(ls "${DOCS_ADLC_MEMORY:-docs/adlc/memory}"/pdr/PDR-*.md .adlc/memory/pdr/PDR-*.md 2>/dev/null | wc -l || true); PDR_COUNT=$((PDR_COUNT))
-_CHDR_DIR=$(ls "${DOCS_ADLC_MEMORY:-docs/adlc/memory}"/chdr/ChDR-*.md .adlc/memory/chdr/ChDR-*.md 2>/dev/null | wc -l || true); _CHDR_DIR=$((_CHDR_DIR))
-if [ "$_CHDR_DIR" -gt 0 ]; then
-  # File-preferred: record files exist, so they are the inventory.
-  # The index mirrors them — summing both would double-count every record.
-  CHDR_COUNT=$_CHDR_DIR
-else
-  # Index-only fallback: no record files, so rows in the first-found index
-  # per memory root are the inventory. Never sum index + files.
-  _CHDR_ROWS=0
-  for _chdr_index in "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr/chdr.md" "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr.md"; do
-    if [ -f "$_chdr_index" ]; then
-      # grep -c prints the count even on exit 1 (no match) — capture it, and map
-      # every other failure shape (empty, multi-line) to 0 via case validation.
-      # BRE: '|' is literal, '\|' is alternation — the old '^\| ChDR'
-      # matched every line (empty ^ alternative). Use '^| ChDR'.
-      _chdr_rows=$(grep -c '^| ChDR' "$_chdr_index" 2>/dev/null || true)
-      case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
-      _CHDR_ROWS=$((_CHDR_ROWS + _chdr_rows))
-      break
-    fi
-  done
-  for _chdr_index in ".adlc/memory/chdr.md"; do
-    if [ -f "$_chdr_index" ]; then
-      _chdr_rows=$(grep -c '^| ChDR' "$_chdr_index" 2>/dev/null || true)
-      case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
-      _CHDR_ROWS=$((_CHDR_ROWS + _chdr_rows))
-      break
-    fi
-  done
-  CHDR_COUNT=$_CHDR_ROWS
+# Scope counts — accepted-record inventory per class. Prefer unified
+# memory-stats.sh (OKF v0.3 canonical docs/memory/ -> docs/adlc/memory/ ->
+# .adlc/memory/, case-insensitive ChDR prefixes, sub-system folders) when
+# memory-tools is installed; fall back to inline counters otherwise.
+_BOOT_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_MEMORY_STATS_SH=""
+for _cand in \
+  ".agents/skills/memory-tools/scripts/bash/memory-stats.sh" \
+  "$_BOOT_SCRIPT_DIR/../../../memory-tools/scripts/bash/memory-stats.sh" \
+  "$_BOOT_SCRIPT_DIR/../../../../memory/memory-tools/scripts/bash/memory-stats.sh"; do
+  if [ -f "$_cand" ]; then
+    _MEMORY_STATS_SH="$_cand"
+    break
+  fi
+done
+_STATS_JSON=""
+_USE_MEMORY_STATS=false
+if [ -n "$_MEMORY_STATS_SH" ] && command -v jq >/dev/null 2>&1; then
+  _STATS_JSON=$(bash "$_MEMORY_STATS_SH" --cwd "$PWD" --directives "$TEAM_AI_DIRECTIVES" 2>/dev/null || true)
+  if [ -n "$_STATS_JSON" ] && printf '%s' "$_STATS_JSON" | jq -e '(.adrs | type == "number") and (.pdrs | type == "number") and (.chdrs | type == "number") and (.evals | type == "number") and (.pending_drafts | type == "object")' >/dev/null 2>&1; then
+    _USE_MEMORY_STATS=true
+  fi
 fi
-EVAL_COUNT=$(ls "${DOCS_ADLC_MEMORY:-docs/adlc/memory}"/evals/EVAL-*.md .adlc/memory/evals/EVAL-*.md 2>/dev/null | wc -l || true); EVAL_COUNT=$((EVAL_COUNT))
+
+_count_records_in_dir() { # $1=dir $2=case-insensitive-glob
+  if [ -d "$1" ]; then
+    _c=$(find "$1" -type f -iname "$2" 2>/dev/null | wc -l || true)
+    echo $((_c))
+  else
+    echo 0
+  fi
+}
+
+if [ "$_USE_MEMORY_STATS" != "true" ]; then
+  # Inline fallback when memory-tools is absent: canonical docs/memory/ wins
+  # when present with a marker, else transition docs/adlc/memory/ + legacy .adlc/memory/.
+  _CANON_MEM="${DOCS_MEMORY:-docs/memory}"
+  _HAS_CANON_MEM=false
+  if [ -d "$_CANON_MEM" ] && {
+    [ -f "$_CANON_MEM/index.md" ] || [ -f "$_CANON_MEM/subsystems.yml" ] \
+    || [ -d "$_CANON_MEM/adr" ] || [ -d "$_CANON_MEM/pdr" ] \
+    || [ -d "$_CANON_MEM/chdr" ] || [ -d "$_CANON_MEM/cdr" ]
+  }; then
+    _HAS_CANON_MEM=true
+  fi
+  if [ "$_HAS_CANON_MEM" != "true" ]; then
+    # Transition docs/adlc/memory + legacy .adlc/memory dual-read fallback.
+    ADR_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/adr" 'adr-*.md') + $(_count_records_in_dir ".adlc/memory/adr" 'adr-*.md') ))
+    PDR_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr" 'pdr-*.md') + $(_count_records_in_dir ".adlc/memory/pdr" 'pdr-*.md') ))
+    _CHDR_DIR=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md') + $(_count_records_in_dir ".adlc/memory/chdr" '[Cc][Hh][Dd][Rr]-*.md') ))
+    if [ "$_CHDR_DIR" -gt 0 ]; then
+      CHDR_COUNT=$_CHDR_DIR
+    else
+      _CHDR_ROWS=0
+      for _chdr_index in "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr/chdr.md" "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr.md"; do
+        if [ -f "$_chdr_index" ]; then
+          _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
+          case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
+          _CHDR_ROWS=$((_CHDR_ROWS + _chdr_rows))
+          break
+        fi
+      done
+      for _chdr_index in ".adlc/memory/chdr/chdr.md" ".adlc/memory/chdr.md"; do
+        if [ -f "$_chdr_index" ]; then
+          _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
+          case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
+          _CHDR_ROWS=$((_CHDR_ROWS + _chdr_rows))
+          break
+        fi
+      done
+      CHDR_COUNT=$_CHDR_ROWS
+    fi
+    EVAL_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/evals" 'eval-*.md') + $(_count_records_in_dir ".adlc/memory/evals" 'eval-*.md') ))
+  else
+    ADR_COUNT=$(_count_records_in_dir "$_CANON_MEM/adr" 'adr-*.md')
+    PDR_COUNT=$(_count_records_in_dir "$_CANON_MEM/pdr" 'pdr-*.md')
+    _CHDR_DIR=$(_count_records_in_dir "$_CANON_MEM/chdr" '[Cc][Hh][Dd][Rr]-*.md')
+    if [ "$_CHDR_DIR" -gt 0 ]; then
+      CHDR_COUNT=$_CHDR_DIR
+    else
+      _CHDR_ROWS=0
+      for _chdr_index in "$_CANON_MEM/chdr/chdr.md" "$_CANON_MEM/chdr.md"; do
+        if [ -f "$_chdr_index" ]; then
+          _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
+          case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
+          _CHDR_ROWS=$((_CHDR_ROWS + _chdr_rows))
+          break
+        fi
+      done
+      CHDR_COUNT=$_CHDR_ROWS
+    fi
+    EVAL_COUNT=$(_count_records_in_dir "$_CANON_MEM/evals" 'eval-*.md')
+  fi
+else
+  ADR_COUNT=$(printf '%s' "$_STATS_JSON" | jq -r '.adrs')
+  PDR_COUNT=$(printf '%s' "$_STATS_JSON" | jq -r '.pdrs')
+  CHDR_COUNT=$(printf '%s' "$_STATS_JSON" | jq -r '.chdrs')
+  EVAL_COUNT=$(printf '%s' "$_STATS_JSON" | jq -r '.evals')
+fi
 # Pending-status set for local draft classes (ADR/PDR/ChDR/Eval): a draft
 # counts when it carries an undecided workflow status — proposed,
 # discovered, draft, captured or clarified. Files with NO status line stay
@@ -419,45 +479,63 @@ _add_pending_row() { # $1=class-dir $2=glob $3=type $4=clarify
   PENDING_TOTAL=$((PENDING_TOTAL + _count))
 }
 PENDING_TOTAL=0
-_add_pending_row adr "*.md" ADR /architect-clarify
-_add_pending_row pdr "*.md" PDR /product-clarify
-_add_pending_row chdr "*.md" ChDR /change-clarify
-_add_pending_row evals "*.md" Eval /evals-clarify
-# Pending CDRs — local drafts PLUS adlc orphan branch in team-ai-directives
-# (git storage, not files). Row emits whenever either source is non-zero.
-PENDING_CDRS=0
-if [ -d "${ADLC_DRAFTS:-.adlc/drafts}/cdr" ]; then
-  # A CDR draft is pending unless it was decided (accepted/rejected): raw,
-  # proposed, captured and clarified drafts all still owe /team-levelup.
-  # Same $PENDING_DECISION_CLOSE predicate as every _add_pending_row class
-  # and the adlc-branch loop below — one dialect, three call sites.
-  # shellcheck disable=SC2086
-  _local_cdrs=$(grep -riL "$PENDING_DECISION_CLOSE" ${ADLC_DRAFTS:-.adlc/drafts}/cdr/*.md 2>/dev/null | wc -l || true); _local_cdrs=$((_local_cdrs))
-  PENDING_CDRS=$((_local_cdrs))
-fi
-# `.git` may be a directory (plain clone) or a file (submodule/worktree
-# gitfile) — `-d` misses the latter, hiding the whole adlc branch.
-if [ -n "$TEAM_AI_DIRECTIVES" ] && [ -e "$TEAM_AI_DIRECTIVES/.git" ]; then
-  if git -C "$TEAM_AI_DIRECTIVES" show-ref --verify --quiet "refs/heads/adlc" 2>/dev/null; then
-    _branch_cdrs=0
-    # NUL-delimited: a filename containing spaces must survive as one record
-    # (command-substitution word-splitting silently dropped such files).
-    while IFS= read -r -d '' _cdr_file; do
-      case "$_cdr_file" in CDR-*.md) ;; *) continue ;; esac
-      # Same $PENDING_DECISION_CLOSE predicate as the local drafts above.
-      if ! git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$_cdr_file" 2>/dev/null | grep -iq "$PENDING_DECISION_CLOSE"; then
-        _branch_cdrs=$((_branch_cdrs + 1))
-      fi
-    done < <(git -C "$TEAM_AI_DIRECTIVES" ls-tree -z --name-only "adlc:drafts/cdr/" 2>/dev/null || true)
-    PENDING_CDRS=$((PENDING_CDRS + _branch_cdrs))
+if [ "$_USE_MEMORY_STATS" = "true" ]; then
+  _add_pending_from_stats() { # $1=key $2=rel $3=type $4=clarify
+    _count=$(printf '%s' "$_STATS_JSON" | jq -r ".pending_drafts.$1 // 0")
+    case "$_count" in ''|*[!0-9]*) _count=0 ;; esac
+    if [ "$_count" -gt 0 ]; then
+      PENDING_ROWS="${PENDING_ROWS}| — | ${_count} $3 draft(s) | $3 | $2 | pending | $4 |"$'\n'
+      PENDING_INLINE="${PENDING_INLINE:+$PENDING_INLINE · }${_count} $3 draft(s) → $4"
+      PENDING_CLASSES=$((PENDING_CLASSES + 1))
+    fi
+    PENDING_TOTAL=$((PENDING_TOTAL + _count))
+  }
+  _add_pending_from_stats adr ".adlc/drafts/adr/" ADR /architect-clarify
+  _add_pending_from_stats pdr ".adlc/drafts/pdr/" PDR /product-clarify
+  _add_pending_from_stats chdr ".adlc/drafts/chdr/" ChDR /change-clarify
+  _add_pending_from_stats evals ".adlc/drafts/evals/" Eval /evals-clarify
+  _add_pending_from_stats cdr ".adlc/drafts/cdr/ + adlc branch" CDR /team-levelup
+else
+  _add_pending_row adr "*.md" ADR /architect-clarify
+  _add_pending_row pdr "*.md" PDR /product-clarify
+  _add_pending_row chdr "*.md" ChDR /change-clarify
+  _add_pending_row evals "*.md" Eval /evals-clarify
+  # Pending CDRs — local drafts PLUS adlc orphan branch in team-ai-directives
+  # (git storage, not files). Row emits whenever either source is non-zero.
+  PENDING_CDRS=0
+  if [ -d "${ADLC_DRAFTS:-.adlc/drafts}/cdr" ]; then
+    # A CDR draft is pending unless it was decided (accepted/rejected): raw,
+    # proposed, captured and clarified drafts all still owe /team-levelup.
+    # Same $PENDING_DECISION_CLOSE predicate as every _add_pending_row class
+    # and the adlc-branch loop below — one dialect, three call sites.
+    # shellcheck disable=SC2086
+    _local_cdrs=$(grep -riL "$PENDING_DECISION_CLOSE" ${ADLC_DRAFTS:-.adlc/drafts}/cdr/*.md 2>/dev/null | wc -l || true); _local_cdrs=$((_local_cdrs))
+    PENDING_CDRS=$((_local_cdrs))
   fi
+  # `.git` may be a directory (plain clone) or a file (submodule/worktree
+  # gitfile) — `-d` misses the latter, hiding the whole adlc branch.
+  if [ -n "$TEAM_AI_DIRECTIVES" ] && [ -e "$TEAM_AI_DIRECTIVES/.git" ]; then
+    if git -C "$TEAM_AI_DIRECTIVES" show-ref --verify --quiet "refs/heads/adlc" 2>/dev/null; then
+      _branch_cdrs=0
+      # NUL-delimited: a filename containing spaces must survive as one record
+      # (command-substitution word-splitting silently dropped such files).
+      while IFS= read -r -d '' _cdr_file; do
+        case "$_cdr_file" in CDR-*.md) ;; *) continue ;; esac
+        # Same $PENDING_DECISION_CLOSE predicate as the local drafts above.
+        if ! git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$_cdr_file" 2>/dev/null | grep -iq "$PENDING_DECISION_CLOSE"; then
+          _branch_cdrs=$((_branch_cdrs + 1))
+        fi
+      done < <(git -C "$TEAM_AI_DIRECTIVES" ls-tree -z --name-only "adlc:drafts/cdr/" 2>/dev/null || true)
+      PENDING_CDRS=$((PENDING_CDRS + _branch_cdrs))
+    fi
+  fi
+  if [ "$PENDING_CDRS" -gt 0 ]; then
+    PENDING_ROWS="${PENDING_ROWS}| — | ${PENDING_CDRS} CDR draft(s) | CDR | .adlc/drafts/cdr/ + adlc branch | pending | /team-levelup |"$'\n'
+    PENDING_INLINE="${PENDING_INLINE:+$PENDING_INLINE · }${PENDING_CDRS} CDR draft(s) → /team-levelup"
+    PENDING_CLASSES=$((PENDING_CLASSES + 1))
+  fi
+  PENDING_TOTAL=$((PENDING_TOTAL + PENDING_CDRS))
 fi
-if [ "$PENDING_CDRS" -gt 0 ]; then
-  PENDING_ROWS="${PENDING_ROWS}| — | ${PENDING_CDRS} CDR draft(s) | CDR | .adlc/drafts/cdr/ + adlc branch | pending | /team-levelup |"$'\n'
-  PENDING_INLINE="${PENDING_INLINE:+$PENDING_INLINE · }${PENDING_CDRS} CDR draft(s) → /team-levelup"
-  PENDING_CLASSES=$((PENDING_CLASSES + 1))
-fi
-PENDING_TOTAL=$((PENDING_TOTAL + PENDING_CDRS))
 if [ "$PENDING_TOTAL" -gt 0 ] && [ "$CONTRACT_IN_AGENTS" = "true" ]; then
   # Lean path: one line — the table shape lives in AGENTS.md.
   echo ""
@@ -491,7 +569,7 @@ if [ "$CONTRIBUTE_HINT" = "true" ]; then
   echo "3. **PDR violation** — work contradicts an accepted PDR → suggest \`/product-clarify\`"
   echo "4. **Clarify backlog** — pending drafts in .adlc/drafts/ → suggest running clarify skills"
   echo ""
-  echo "Guardrail: Before assessing ADR/PDR alignment, read relevant ADR/PDR files from \`docs/adlc/memory/adr/\` and \`docs/adlc/memory/pdr/\` (legacy \`.adlc/memory/\` fallback) if not already loaded."
+  echo "Guardrail: Before assessing ADR/PDR alignment, read relevant ADR/PDR files from \`docs/memory/adr/\` and \`docs/memory/pdr/\` (fallback: \`docs/adlc/memory/\`, legacy \`.adlc/memory/\`) if not already loaded."
   echo "Do NOT suggest for routine work. At most one suggestion per task completion."
 fi
 

@@ -2,8 +2,9 @@
 # PowerShell native (ConvertFrom-Json).
 $ErrorActionPreference = "Stop"
 
-# Layout roots (.adlc/ machine pipeline; docs/adlc/ human-facing deliverables)
+# Layout roots (.adlc/ machine pipeline; docs/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
 $ADLC_DIR = if ($env:ADLC_DIR) { $env:ADLC_DIR } else { ".adlc" }
+$DOCS_MEMORY = if ($env:DOCS_MEMORY) { $env:DOCS_MEMORY } else { "docs/memory" }
 $DOCS_ADLC_DIR = if ($env:DOCS_ADLC_DIR) { $env:DOCS_ADLC_DIR } else { "docs/adlc" }
 $DOCS_ADLC_MEMORY = if ($env:DOCS_ADLC_MEMORY) { $env:DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
 $DOCS_ADLC_PRODUCT = if ($env:DOCS_ADLC_PRODUCT) { $env:DOCS_ADLC_PRODUCT } else { "docs/adlc/product" }
@@ -234,13 +235,13 @@ Write-Output "## Class Boots"
 Write-Output ""
 Write-Output "| Boot | Injects | Invoke When | Capture Via |"
 Write-Output "|--|--|--|--|"
-Write-Output "| architect-boot | ADR index (docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
-Write-Output "| product-boot | PDR index (docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
-Write-Output "| change-boot | ChDR index (docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
+Write-Output "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
+Write-Output "| product-boot | PDR index (docs/memory/pdr/ + docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
+Write-Output "| change-boot | ChDR index (docs/memory/chdr/ + docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
 Write-Output "| team-levelup | CDR module bodies (team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
 Write-Output "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |"
 Write-Output ""
-Write-Output "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/adlc/memory/ index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
+Write-Output "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/memory/ (or docs/adlc/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
 Write-Output ""
 }
 
@@ -265,40 +266,97 @@ Write-Output ""
 Write-Output "_Total: $SkillTotal skills available._"
 Write-Output ""
 
-# Scope counts — accepted-record inventory per class (cheap globs, no content).
-# dual-read: count docs/adlc/memory first, then legacy
-# .adlc/memory; counts sum both roots (migration overlap tolerated).
-$AdrCount = @(Get-ChildItem "docs/adlc/memory/adr/ADR-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/adr/ADR-*.md" -ErrorAction SilentlyContinue).Count
-$PdrCount = @(Get-ChildItem "docs/adlc/memory/pdr/PDR-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/pdr/PDR-*.md" -ErrorAction SilentlyContinue).Count
-$ChdrFileCount = @(Get-ChildItem "docs/adlc/memory/chdr/ChDR-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/chdr/ChDR-*.md" -ErrorAction SilentlyContinue).Count
-# File-preferred: record files exist, so they are the inventory — the index
-# mirrors them and summing both would double-count every record.
-if ($ChdrFileCount -gt 0) {
-    $ChdrCount = $ChdrFileCount
-} else {
-    # Index-only fallback: no record files, so rows in the first-found index
-    # per memory root are the inventory. Never sum index + files.
-    $ChdrCount = 0
-    # Index rows count at most one index per memory root — first found wins within
-    # each root (docs: canonical chdr/chdr.md, then the older root-level chdr.md;
-    # legacy: .adlc/memory/chdr.md), matching the dual-read readers. Rows still
-    # sum across the docs and legacy roots (migration overlap tolerated, as above)
-    # — but never within one root: a migrated repo's stale root chdr.md would
-    # otherwise double-count every row alongside the canonical chdr/chdr.md.
-    foreach ($chdrIndex in @("docs/adlc/memory/chdr/chdr.md", "docs/adlc/memory/chdr.md")) {
-        if (Test-Path $chdrIndex) {
-            $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| ChDR' -ErrorAction SilentlyContinue).Count
-            break
-        }
-    }
-    foreach ($chdrIndex in @(".adlc/memory/chdr.md")) {
-        if (Test-Path $chdrIndex) {
-            $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| ChDR' -ErrorAction SilentlyContinue).Count
-            break
-        }
+# Scope counts — accepted-record inventory per class. Prefer unified
+# memory-stats.ps1 (OKF v0.3 canonical docs/memory/ -> docs/adlc/memory/ ->
+# .adlc/memory/, case-insensitive ChDR prefixes, sub-system folders) when
+# memory-tools is installed; fall back to inline counters otherwise.
+$MemoryStatsPs1 = $null
+foreach ($cand in @(
+    ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1",
+    (Join-Path $PSScriptRoot "../../../memory-tools/scripts/powershell/memory-stats.ps1"),
+    (Join-Path $PSScriptRoot "../../../../memory/memory-tools/scripts/powershell/memory-stats.ps1")
+)) {
+    if (Test-Path $cand -PathType Leaf) {
+        $MemoryStatsPs1 = $cand
+        break
     }
 }
-$EvalCount = @(Get-ChildItem "docs/adlc/memory/evals/EVAL-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/evals/EVAL-*.md" -ErrorAction SilentlyContinue).Count
+$StatsObj = $null
+$UseMemoryStats = $false
+if ($MemoryStatsPs1) {
+    try {
+        $statsRaw = (& $MemoryStatsPs1 --cwd (Get-Location).Path --directives $TEAM_AI_DIRECTIVES 2>$null) -join "`n"
+        if ($LASTEXITCODE -eq 0 -and $statsRaw) {
+            $parsed = $statsRaw | ConvertFrom-Json -ErrorAction Stop
+            if ($null -ne $parsed -and $null -ne $parsed.adrs -and $null -ne $parsed.pdrs -and $null -ne $parsed.chdrs -and $null -ne $parsed.evals -and $null -ne $parsed.pending_drafts) {
+                $StatsObj = $parsed
+                $UseMemoryStats = $true
+            }
+        }
+    } catch { $UseMemoryStats = $false }
+}
+
+function Count-RecordsInDir {
+    param([string]$Dir, [string]$Pattern)
+    if (-not (Test-Path $Dir -PathType Container)) { return 0 }
+    return @(Get-ChildItem -Path $Dir -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -imatch $Pattern }).Count
+}
+
+if (-not $UseMemoryStats) {
+    $hasCanonMem = (Test-Path $DOCS_MEMORY -PathType Container) -and (
+        (Test-Path (Join-Path $DOCS_MEMORY "index.md") -PathType Leaf) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "subsystems.yml") -PathType Leaf) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "adr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "pdr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "chdr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "cdr") -PathType Container)
+    )
+    if ($hasCanonMem) {
+        $AdrCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "adr") '^adr-.*\.md$'
+        $PdrCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "pdr") '^pdr-.*\.md$'
+        $ChdrFileCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "chdr") '^chdr-.*\.md$'
+        if ($ChdrFileCount -gt 0) {
+            $ChdrCount = $ChdrFileCount
+        } else {
+            $ChdrCount = 0
+            foreach ($chdrIndex in @((Join-Path $DOCS_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_MEMORY "chdr.md"))) {
+                if (Test-Path $chdrIndex -PathType Leaf) {
+                    $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
+                    break
+                }
+            }
+        }
+        $EvalCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "evals") '^eval-.*\.md$'
+    } else {
+        # Transition docs/adlc/memory + legacy .adlc/memory dual-read fallback.
+        $AdrCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "adr") '^adr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/adr" '^adr-.*\.md$')
+        $PdrCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "pdr") '^pdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/pdr" '^pdr-.*\.md$')
+        $ChdrFileCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "chdr") '^chdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/chdr" '^chdr-.*\.md$')
+        if ($ChdrFileCount -gt 0) {
+            $ChdrCount = $ChdrFileCount
+        } else {
+            $ChdrCount = 0
+            foreach ($chdrIndex in @((Join-Path $DOCS_ADLC_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_ADLC_MEMORY "chdr.md"))) {
+                if (Test-Path $chdrIndex -PathType Leaf) {
+                    $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
+                    break
+                }
+            }
+            foreach ($chdrIndex in @(".adlc/memory/chdr/chdr.md", ".adlc/memory/chdr.md")) {
+                if (Test-Path $chdrIndex -PathType Leaf) {
+                    $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
+                    break
+                }
+            }
+        }
+        $EvalCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "evals") '^eval-.*\.md$') + (Count-RecordsInDir ".adlc/memory/evals" '^eval-.*\.md$')
+    }
+} else {
+    $AdrCount = [int]$StatsObj.adrs
+    $PdrCount = [int]$StatsObj.pdrs
+    $ChdrCount = [int]$StatsObj.chdrs
+    $EvalCount = [int]$StatsObj.evals
+}
 # Pending-status set for local draft classes (ADR/PDR/ChDR/Eval): a draft
 # counts when it carries an undecided workflow status — proposed,
 # discovered, draft, captured or clarified. Files with NO status line stay
@@ -432,38 +490,54 @@ function Add-PendingRow {
     }
     return [int]$n
 }
-$pendingAdrs = Add-PendingRow "adr" "ADR" "/architect-clarify"
-$pendingPdrs = Add-PendingRow "pdr" "PDR" "/product-clarify"
-$pendingChdrs = Add-PendingRow "chdr" "ChDR" "/change-clarify"
-$pendingEvals = Add-PendingRow "evals" "Eval" "/evals-clarify"
-# Pending CDRs — local drafts PLUS adlc orphan branch in team-ai-directives.
-# `$TEAM_AI_DIRECTIVES/.git` may be a directory (plain clone) or a file
-# (submodule/worktree gitfile); Test-Path finds either, so unlike a
-# directory-only check it never hides the branch on submodules.
-$pendingCdrs = 0
-# Pending unless decided (accepted/rejected): raw, proposed, captured and
-# clarified drafts all still owe /team-levelup — same $PendingDecisionClose
-# predicate as every Add-PendingRow class and the adlc-branch loop below.
-# (PowerShell splits git output on newlines only, so filenames with spaces
-# already survive as one record here.)
-$localCdr = @(Get-ChildItem ".adlc/drafts/cdr/*.md" -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -notmatch $PendingDecisionClose }).Count
-$pendingCdrs = [int]$localCdr
-if ($TEAM_AI_DIRECTIVES -and (Test-Path "$TEAM_AI_DIRECTIVES/.git")) {
-    git -C "$TEAM_AI_DIRECTIVES" show-ref --verify --quiet "refs/heads/adlc" 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        $cdrFiles = git -C "$TEAM_AI_DIRECTIVES" ls-tree --name-only "adlc:drafts/cdr/" 2>$null
-        foreach ($cdrFile in ($cdrFiles -split "`n" | Where-Object { $_ -match '^CDR-.*\.md$' })) {
-            $cdrBody = (git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$cdrFile" 2>$null) -join "`n"
-            # Same $PendingDecisionClose predicate as the local drafts above.
-            if ($cdrBody -notmatch $PendingDecisionClose) {
-                $pendingCdrs += 1
+if ($UseMemoryStats) {
+    function Add-PendingFromStats {
+        param([int]$Count, [string]$Rel, [string]$Type, [string]$Clarify)
+        if ($Count -gt 0) {
+            $script:pendingRows += "| — | $Count $Type draft(s) | $Type | $Rel | pending | $Clarify |"
+            $script:pendingInline += "$Count $Type draft(s) → $Clarify"
+        }
+        return [int]$Count
+    }
+    $pendingAdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.adr) ".adlc/drafts/adr/" "ADR" "/architect-clarify"
+    $pendingPdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.pdr) ".adlc/drafts/pdr/" "PDR" "/product-clarify"
+    $pendingChdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.chdr) ".adlc/drafts/chdr/" "ChDR" "/change-clarify"
+    $pendingEvals = Add-PendingFromStats ([int]$StatsObj.pending_drafts.evals) ".adlc/drafts/evals/" "Eval" "/evals-clarify"
+    $pendingCdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.cdr) ".adlc/drafts/cdr/ + adlc branch" "CDR" "/team-levelup"
+} else {
+    $pendingAdrs = Add-PendingRow "adr" "ADR" "/architect-clarify"
+    $pendingPdrs = Add-PendingRow "pdr" "PDR" "/product-clarify"
+    $pendingChdrs = Add-PendingRow "chdr" "ChDR" "/change-clarify"
+    $pendingEvals = Add-PendingRow "evals" "Eval" "/evals-clarify"
+    # Pending CDRs — local drafts PLUS adlc orphan branch in team-ai-directives.
+    # `$TEAM_AI_DIRECTIVES/.git` may be a directory (plain clone) or a file
+    # (submodule/worktree gitfile); Test-Path finds either, so unlike a
+    # directory-only check it never hides the branch on submodules.
+    $pendingCdrs = 0
+    # Pending unless decided (accepted/rejected): raw, proposed, captured and
+    # clarified drafts all still owe /team-levelup — same $PendingDecisionClose
+    # predicate as every Add-PendingRow class and the adlc-branch loop below.
+    # (PowerShell splits git output on newlines only, so filenames with spaces
+    # already survive as one record here.)
+    $localCdr = @(Get-ChildItem ".adlc/drafts/cdr/*.md" -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -notmatch $PendingDecisionClose }).Count
+    $pendingCdrs = [int]$localCdr
+    if ($TEAM_AI_DIRECTIVES -and (Test-Path "$TEAM_AI_DIRECTIVES/.git")) {
+        git -C "$TEAM_AI_DIRECTIVES" show-ref --verify --quiet "refs/heads/adlc" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $cdrFiles = git -C "$TEAM_AI_DIRECTIVES" ls-tree --name-only "adlc:drafts/cdr/" 2>$null
+            foreach ($cdrFile in ($cdrFiles -split "`n" | Where-Object { $_ -match '^CDR-.*\.md$' })) {
+                $cdrBody = (git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$cdrFile" 2>$null) -join "`n"
+                # Same $PendingDecisionClose predicate as the local drafts above.
+                if ($cdrBody -notmatch $PendingDecisionClose) {
+                    $pendingCdrs += 1
+                }
             }
         }
     }
-}
-if ($pendingCdrs -gt 0) {
-    $pendingRows += "| — | $pendingCdrs CDR draft(s) | CDR | .adlc/drafts/cdr/ + adlc branch | pending | /team-levelup |"
-    $pendingInline += "$pendingCdrs CDR draft(s) → /team-levelup"
+    if ($pendingCdrs -gt 0) {
+        $pendingRows += "| — | $pendingCdrs CDR draft(s) | CDR | .adlc/drafts/cdr/ + adlc branch | pending | /team-levelup |"
+        $pendingInline += "$pendingCdrs CDR draft(s) → /team-levelup"
+    }
 }
 $pendingTotal = $pendingAdrs + $pendingPdrs + $pendingChdrs + $pendingCdrs + $pendingEvals
 if ($pendingTotal -gt 0 -and $ContractInAgents) {
@@ -499,7 +573,7 @@ if ($ContributeHint -eq "true") {
     Write-Output "3. **PDR violation** — work contradicts an accepted PDR → suggest /product-clarify"
     Write-Output "4. **Clarify backlog** — pending drafts in .adlc/drafts/ → suggest running clarify skills"
     Write-Output ""
-    Write-Output "Guardrail: Before assessing ADR/PDR alignment, read relevant ADR/PDR files from docs/adlc/memory/adr/ and docs/adlc/memory/pdr/ (legacy .adlc/memory/ fallback) if not already loaded."
+    Write-Output "Guardrail: Before assessing ADR/PDR alignment, read relevant ADR/PDR files from docs/memory/adr/ and docs/memory/pdr/ (fallback: docs/adlc/memory/, legacy .adlc/memory/) if not already loaded."
     Write-Output "Do NOT suggest for routine work. At most one suggestion per task completion."
 }
 

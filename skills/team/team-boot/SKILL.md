@@ -62,9 +62,9 @@ the event hook already ran — do nothing.
 
 | Boot | Injects | Invoke When | Capture Via |
 |------|---------|-------------|-------------|
-| `architect-boot` | ADR index (`docs/adlc/memory/adr/` + legacy `.adlc/memory/adr/`) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest `/architect-specify` |
-| `product-boot` | PDR index (`docs/adlc/memory/pdr/` + legacy `.adlc/memory/pdr/`) | product/feature questions, scope, personas, monetization | suggest `/product-specify` |
-| `change-boot` | ChDR index (`docs/adlc/memory/chdr/chdr.md` + legacy `.adlc/memory/chdr.md`) | change-history rationale, reverts, issue-linked commits | suggest `/change-specify` (mining: `/change-init`) |
+| `architect-boot` | ADR index (`docs/memory/adr/` + `docs/adlc/memory/adr/` + legacy `.adlc/memory/adr/`) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest `/architect-specify` |
+| `product-boot` | PDR index (`docs/memory/pdr/` + `docs/adlc/memory/pdr/` + legacy `.adlc/memory/pdr/`) | product/feature questions, scope, personas, monetization | suggest `/product-specify` |
+| `change-boot` | ChDR index (`docs/memory/chdr/` + `docs/adlc/memory/chdr/chdr.md` + legacy `.adlc/memory/chdr.md`) | change-history rationale, reverts, issue-linked commits | suggest `/change-specify` (mining: `/change-init`) |
 | `team-levelup` | CDR module bodies (team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest `/team-levelup` |
 | `tech-radar-boot` | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest `/architect-specify` |
 
@@ -74,7 +74,7 @@ implementation, so the class context informs planning.
 Never defer to session end. When no local memory index exists in the current working
 directory and the directory sits inside a workspace (detected via a
 `.gitmodules` marker in an ancestor), the boot reads the workspace root's
-`docs/adlc/memory/` index instead. Each boot
+`docs/memory/` (or `docs/adlc/memory/`) index instead. Each boot
 emits its class context section and its own searched line
 (`_Searched N <class> records, K matched._`), and carries the full
 detection and capture guidance for its class. 0 rows matched → the boot emits
@@ -86,8 +86,11 @@ The `session_start` and `session_compact` event hooks (declared in
 `.events.json`, wired by adlc-cli) run `scripts/bash/boot.sh` (POSIX) or
 `scripts/powershell/boot.ps1` (Windows), which reads `.adlc/init-options.json`,
 assembles the context block (constitution, CDR count + topic map,
-`.skills.json`, and — only without the AGENTS.md lean-contract sentinel —
-the static contract blocks), and outputs it to stdout. The plugin caches the result
+`.skills.json`, unified scope and pending-draft counts via `memory-tools`
+`memory-stats.{sh,ps1}` with inline `docs/memory/` → `docs/adlc/memory/` →
+`.adlc/memory/` fallback when `memory-tools` is absent, and — only without
+the AGENTS.md lean-contract sentinel — the static contract blocks), and outputs
+it to stdout. The plugin caches the result
 and pushes it into the system prompt on every step (idempotent — same
 cached content, no accumulation). The `session_compact` declaration makes
 post-compaction re-injection part of the contract: when a harness

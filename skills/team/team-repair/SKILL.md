@@ -94,6 +94,13 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 **Objective**: Run a non-destructive health check against the team directives framework before proceeding with repairs. If any check returns `[FAIL]`, present the report and stop — the framework is not healthy enough to repair safely.
 
+**Security: Path Containment Check (Phase 0 prerequisite)**:
+Before executing any health check:
+1. Resolve `TEAM_AI_DIRECTIVES` to an absolute path. Ensure it is a directory and exists.
+2. Verify that `TEAM_AI_DIRECTIVES` resolves strictly inside the project root (not a symlink escape, not outside the repo boundary).
+3. Reject any path containing `..` traversal sequences, null bytes, or shell metacharacters in any directory component.
+4. If `TEAM_AI_DIRECTIVES` is a symlink, verify its target stays within the project root.
+
 Execute all eight checks below. Each check prints a status line. If any check is `[FAIL]`, abort repair.
 
 #### Check 1: Team AI Directives Configured

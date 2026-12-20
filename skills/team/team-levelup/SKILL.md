@@ -71,6 +71,12 @@ Parse JSON for `REPO_ROOT`, `TEAM_AI_DIRECTIVES`, `ADLC_BRANCH_EXISTS`.
 
 If `TEAM_AI_DIRECTIVES` is not configured, exit with message to run `/team-setup`.
 
+**Security: Path Validation**:
+1. Ensure `REPO_ROOT` resolves to an absolute directory and exists.
+2. Verify `TEAM_AI_DIRECTIVES` resolves strictly inside `REPO_ROOT` or is an allowed external path (if configured as absolute). Reject if it contains `..` traversal, null bytes, or shell metacharacters.
+3. When writing to `reports/sessions/<user>/<YYYY-MM>.md`, validate `<user>` is a safe plain filename (no path separators, no `..`).
+4. Ensure all report paths resolve inside `TEAM_AI_DIRECTIVES` and do not escape via symlinks.
+
 ### Phase 1: Extract CDRs from Session
 
 Review the current session to identify reusable patterns:

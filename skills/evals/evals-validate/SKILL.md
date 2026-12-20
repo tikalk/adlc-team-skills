@@ -51,6 +51,12 @@ Runs the underlying framework CLI directly:
 - PromptFoo: `npx promptfoo eval --config evals/promptfoo/config.js`
 - DeepEval: `pytest evals/deepeval/ -v` or `python evals/deepeval/config.py`
 
+**Security**: Before execution:
+1. **Path validation**: Verify `evals/{system}/` resolves strictly inside the project root. Reject if it escapes via `..`, symlinks, or absolute paths.
+2. **Config file integrity**: Confirm the config file (`config.js` or `config.py`) exists and is a regular file inside `evals/{system}/`. Reject symlinks pointing outside the project.
+3. **Sandbox execution**: Run evaluations with minimal environment variables. Do not propagate sensitive credentials (`GITLAB_TOKEN`, `GH_TOKEN`, `OPENAI_API_KEY`) unless explicitly required by the evaluation framework.
+4. **Output directory confinement**: Ensure `evals/results/` resolves inside the project root and is not a symlink escape.
+
 #### Phase 2: Compute Statistical Validation
 - Parse generated results JSON from `evals/results/`.
 - Calculate True Positive Rate (TPR) and True Negative Rate (TNR).

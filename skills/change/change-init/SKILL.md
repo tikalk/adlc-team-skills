@@ -102,7 +102,7 @@ You are a **Context Archaeologist** recovering *why* the code is the way it is. 
 
 ### Execution Steps
 
-#### Phase 1: Validate Environment
+#### Phase 1: Validate Environment & Input Sanitization
 
 Run the setup script from the skill's base directory:
 
@@ -112,10 +112,17 @@ scripts/bash/setup-change-init.sh
 
 Parse the JSON output for `REPO_ROOT`, `CHDR_DRAFTS_DIR`, `id_allocation`, `GIT_AVAILABLE`, `DEFAULT_BRANCH`, `TD_CONFIGURED`, `EXISTING_CHDRS`.
 
+**Security: Validate and Sanitize User Inputs**:
+Before executing any shell commands or git invocations, validate all user-supplied arguments to prevent command injection and path traversal:
+- **`--path PATHSPEC`**: Validate that the pathspec is a safe relative path. Reject if it contains `..` traversal sequences, starts with `/` or Windows drive letters, or contains shell metacharacters (`` ` ``, `$`, `;`, `|`, `&`, `(`, `)`, `<`, `>`, `\n`). Ensure the resolved path remains inside `REPO_ROOT`.
+- **`--since` / `--until`**: Validate format (e.g., date formats `YYYY-MM-DD`, relative times like `6months`, `2weeks`). Reject if containing shell metacharacters or command options starting with `-`.
+- **`--max-count` / `--limit`**: Must be strictly positive integers (`^[0-9]+$`). Reject any non-numeric strings.
+- **`--tracker`**: Must be strictly one of `gitlab`, `github`, `jira`, `auto`.
+
 **If the setup script is unavailable or fails**, resolve manually:
 
-1. `REPO_ROOT` — walk up from cwd to find `.adlc/`, or `git rev-parse --show-toplevel`, or `pwd`.
-2. `CHDR_DRAFTS_DIR` — `REPO_ROOT/.adlc/drafts/chdr`
+1. `REPO_ROOT` — walk up from cwd to find `.adlc/`, or `git rev-parse --show-toplevel`, or `pwd`. Verify resolved `REPO_ROOT` is an absolute directory and exists.
+2. `CHDR_DRAFTS_DIR` — `REPO_ROOT/.adlc/drafts/chdr`. Ensure path does not escape `REPO_ROOT`.
 3. `id_allocation` — report "slug" to enable title-based ID generation.
 4. `GIT_AVAILABLE` — `git rev-parse --is-inside-work-tree` (exit 0 = true).
 5. `TD_CONFIGURED` — true if `TEAM_AI_DIRECTIVES` resolves (used only to skip duplicate decisions already captured as CDRs).

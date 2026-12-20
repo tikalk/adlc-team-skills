@@ -182,7 +182,14 @@ ADLC_DIRS_CREATED=$(create_adlc_structure "$ADLC_DIR")
 # Check .gitignore rules
 GITIGNORE_RULES_MISSING=$(check_gitignore_rules)
 
-# Discover child repos
+# Source shared security library if available
+SECURITY_SH="${PROJECT_ROOT}/skills/common/scripts/bash/security.sh"
+if [[ -f "$SECURITY_SH" ]]; then
+  # shellcheck disable=SC1090
+  . "$SECURITY_SH"
+fi
+
+# Discover child repos (hardened with security validation)
 CHILD_REPO_NAMES=$(discover_child_repos "$PROJECT_ROOT")
 
 # Build child repo JSON array (records built with jq -n so quotes,
@@ -193,7 +200,24 @@ CHILD_COUNT=0
 if [[ -n "$CHILD_REPO_NAMES" ]]; then
   while IFS= read -r repo_name; do
     [[ -z "$repo_name" ]] && continue
+
+    # Security: Validate child repo name is safe (no path traversal)
+    if declare -f is_safe_filename >/dev/null 2>&1; then
+      if ! is_safe_filename "$repo_name"; then
+        echo "[WARN] Skipping unsafe child repo name: $repo_name" >&2
+        continue
+      fi
+    fi
+
     repo_path="${PROJECT_ROOT}/${repo_name}"
+
+    # Security: Verify path is contained within PROJECT_ROOT
+    if declare -f resolve_safe_path >/dev/null 2>&1; then
+      if ! resolve_safe_path "$PROJECT_ROOT" "$repo_name" >/dev/null 2>&1; then
+        echo "[WARN] Skipping repo path that escapes root: $repo_path" >&2
+        continue
+      fi
+    fi
     remote=$(get_remote_url "$repo_path")
     if is_submodule "$repo_name"; then submod="true"; else submod="false"; fi
     if is_tracked_in_parent "$repo_name"; then tracked="true"; else tracked="false"; fi

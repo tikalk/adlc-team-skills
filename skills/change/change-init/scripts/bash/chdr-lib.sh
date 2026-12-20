@@ -24,6 +24,25 @@ DOCS_ADLC_PRODUCT="${DOCS_ADLC_PRODUCT:-docs/adlc/product}"
 DOCS_ADLC_ARCHITECT="${DOCS_ADLC_ARCHITECT:-docs/adlc/architect}"
 ADLC_DRAFTS="${ADLC_DRAFTS:-.adlc/drafts}"
 
+# Source shared security library if available
+# SECURITY NOTE: is_safe_filename validates skill IDs and filenames to prevent
+# path traversal attacks. This function is inlined here (not sourced from another
+# skill) per the scripts-stay-skill-local scope rule.
+_is_safe_filename() {
+    local name="$1"
+    # Must be non-empty, not . or .., no path separators, no shell metacharacters,
+    # no .. traversal, not absolute path, and match safe character set
+    [[ -z "$name" ]] && return 1
+    [[ "$name" == "." || "$name" == ".." ]] && return 1
+    [[ "$name" == *"/"* || "$name" == *"\\"* ]] && return 1
+    [[ "$name" =~ ^[A-Za-z]: ]] && return 1
+    [[ "$name" =~ [\`\$\;\|\&\<\>\(\)] ]] && return 1
+    [[ "$name" == *".."* ]] && return 1
+    [[ "$name" == /* ]] && return 1
+    [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    return 0
+}
+
 # ============================================================================
 # Project root resolution
 # ============================================================================
@@ -304,6 +323,21 @@ get_chdr_by_id() {
     local chdr_id="$1"
     chdr_id="${chdr_id#ChDR-}"
     local scope="${2:-drafts}"
+
+    # Security: Validate chdr_id is a safe filename (no path traversal)
+    if declare -f _is_safe_filename >/dev/null 2>&1; then
+        if ! _is_safe_filename "$chdr_id"; then
+            echo "[ERROR] Invalid ChDR ID (contains path traversal): $1" >&2
+            return 1
+        fi
+    else
+        # Fallback: basic path traversal guard
+        case "$chdr_id" in *"/"*|.*)
+            echo "[ERROR] Invalid ChDR ID (contains path traversal): $1" >&2
+            return 1;;
+        esac
+    fi
+
     local chdr_dir="$REPO_ROOT/.adlc/$scope/chdr"
 
     local search_dirs=("$chdr_dir")

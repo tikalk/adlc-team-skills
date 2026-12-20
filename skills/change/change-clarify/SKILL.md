@@ -94,6 +94,12 @@ Run setup script:
 scripts/bash/setup-change-clarify.sh
 ```
 
+**Security: Path Validation**:
+1. Ensure `REPO_ROOT` resolves to an absolute directory and exists.
+2. Verify `.adlc/drafts/chdr/` resolves strictly inside `REPO_ROOT`.
+3. Reject any path containing `..` traversal sequences, null bytes, or shell metacharacters.
+4. When listing `ChDR-*.md` files, validate each filename is a safe plain filename before processing.
+
 Read all `{REPO_ROOT}/.adlc/drafts/chdr/ChDR-*.md` files and filter:
 
 - **Include**: `### Status: **Discovered**`, `### Status: **Proposed**`, or `### Status: **draft**`

@@ -92,12 +92,14 @@ Each ADR should have:
 
 1. **Run Prerequisites Script**:
    - Execute `scripts/bash/setup-architect.sh <action>` from repo root — never bare: the script needs an explicit action (`specify` for greenfield, `init` for brownfield, `clarify` to refine, `implement` to compile). With no action and no AD.md it defaults to `init`, not `specify`.
+   - **Security: Action Validation**: Before executing, validate `<action>` is strictly one of `specify`, `init`, `clarify`, `implement`. Reject any action containing shell metacharacters (`` ` ``, `$`, `;`, `|`, `&`, `(`, `)`, `<`, `>`, `\n`), path traversal (`..`, `/`), or null bytes.
    - Parse JSON for paths to memory files
    - Handle errors gracefully if files don't exist
 
 2. **Load ADR File**:
    - Read `{REPO_ROOT}/.adlc/drafts/adr/adr.md` for the ADR list
    - Read individual ADRs from `{REPO_ROOT}/.adlc/drafts/adr/ADR-{slug}.md`
+   - **Security: Path Confinement**: Verify `{REPO_ROOT}` resolves to an absolute path and all ADR paths resolve strictly inside `{REPO_ROOT}`. Reject if `ADR-{slug}.md` contains `..`, path separators, or resolves outside `{REPO_ROOT}` via symlinks.
    - Count total ADRs and identify status distribution
 
 3. **Load Constitution**:

@@ -35,7 +35,7 @@ Run the checks **in order** — stop at the first failure, fix, re-run:
 
 | # | Symptom area | Check (run it) | Green means |
 |---|---|---|---|
-| 1 | Not configured | `cat .adlc/init-options.json` | A `team_ai_directives` path that exists |
+| 1 | Not configured | `cat .adlc/init-options.json` (relative = from the project root) | A `team_ai_directives` path that exists |
 | 2 | Missing tool | `command -v jq` | jq on PATH (skills registry needs it) |
 | 3 | Broken handler | Invoke the `team-boot` skill | The directives index on stdout, wrapped in `EXTREMELY_IMPORTANT` |
 | 4 | Stale install | `pytest tests/unit/test_generated_artifacts_sync.py -q` (in the skills repo) or compare `skills/**/SKILL.md` vs installed skill names | Mirror matches source |

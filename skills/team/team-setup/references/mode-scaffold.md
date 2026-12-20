@@ -260,4 +260,4 @@ creating the real constitution.
 
 After scaffold, run the Post-Setup Configuration checklist in `SKILL.md` (details in `references/post-setup-agents.md` and `references/post-setup-mcp.md`).
 
-*On success: complete Post-Setup Configuration — write `team_ai_directives` to `.adlc/init-options.json`, run the health check (`SKILL.md`), check the `.gitignore` convention (Gitignore Convention Check, `SKILL.md`), inject `AGENTS.md` (`references/post-setup-agents.md`), install MCP config (`references/post-setup-mcp.md`).*
+*On success: complete Post-Setup Configuration — record `team_ai_directives` with `team-helpers.sh --wire <dir>` (PowerShell: `-Wire <dir>`; never write the key by hand, see `SKILL.md`, Where the path is stored), run the health check (`SKILL.md`), check the `.gitignore` convention (Gitignore Convention Check, `SKILL.md`), inject `AGENTS.md` (`references/post-setup-agents.md`), install MCP config (`references/post-setup-mcp.md`).*

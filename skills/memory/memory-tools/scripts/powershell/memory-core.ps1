@@ -53,8 +53,7 @@ function Test-McMemoryDirHasMarker {
     if ($Kind -eq 'canonical' -and (Test-Path -LiteralPath (Join-Path $MemDir 'subsystems.yml') -PathType Leaf)) {
         return $true
     }
-    $families = if ($Kind -eq 'canonical') { $script:McCanonicalFamilies } else { $script:McDecisionFamilies }
-    foreach ($fam in $families) {
+    foreach ($fam in $script:McCanonicalFamilies) {
         if ((Test-Path -LiteralPath (Join-Path $MemDir $fam) -PathType Container) -or
             (Test-Path -LiteralPath (Join-Path $MemDir "$fam.md") -PathType Leaf) -or
             (Test-Path -LiteralPath (Join-Path (Join-Path $MemDir $fam) "$fam.md") -PathType Leaf)) {

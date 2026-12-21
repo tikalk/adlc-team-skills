@@ -102,6 +102,248 @@ if [ -f "$AGENTS_FILE" ] && awk -v s="$CONTRACT_SENTINEL" '
   CONTRACT_IN_AGENTS=true
 fi
 
+# Unified memory-stats discovery (OKF v0.3 canonical docs/memory/ ->
+# docs/adlc/memory/ -> .adlc/memory/, case-insensitive ChDR prefixes,
+# sub-system folders, project CDRs, open-only pending drafts). Run early so
+# both Project CDR injection and Scope/Pending counts share one resolved root.
+_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+_MEMORY_STATS_SH=""
+for _cand in \
+  "${ADLC_MEMORY_STATS:-}" \
+  ".agents/skills/memory-tools/scripts/bash/memory-stats.sh" \
+  "${_REPO_ROOT:+$_REPO_ROOT/.agents/skills/memory-tools/scripts/bash/memory-stats.sh}" \
+  "${HOME:+$HOME/.agents/skills/memory-tools/scripts/bash/memory-stats.sh}"; do
+  if [ -n "$_cand" ] && [ -f "$_cand" ]; then
+    _MEMORY_STATS_SH="$_cand"
+    break
+  fi
+done
+_STATS_JSON=""
+_STATS_MEM_ROOT=""
+_USE_MEMORY_STATS=false
+if [ "$DOCS_MEMORY" = "docs/memory" ] && [ "$DOCS_ADLC_MEMORY" = "docs/adlc/memory" ] \
+   && [ -n "$_MEMORY_STATS_SH" ] && command -v jq >/dev/null 2>&1; then
+  _STATS_JSON=$(bash "$_MEMORY_STATS_SH" --cwd "$PWD" --directives "$TEAM_AI_DIRECTIVES" 2>/dev/null || true)
+  if [ -n "$_STATS_JSON" ] && printf '%s' "$_STATS_JSON" | jq -e '(.adrs | type == "number") and (.pdrs | type == "number") and (.chdrs | type == "number") and (.evals | type == "number") and (.pending_drafts | type == "object")' >/dev/null 2>&1; then
+    _USE_MEMORY_STATS=true
+    _STATS_MEM_ROOT=$(printf '%s' "$_STATS_JSON" | jq -r '.memory_root // empty' 2>/dev/null || true)
+  fi
+fi
+
+# Project memory root resolution for Project CDRs (docs/memory/ ->
+# docs/adlc/memory/ -> .adlc/memory/, with bounded workspace walk-up).
+_boot_dir_has_mem_marker() {
+  local mem_dir="$1"
+  local kind="$2"
+  [ -d "$mem_dir" ] || return 1
+  [ -f "$mem_dir/index.md" ] && return 0
+  if [ "$kind" = "canonical" ] && [ -f "$mem_dir/subsystems.yml" ]; then
+    return 0
+  fi
+  local fam
+  for fam in adr pdr chdr cdr; do
+    if [ -d "$mem_dir/$fam" ] || [ -f "$mem_dir/$fam.md" ] || [ -f "$mem_dir/$fam/$fam.md" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+_boot_is_workspace_root() {
+  [ -f "$1/.gitmodules" ] || [ -f "$1/.adlc/workspace.yml" ]
+}
+
+_boot_workspace_root_above() {
+  local cur="$1" parent
+  parent="$(dirname -- "$cur")"
+  while [ "$parent" != "$cur" ]; do
+    _boot_is_workspace_root "$parent" && return 0
+    cur="$parent"
+    parent="$(dirname -- "$cur")"
+  done
+  return 1
+}
+
+_boot_find_git_toplevel() {
+  local start="$1" top=""
+  if command -v git >/dev/null 2>&1; then
+    top="$(git -C "$start" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [ -n "$top" ] && [ -d "$top" ]; then
+      (cd -P "$top" 2>/dev/null && pwd -P)
+      return 0
+    fi
+  fi
+  local cur="$start" parent
+  while true; do
+    if [ -e "$cur/.git" ]; then
+      printf '%s\n' "$cur"
+      return 0
+    fi
+    parent="$(dirname -- "$cur")"
+    [ "$parent" = "$cur" ] && return 1
+    cur="$parent"
+  done
+}
+
+_boot_resolve_project_memory_root() {
+  if [ "$_USE_MEMORY_STATS" = "true" ] && [ -n "$_STATS_MEM_ROOT" ]; then
+    printf '%s\n' "$_STATS_MEM_ROOT"
+    return 0
+  fi
+  if _boot_dir_has_mem_marker "$DOCS_MEMORY" "canonical"; then
+    printf '%s\n' "$DOCS_MEMORY"
+    return 0
+  fi
+  if _boot_dir_has_mem_marker "$DOCS_ADLC_MEMORY" "transition"; then
+    printf '%s\n' "$DOCS_ADLC_MEMORY"
+    return 0
+  fi
+  if _boot_dir_has_mem_marker ".adlc/memory" "legacy"; then
+    printf '%s\n' ".adlc/memory"
+    return 0
+  fi
+  local cur toplevel parent
+  cur="$(cd -P . 2>/dev/null && pwd -P || pwd)"
+  toplevel="$(_boot_find_git_toplevel "$cur" || true)"
+  while true; do
+    if _boot_dir_has_mem_marker "$cur/docs/memory" "canonical"; then
+      printf '%s\n' "$cur/docs/memory"
+      return 0
+    fi
+    if _boot_dir_has_mem_marker "$cur/docs/adlc/memory" "transition"; then
+      printf '%s\n' "$cur/docs/adlc/memory"
+      return 0
+    fi
+    if _boot_dir_has_mem_marker "$cur/.adlc/memory" "legacy"; then
+      printf '%s\n' "$cur/.adlc/memory"
+      return 0
+    fi
+    if _boot_is_workspace_root "$cur"; then
+      return 0
+    fi
+    if [ -n "$toplevel" ] && [ "$cur" = "$toplevel" ] && ! _boot_workspace_root_above "$cur"; then
+      return 0
+    fi
+    parent="$(dirname -- "$cur")"
+    [ "$parent" = "$cur" ] && return 0
+    cur="$parent"
+  done
+}
+
+_PROJ_MEM_ROOT="$(_boot_resolve_project_memory_root || true)"
+[ "$_PROJ_MEM_ROOT" != "/" ] && _PROJ_MEM_ROOT="${_PROJ_MEM_ROOT%/}"
+_PROJ_MEM_DISPLAY="docs/memory"
+case "$_PROJ_MEM_ROOT" in
+  ""|docs/memory|*/docs/memory) _PROJ_MEM_DISPLAY="docs/memory" ;;
+  docs/adlc/memory|*/docs/adlc/memory) _PROJ_MEM_DISPLAY="docs/adlc/memory" ;;
+  .adlc/memory|*/.adlc/memory) _PROJ_MEM_DISPLAY=".adlc/memory" ;;
+  *) _PROJ_MEM_DISPLAY="$_PROJ_MEM_ROOT" ;;
+esac
+
+# Parse active Project CDRs from <memory_root>/cdr/cdr.md (stopping before
+# ## Archived / Deprecated and skipping ## Sub-System Topic Map).
+# Emits TSV: sub_system<TAB>id<TAB>use_when<TAB>stem
+_PROJ_CDR_ROWS=""
+PROJECT_CDR_COUNT=0
+_PROJ_SHADOW_KEYS=""
+PROJECT_CDR_HAS_TRIGGERS=""
+if [ -n "$_PROJ_MEM_ROOT" ] && [ -f "$_PROJ_MEM_ROOT/cdr/cdr.md" ]; then
+  _PROJ_CDR_ROWS=$(awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function split_md(line, cells,    s, n, i) {
+      s = trim(line)
+      if (substr(s, 1, 1) != "|") return 0
+      sub(/^\|/, "", s)
+      gsub(/\\\|/, "\037", s)
+      sub(/\|$/, "", s)
+      n = split(s, cells, "|")
+      for (i = 1; i <= n; i++) {
+        gsub(/\037/, "|", cells[i])
+        cells[i] = trim(cells[i])
+      }
+      return n
+    }
+    BEGIN {
+      split("deprecated superseded archived rejected obsolete withdrawn retired", a, " ")
+      for (i in a) ARCH[a[i]] = 1
+      seen_h2 = 0; in_active = 0; in_table = 0
+      c_id = 0; c_sub = 0; c_st = 0; c_uw = 0
+    }
+    {
+      line = $0; sub(/\r$/, "", line)
+      if (line ~ /^##[ \t]+/) {
+        h = line; sub(/^##[ \t]+/, "", h); h = tolower(trim(h))
+        seen_h2 = 1
+        if (h == "active") {
+          in_active = 1; in_table = 0; c_id = 0; c_sub = 0; c_st = 0; c_uw = 0; next
+        }
+        if (in_active || h ~ /^(archived|deprecated)/) exit
+        in_table = 0; c_id = 0; c_sub = 0; c_st = 0; c_uw = 0; next
+      }
+      if (!(in_active || !seen_h2)) next
+      st = trim(line)
+      if (substr(st, 1, 1) != "|") { in_table = 0; next }
+      nc = split_md(st, cells)
+      if (nc < 1) next
+      if (tolower(cells[1]) == "id") {
+        c_id = 1; c_sub = 0; c_st = 0; c_uw = 0
+        for (i = 1; i <= nc; i++) {
+          lh = tolower(cells[i])
+          if (lh == "sub-system" || lh == "subsystem" || lh == "sub_system") c_sub = i
+          else if (lh == "status") c_st = i
+          else if (lh == "use when" || lh == "use_when") c_uw = i
+        }
+        in_table = 1; next
+      }
+      if (cells[1] ~ /^[-:]+$/) next
+      if (!in_table || c_id == 0) next
+      raw_id = cells[c_id]
+      if (raw_id == "") next
+      if (c_st > 0 && c_st <= nc) {
+        if (tolower(cells[c_st]) in ARCH) next
+      }
+      rec_id = raw_id; link = ""
+      if (substr(raw_id, 1, 1) == "[" && index(raw_id, "](") > 0 && substr(raw_id, length(raw_id), 1) == ")") {
+        bp = index(raw_id, "](")
+        rec_id = trim(substr(raw_id, 2, bp - 2))
+        link = trim(substr(raw_id, bp + 2, length(raw_id) - bp - 2))
+      }
+      if (rec_id == "") next
+      sub_s = (c_sub > 0 && c_sub <= nc) ? cells[c_sub] : ""
+      if (sub_s == "" && link != "") {
+        tmp = link
+        sub(/^\/+/, "", tmp)
+        sub(/^cdr\//, "", tmp)
+        if (index(tmp, "/") > 0) sub_s = substr(tmp, 1, index(tmp, "/") - 1)
+      }
+      if (sub_s == "") sub_s = "general"
+      uw = (c_uw > 0 && c_uw <= nc) ? cells[c_uw] : ""
+      uw = trim(uw)
+      sub(/^[Uu]se [Ww]hen:?[ \t]+/, "", uw)
+      uw = trim(uw)
+      if (length(uw) > 120) uw = substr(uw, 1, 117) "..."
+      stem = rec_id
+      if (link != "") {
+        stem = link
+        sub(/^.*\//, "", stem)
+        sub(/\.md$/, "", stem)
+        if (stem == "") stem = rec_id
+      }
+      gsub(/\t/, " ", sub_s); gsub(/\t/, " ", rec_id); gsub(/\t/, " ", uw); gsub(/\t/, " ", stem)
+      printf "%s\t%s\t%s\t%s\n", sub_s, rec_id, uw, stem
+    }
+  ' "$_PROJ_MEM_ROOT/cdr/cdr.md" 2>/dev/null || true)
+  if [ -n "$_PROJ_CDR_ROWS" ]; then
+    PROJECT_CDR_COUNT=$(printf '%s\n' "$_PROJ_CDR_ROWS" | awk 'NF > 0 { c++ } END { print c + 0 }')
+    [[ "$PROJECT_CDR_COUNT" =~ ^[0-9]+$ ]] || PROJECT_CDR_COUNT=0
+    _PROJ_SHADOW_KEYS=$(printf '%s\n' "$_PROJ_CDR_ROWS" | awk -F'\t' '
+      $2 != "" { print tolower($2) }
+      $4 != "" && tolower($4) != tolower($2) { print tolower($4) }
+    ')
+    printf '%s\n' "$_PROJ_CDR_ROWS" | awk -F'\t' '$3 ~ /[^ \t]/ { f = 1 } END { exit !f }' && PROJECT_CDR_HAS_TRIGGERS=true
+  fi
+fi
+
 # CDR Index — count + topic map; rows load on demand (issue #36).
 # The topic map keeps semantic matching without the rows: every CDR's module
 # path, grouped by directory (rules/devops: helm_wrapper_charts (CDR-2026-016), …), so a task
@@ -128,15 +370,29 @@ _cdr_topic_map() { # stdin: "path[<TAB>id[<TAB>trigger]]" per line
   # A real CDR-YYYY-NNN ID is kept as a lookup handle; slug IDs
   # (rule-rules-…) only restate the path, so they are dropped.
   # Sort key = directory, then input order (CDR.md order) within it.
-  awk -F'\t' '
+  # Shadow keys passed via ENVIRON["_BOOT_SHADOW_KEYS"] (never awk -v).
+  _BOOT_SHADOW_KEYS="$_PROJ_SHADOW_KEYS" awk -F'\t' '
+    BEGIN {
+      sk = ENVIRON["_BOOT_SHADOW_KEYS"]
+      if (sk != "") {
+        ns = split(sk, sa, "\n")
+        for (si = 1; si <= ns; si++) if (sa[si] != "") SHADOW[sa[si]] = 1
+      }
+    }
     $1 != "" { path = $1; sub(/^context_modules\//, "", path); sub(/\.md$/, "", path)
-         n = split(path, p, "/"); name = p[n]
+         n = split(path, p, "/"); stem = p[n]; name = stem
          if ($2 ~ /^CDR-[0-9]+-[0-9]+$/) name = name " (" $2 ")"
          dir = ""
          for (i = 1; i < n; i++) dir = dir (i > 1 ? "/" : "") p[i]
-         t = $3; gsub(/^[ \t]+|[ \t]+$/, "", t)
-         sub(/^[Uu]se [Ww]hen:?[ \t]+/, "", t)
-         if (length(t) > 120) t = substr(t, 1, 117) "..."
+         is_sh = ((tolower($2) != "" && (tolower($2) in SHADOW)) || (tolower(stem) != "" && (tolower(stem) in SHADOW)))
+         if (is_sh) {
+           name = name " [shadowed by project CDR]"
+           t = ""
+         } else {
+           t = $3; gsub(/^[ \t]+|[ \t]+$/, "", t)
+           sub(/^[Uu]se [Ww]hen:?[ \t]+/, "", t)
+           if (length(t) > 120) t = substr(t, 1, 117) "..."
+         }
          if (!(dir in cnt)) order[++k] = dir
          m = ++cnt[dir]; nm[dir, m] = name; tr[dir, m] = t
          if (t != "") has[dir] = 1 }
@@ -152,23 +408,75 @@ _cdr_topic_map() { # stdin: "path[<TAB>id[<TAB>trigger]]" per line
   | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n \
   | awk -F'\t' '{ print (NF >= 3 ? $3 : "- " $1) }'
 }
+_project_cdr_topic_map() { # stdin: "sub_system<TAB>id<TAB>trigger<TAB>stem" per line
+  _BOOT_ORG_KEYS="$_ORG_CDR_KEYS" awk -F'\t' '
+    BEGIN {
+      ok = ENVIRON["_BOOT_ORG_KEYS"]
+      if (ok != "") {
+        no = split(ok, oa, "\n")
+        for (oi = 1; oi <= no; oi++) if (oa[oi] != "") ORG[oa[oi]] = 1
+      }
+    }
+    $1 != "" && $2 != "" {
+      d = $1; id = $2; t = $3; stem = $4
+      is_sh = ((tolower(id) != "" && (tolower(id) in ORG)) || (tolower(stem) != "" && (tolower(stem) in ORG)))
+      name = is_sh ? (id " [shadows org]") : id
+      if (!(d in cnt)) order[++k] = d
+      m = ++cnt[d]; nm[d, m] = name; tr[d, m] = t
+      if (t != "") has[d] = 1
+    }
+    END {
+      for (i = 1; i <= k; i++) {
+        d = order[i]
+        if (!(d in has)) {
+          line = ""
+          for (j = 1; j <= cnt[d]; j++) line = line (j > 1 ? ", " : "") nm[d, j]
+          print d ": " line "\t0"; continue
+        }
+        print d ":\t0"
+        for (j = 1; j <= cnt[d]; j++)
+          print d ":\t" j "\t  - " nm[d, j] (tr[d, j] != "" ? ": " tr[d, j] : "")
+      }
+    }' \
+  | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n \
+  | awk -F'\t' '{ print (NF >= 3 ? $3 : "- " $1) }'
+}
 echo "## CDR Index"
 CDR_TOPICS=""
 CDR_HAS_TRIGGERS=""
+_ORG_CDR_KEYS=""
 if [ -f "$TEAM_AI_DIRECTIVES/CDR.md" ]; then
-  CDR_COUNT=$(awk '/^\|/ && !/^\| *ID *\|/ && !/^\| *-+/{count++} END {print count+0}' "$TEAM_AI_DIRECTIVES/CDR.md" 2>/dev/null || true)
+  CDR_COUNT=$(awk '{ sub(/\r$/, "") } tolower($0) ~ /^##[ \t]+(archived|deprecated)/ { exit } /^\|/ && !/^\| *ID *\|/ && !/^\| *-+/{count++} END {print count+0}' "$TEAM_AI_DIRECTIVES/CDR.md" 2>/dev/null || true)
   [[ "$CDR_COUNT" =~ ^[0-9]+$ ]] || CDR_COUNT=0
   CDR_SOURCE="CDR.md"
   _cdr_rows=$(awk -F'|' '
+    { sub(/\r$/, "") }
+    tolower($0) ~ /^##[ \t]+(archived|deprecated)/ { exit }
     /^\| *ID *\|/ { uw = 0; for (i = 2; i < NF; i++) { h = $i; gsub(/^[ \t]+|[ \t]+$/, "", h); if (tolower(h) == "use when") uw = i }; next }
     /^\|/ && !/^\| *-+/ && NF >= 3 {gsub(/^[ \t]+|[ \t]+$/,"",$2); gsub(/^[ \t]+|[ \t]+$/,"",$3); if ($3 != "") print $3 "\t" $2 "\t" (uw && uw < NF ? $uw : "")}' "$TEAM_AI_DIRECTIVES/CDR.md" 2>/dev/null || true)
+  _ORG_CDR_KEYS=$(printf '%s\n' "$_cdr_rows" | awk -F'\t' '
+    $1 != "" {
+      p = $1; sub(/^context_modules\//, "", p); sub(/\.md$/, "", p); sub(/^.*\//, "", p)
+      if ($2 != "") print tolower($2)
+      if (p != "" && tolower(p) != tolower($2)) print tolower(p)
+    }')
   CDR_TOPICS=$(printf '%s\n' "$_cdr_rows" | _cdr_topic_map || true)
-  # Any non-empty trigger, top-level or in a directory, earns the header hint.
-  printf '%s\n' "$_cdr_rows" | awk -F'\t' '$3 ~ /[^ \t]/ { f = 1 } END { exit !f }' && CDR_HAS_TRIGGERS=true
+  # Any non-empty, non-shadowed trigger, top-level or in a directory, earns the header hint.
+  _BOOT_SHADOW_KEYS="$_PROJ_SHADOW_KEYS" awk -F'\t' '
+    BEGIN {
+      sk = ENVIRON["_BOOT_SHADOW_KEYS"]
+      if (sk != "") { ns = split(sk, sa, "\n"); for (si = 1; si <= ns; si++) if (sa[si] != "") SHADOW[sa[si]] = 1 }
+    }
+    $1 != "" && $3 ~ /[^ \t]/ {
+      p = $1; sub(/^context_modules\//, "", p); sub(/\.md$/, "", p); sub(/^.*\//, "", p)
+      if (!((tolower($2) != "" && (tolower($2) in SHADOW)) || (tolower(p) != "" && (tolower(p) in SHADOW)))) f = 1
+    }
+    END { exit !f }' <<< "$_cdr_rows" && CDR_HAS_TRIGGERS=true
 else
   # Fallback: per-dir index.md files (OKF §8), items "* [Title](rel/path.md) - desc"
   CDR_COUNT=0
   CDR_SOURCE=""
+  _cdr_fallback_paths=""
   for dir in rules personas examples; do
     idx="$TEAM_AI_DIRECTIVES/context_modules/$dir/index.md"
     if [ -f "$idx" ]; then
@@ -176,10 +484,12 @@ else
       case "$_n" in ''|*[!0-9]*) _n=0 ;; esac
       CDR_COUNT=$((CDR_COUNT + _n))
       CDR_SOURCE="index.md"
-      CDR_TOPICS="${CDR_TOPICS:+$CDR_TOPICS$'\n'}$(sed -n "s#^\* \[[^]]*\](\([^)]*\)).*#$dir/\1#p" "$idx" 2>/dev/null || true)"
+      _cdr_fallback_paths="${_cdr_fallback_paths:+$_cdr_fallback_paths$'\n'}$(sed -n "s#^\* \[[^]]*\](\([^)]*\)).*#$dir/\1#p" "$idx" 2>/dev/null || true)"
     fi
   done
-  CDR_TOPICS=$(printf '%s\n' "$CDR_TOPICS" | _cdr_topic_map || true)
+  _ORG_CDR_KEYS=$(printf '%s\n' "$_cdr_fallback_paths" | awk '
+    $0 != "" { p = $0; sub(/\.md$/, "", p); sub(/^.*\//, "", p); if (p != "") print tolower(p) }')
+  CDR_TOPICS=$(printf '%s\n' "$_cdr_fallback_paths" | _cdr_topic_map || true)
 fi
 if [ -n "$CDR_SOURCE" ]; then
   CDR_SCOPE="$CDR_COUNT"
@@ -197,6 +507,15 @@ else
   echo "**CDR index unavailable** (no CDR.md or context_modules/*/index.md under $TEAM_AI_DIRECTIVES) — run /team-diagnose. Do not treat this as zero CDRs."
 fi
 echo ""
+
+if [ "$PROJECT_CDR_COUNT" -gt 0 ]; then
+  echo "## Project CDR Index"
+  _pcdr_hint=""
+  [ "${PROJECT_CDR_HAS_TRIGGERS:-}" = true ] && _pcdr_hint=' Lines "<id>: text" say when to use that record.'
+  echo "_Total: $PROJECT_CDR_COUNT project CDRs available (local shadows global on matching ID)._ Read ${_PROJ_MEM_DISPLAY}/cdr/<sub-system>/<id>.md on demand.${_pcdr_hint}"
+  printf '%s\n' "$_PROJ_CDR_ROWS" | _project_cdr_topic_map || true
+  echo ""
+fi
 
 # Class Boots — on-demand record-class context + decision capture.
 # team-boot injects the always-relevant team context (constitution, CDR index,
@@ -216,7 +535,7 @@ echo "|--|--|--|--|"
 echo "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
 echo "| product-boot | PDR index (docs/memory/pdr/ + docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
 echo "| change-boot | ChDR index (docs/memory/chdr/ + docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
-echo "| team-levelup | CDR module bodies (team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
+echo "| team-levelup | CDR module bodies (docs/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
 echo "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |"
 echo ""
 echo "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/memory/ (or docs/adlc/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
@@ -238,31 +557,8 @@ echo ""
 echo "_Total: $SKILL_TOTAL skills available._"
 echo ""
 
-# Scope counts — accepted-record inventory per class. Prefer unified
-# memory-stats.sh (OKF v0.3 canonical docs/memory/ -> docs/adlc/memory/ ->
-# .adlc/memory/, case-insensitive ChDR prefixes, sub-system folders) when
-# memory-tools is installed; fall back to inline counters otherwise.
-_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-_MEMORY_STATS_SH=""
-for _cand in \
-  "${ADLC_MEMORY_STATS:-}" \
-  ".agents/skills/memory-tools/scripts/bash/memory-stats.sh" \
-  "${_REPO_ROOT:+$_REPO_ROOT/.agents/skills/memory-tools/scripts/bash/memory-stats.sh}" \
-  "${HOME:+$HOME/.agents/skills/memory-tools/scripts/bash/memory-stats.sh}"; do
-  if [ -n "$_cand" ] && [ -f "$_cand" ]; then
-    _MEMORY_STATS_SH="$_cand"
-    break
-  fi
-done
-_STATS_JSON=""
-_USE_MEMORY_STATS=false
-if [ -n "$_MEMORY_STATS_SH" ] && command -v jq >/dev/null 2>&1; then
-  _STATS_JSON=$(bash "$_MEMORY_STATS_SH" --cwd "$PWD" --directives "$TEAM_AI_DIRECTIVES" 2>/dev/null || true)
-  if [ -n "$_STATS_JSON" ] && printf '%s' "$_STATS_JSON" | jq -e '(.adrs | type == "number") and (.pdrs | type == "number") and (.chdrs | type == "number") and (.evals | type == "number") and (.pending_drafts | type == "object")' >/dev/null 2>&1; then
-    _USE_MEMORY_STATS=true
-  fi
-fi
-
+# Scope counts — accepted-record inventory per class (uses _STATS_JSON from
+# memory-stats.sh when available, else inline counters below).
 _count_records_in_dir() { # $1=dir $2=case-insensitive-glob
   if [ -d "$1" ]; then
     _c=$(find "$1" -type f -iname "$2" 2>/dev/null | wc -l || true)
@@ -341,21 +637,73 @@ fi
 # Pending-status set for local draft classes (ADR/PDR/ChDR/Eval): a draft
 # counts when it carries an undecided workflow status — proposed,
 # discovered, draft, captured or clarified. Files with NO status line stay
-# silent (pinned by test_boot_pending_decisions_consolidated_table). Shape-
-# tolerant: case-insensitive (-i at call sites), space/star tolerant after
-# the colon, so real-world shapes like `status: Proposed` and
-# `- **Status:** Proposed` count. (ChDR once matched Discovered while
-# ADR/PDR did not; extended captured|clarified closes the same drift class
-# that hit CDR counting.)
-PENDING_DRAFT_OPEN='status:[ *]*proposed\|status:[ *]*discovered\|status:[ *]*draft\|status:[ *]*captured\|status:[ *]*clarified'
-# Pending-unless-decided predicate for CDR drafts only (local + adlc
-# branch): kept in a variable so the two CDR sources cannot drift apart.
-# A CDR draft counts unless its status was decided — accepted or rejected
-# close it; raw, proposed, captured and clarified drafts all still owe
-# /team-levelup. `handed off` is NOT excluded: only the draft's clarify
-# skill (or an explicit user handoff) clears it, per the sweep rule at
-# session end.
-PENDING_DECISION_CLOSE='status:[ *]*accepted\|status:[ *]*rejected'
+# silent (pinned by test_boot_pending_decisions_consolidated_table).
+PENDING_DRAFT_OPEN_ERE='status:[ *]*(proposed|discovered|draft|captured|clarified)'
+
+_boot_is_skip_draft_name() {
+  local lname
+  lname="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$lname" in
+    adr.md|pdr.md|chdr.md|cdr.md|evals.md|index.md|log.md|memory.md|migration.md|readme.md) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Open-only CDR draft predicate (matches memory-stats.sh 100%):
+# Checks frontmatter status: first, else first status declaration line.
+# Counts ONLY open undecided statuses (proposed, draft, raw, captured,
+# clarified, discovered, pending, handed off) or status-less raw drafts;
+# excludes accepted/rejected/deferred/archived/deprecated/superseded/etc.
+_boot_is_open_cdr_draft_stream() {
+  awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function clean_val(s) {
+      s = trim(s)
+      sub(/[ \t]+#.*$/, "", s)
+      s = trim(s)
+      gsub(/^["\047*]+|["\047*]+$/, "", s)
+      return tolower(trim(s))
+    }
+    BEGIN {
+      split("proposed|draft|raw|captured|clarified|discovered|pending|handed off", o, "|")
+      for (i in o) OPEN[o[i]] = 1
+      n = 0
+    }
+    {
+      line = $0; sub(/\r$/, "", line)
+      if (NR == 1) sub(/^\xef\xbb\xbf/, "", line)
+      n++; L[n] = line
+    }
+    END {
+      has_fm = 0; fm_end = 0
+      if (n >= 2 && L[1] ~ /^---[ \t]*$/) {
+        for (i = 2; i <= n; i++) {
+          if (L[i] ~ /^(---|\.\.\.)[ \t]*$/) { has_fm = 1; fm_end = i; break }
+        }
+      }
+      found = 0; st = ""
+      if (has_fm) {
+        for (i = 2; i < fm_end; i++) {
+          if (tolower(L[i]) ~ /^[ \t]*status[ \t]*:/) {
+            v = L[i]; sub(/^[^:]*:/, "", v)
+            st = clean_val(v); found = 1; break
+          }
+        }
+      }
+      if (!found) {
+        start = has_fm ? (fm_end + 1) : 1
+        for (i = start; i <= n; i++) {
+          if (tolower(L[i]) ~ /^[ \t]*(#+[ \t]+|-[ \t]+)?(\*\*)?status(\*\*)?[ \t]*:/) {
+            v = L[i]; sub(/^[^:]*:/, "", v)
+            st = clean_val(v); found = 1; break
+          }
+        }
+      }
+      if (!found) exit 0
+      exit (st in OPEN ? 0 : 1)
+    }
+  '
+}
 
 # MCP Servers — names only (lean)
 echo "## MCP Servers"
@@ -364,7 +712,11 @@ jq -r '.mcpServers | keys[]' "$TEAM_AI_DIRECTIVES/.mcp.json" 2>/dev/null | while
 done || echo "(none)"
 echo ""
 
-SCOPE_LINE="_Scope: $CDR_SCOPE CDRs · $ADR_COUNT ADRs · $PDR_COUNT PDRs · $CHDR_COUNT ChDRs · $EVAL_COUNT evals · $SKILL_TOTAL skills"
+if [ "$PROJECT_CDR_COUNT" -gt 0 ]; then
+  SCOPE_LINE="_Scope: $CDR_SCOPE CDRs · $PROJECT_CDR_COUNT project CDRs · $ADR_COUNT ADRs · $PDR_COUNT PDRs · $CHDR_COUNT ChDRs · $EVAL_COUNT evals · $SKILL_TOTAL skills"
+else
+  SCOPE_LINE="_Scope: $CDR_SCOPE CDRs · $ADR_COUNT ADRs · $PDR_COUNT PDRs · $CHDR_COUNT ChDRs · $EVAL_COUNT evals · $SKILL_TOTAL skills"
+fi
 echo "Unloaded records fetch on demand; a failed fetch = \"unavailable — run /team-diagnose\", never an empty record set."
 echo ""
 if [ "$CONTRACT_IN_AGENTS" = "true" ]; then
@@ -464,13 +816,15 @@ PENDING_INLINE=""
 PENDING_CLASSES=0
 _add_pending_row() { # $1=class-dir $2=glob $3=type $4=clarify
   _count=0
-  if [ -d "${ADLC_DRAFTS:-.adlc/drafts}/$1" ]; then
-    # - xargs -r: no files means grep never runs (empty dir stays 0, no stray
-    #   error line); kept inside the `|| true` chain so `set -o pipefail`
-    #   never aborts the boot on an empty drafts dir. Positive match on
-    #   $PENDING_DRAFT_OPEN: files with no status line stay silent (pinned).
-    _count=$(find ${ADLC_DRAFTS:-.adlc/drafts}/$1 -maxdepth 1 -name "$2" -print0 2>/dev/null \
-      | xargs -0 -r grep -ril "$PENDING_DRAFT_OPEN" 2>/dev/null | wc -l || true); _count=$((_count))
+  local _ddir="${ADLC_DRAFTS:-.adlc/drafts}/$1" _f _base
+  if [ -d "$_ddir" ]; then
+    while IFS= read -r -d '' _f; do
+      _base="$(basename -- "$_f")"
+      _boot_is_skip_draft_name "$_base" && continue
+      if grep -Eiq "$PENDING_DRAFT_OPEN_ERE" "$_f" 2>/dev/null; then
+        _count=$((_count + 1))
+      fi
+    done < <(find "$_ddir" -maxdepth 1 -type f -iname "$2" -print0 2>/dev/null)
     if [ "$_count" -gt 0 ]; then
       PENDING_ROWS="${PENDING_ROWS}| — | ${_count} $3 draft(s) | $3 | .adlc/drafts/$1/ | pending | $4 |"$'\n'
       PENDING_INLINE="${PENDING_INLINE:+$PENDING_INLINE · }${_count} $3 draft(s) → $4"
@@ -501,16 +855,18 @@ else
   _add_pending_row pdr "*.md" PDR /product-clarify
   _add_pending_row chdr "*.md" ChDR /change-clarify
   _add_pending_row evals "*.md" Eval /evals-clarify
-  # Pending CDRs — local drafts PLUS adlc orphan branch in team-ai-directives
-  # (git storage, not files). Row emits whenever either source is non-zero.
+  # Pending CDRs — open local drafts PLUS unreviewed adlc orphan branch drafts
+  # in team-ai-directives (skipping index/meta files and closed statuses).
   PENDING_CDRS=0
   if [ -d "${ADLC_DRAFTS:-.adlc/drafts}/cdr" ]; then
-    # A CDR draft is pending unless it was decided (accepted/rejected): raw,
-    # proposed, captured and clarified drafts all still owe /team-levelup.
-    # Same $PENDING_DECISION_CLOSE predicate as every _add_pending_row class
-    # and the adlc-branch loop below — one dialect, three call sites.
-    # shellcheck disable=SC2086
-    _local_cdrs=$(grep -riL "$PENDING_DECISION_CLOSE" ${ADLC_DRAFTS:-.adlc/drafts}/cdr/*.md 2>/dev/null | wc -l || true); _local_cdrs=$((_local_cdrs))
+    _local_cdrs=0
+    while IFS= read -r -d '' _f; do
+      _base="$(basename -- "$_f")"
+      _boot_is_skip_draft_name "$_base" && continue
+      if _boot_is_open_cdr_draft_stream < "$_f"; then
+        _local_cdrs=$((_local_cdrs + 1))
+      fi
+    done < <(find "${ADLC_DRAFTS:-.adlc/drafts}/cdr" -maxdepth 1 -type f -iname '*.md' -print0 2>/dev/null)
     PENDING_CDRS=$((_local_cdrs))
   fi
   # `.git` may be a directory (plain clone) or a file (submodule/worktree
@@ -522,8 +878,8 @@ else
       # (command-substitution word-splitting silently dropped such files).
       while IFS= read -r -d '' _cdr_file; do
         case "$_cdr_file" in CDR-*.md) ;; *) continue ;; esac
-        # Same $PENDING_DECISION_CLOSE predicate as the local drafts above.
-        if ! git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$_cdr_file" 2>/dev/null | grep -iq "$PENDING_DECISION_CLOSE"; then
+        _cdr_body="$(git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$_cdr_file" 2>/dev/null || true)"
+        if printf '%s\n' "$_cdr_body" | _boot_is_open_cdr_draft_stream; then
           _branch_cdrs=$((_branch_cdrs + 1))
         fi
       done < <(git -C "$TEAM_AI_DIRECTIVES" ls-tree -z --name-only "adlc:drafts/cdr/" 2>/dev/null || true)

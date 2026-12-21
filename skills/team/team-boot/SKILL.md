@@ -27,8 +27,32 @@ is injected like any trigger). Routing recall is gated in CI (EVAL-018) when the
 the directives path comes from project config.
 
 team-boot injects only the **always-relevant, dynamic** layer: constitution
-titles, scope counts, the CDR topic map, the skills registry (every skill
-with its trigger), MCP servers, and pending decisions.
+titles, scope counts, the Org CDR topic map (`## CDR Index`), the Project CDR
+topic map (`## Project CDR Index` when active project CDRs exist), the skills
+registry (every skill with its trigger), MCP servers, and pending decisions.
+
+**Dual Org + Project CDR injection.** Org CDRs load from
+`team-ai-directives/CDR.md` (stopping before `## Archived / Deprecated`, with
+`context_modules/*/index.md` fallback). Project CDRs load from
+`<memory_root>/cdr/cdr.md`, resolved in canonical `docs/memory/cdr/cdr.md` →
+transition `docs/adlc/memory/cdr/cdr.md` → legacy `.adlc/memory/cdr/cdr.md`
+order (with bounded workspace-root walk-up when CWD has no local memory). The
+parser reads only the `## Active` table (skipping `## Sub-System Topic Map` and
+stopping before `## Archived / Deprecated` so archived or deprecated project
+CDRs are never injected), strips leading `"Use when "` from triggers to match
+Org CDR formatting, and emits a distinct `## Project CDR Index` section when
+active project CDRs exist. When a project CDR matches an Org CDR ID or module
+stem, the local project CDR shadows the global Org CDR without dropping
+unrelated Org CDRs (the shadowed Org entry is marked
+`[shadowed by project CDR]` with its overridden trigger suppressed, and the
+overriding project entry is marked `[shadows org]`).
+
+**Open-only pending CDR filtering.** Pending CDR counts scan `.adlc/drafts/cdr/`
+(and any legacy `adlc:drafts/cdr/` branch drafts) for open undecided drafts
+only, skipping index/meta files (`cdr.md`, `index.md`, `log.md`, `MEMORY.md`)
+and excluding closed statuses (`accepted`, `rejected`, `deferred`, `deprecated`,
+`superseded`, `archived`, `retired`, `stable`, `promoted`) in lockstep with
+`memory-stats`.
 
 **Lean shape (issue #36).** The static contract — Class Boots catalog, Team
 Context & Decisions format, Decision Capture rules, Proportionality Gate,
@@ -65,7 +89,7 @@ the event hook already ran — do nothing.
 | `architect-boot` | ADR index (`docs/memory/adr/` + `docs/adlc/memory/adr/` + legacy `.adlc/memory/adr/`) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest `/architect-specify` |
 | `product-boot` | PDR index (`docs/memory/pdr/` + `docs/adlc/memory/pdr/` + legacy `.adlc/memory/pdr/`) | product/feature questions, scope, personas, monetization | suggest `/product-specify` |
 | `change-boot` | ChDR index (`docs/memory/chdr/` + `docs/adlc/memory/chdr/chdr.md` + legacy `.adlc/memory/chdr.md`) | change-history rationale, reverts, issue-linked commits | suggest `/change-specify` (mining: `/change-init`) |
-| `team-levelup` | CDR module bodies (team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest `/team-levelup` |
+| `team-levelup` | CDR module bodies (`docs/memory/cdr/` + `team-ai-directives`) | session end; CDR descriptor match; reusable team pattern | suggest `/team-levelup` |
 | `tech-radar-boot` | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest `/architect-specify` |
 
 Invoke a class boot when a task or decision matches its row — invoke it at the
@@ -85,12 +109,13 @@ its section heading + the searched line only — no table.
 The `session_start` and `session_compact` event hooks (declared in
 `.events.json`, wired by adlc-cli) run `scripts/bash/boot.sh` (POSIX) or
 `scripts/powershell/boot.ps1` (Windows), which reads `.adlc/init-options.json`,
-assembles the context block (constitution, CDR count + topic map,
-`.skills.json`, unified scope and pending-draft counts via `memory-tools`
-`memory-stats.{sh,ps1}` with inline `docs/memory/` → `docs/adlc/memory/` →
-`.adlc/memory/` fallback when `memory-tools` is absent, and — only without
-the AGENTS.md lean-contract sentinel — the static contract blocks), and outputs
-it to stdout. The plugin caches the result
+assembles the context block (constitution, Org CDR count + topic map, Project
+CDR topic map from `<memory_root>/cdr/cdr.md` when active project CDRs exist,
+`.skills.json`, unified scope and open-only pending-draft counts via
+`memory-tools` `memory-stats.{sh,ps1}` with inline `docs/memory/` →
+`docs/adlc/memory/` → `.adlc/memory/` fallback when `memory-tools` is absent,
+and — only without the AGENTS.md lean-contract sentinel — the static contract
+blocks), and outputs it to stdout. The plugin caches the result
 and pushes it into the system prompt on every step (idempotent — same
 cached content, no accumulation). The `session_compact` declaration makes
 post-compaction re-injection part of the contract: when a harness

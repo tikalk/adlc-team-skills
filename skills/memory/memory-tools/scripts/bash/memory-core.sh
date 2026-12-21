@@ -60,11 +60,7 @@ _mc_dir_has_marker() {
     return 0
   fi
   local fam
-  local families="adr pdr chdr"
-  if [ "$kind" = "canonical" ]; then
-    families="adr pdr chdr cdr"
-  fi
-  for fam in $families; do
+  for fam in adr pdr chdr cdr; do
     if [ -d "$mem_dir/$fam" ] || [ -f "$mem_dir/$fam.md" ] || [ -f "$mem_dir/$fam/$fam.md" ]; then
       return 0
     fi

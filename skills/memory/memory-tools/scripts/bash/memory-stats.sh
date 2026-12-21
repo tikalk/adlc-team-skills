@@ -45,7 +45,7 @@ _is_skip_draft_name() {
   local lname
   lname="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   case "$lname" in
-    adr.md|pdr.md|chdr.md|cdr.md|evals.md|index.md|log.md|memory.md) return 0 ;;
+    adr.md|pdr.md|chdr.md|cdr.md|evals.md|index.md|log.md|memory.md|migration.md|readme.md) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -113,6 +113,8 @@ _count_org_cdrs() {
   if [ -f "$dir/CDR.md" ]; then
     awk '
       BEGIN { c = 0 }
+      { sub(/\r$/, "") }
+      tolower($0) ~ /^##[ \t]+(archived|deprecated)/ { exit }
       /^\|/ {
         if ($0 ~ /^\|[ \t]*ID[ \t]*\|/ || $0 ~ /^\|[ \t]*-+/) next
         c++
@@ -130,6 +132,171 @@ _count_org_cdrs() {
     fi
   done
   echo "$total"
+}
+
+_is_archived_cdr_file() {
+  local f="$1"
+  awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function clean(s) {
+      s = trim(s)
+      sub(/[ \t]+#.*$/, "", s)
+      s = trim(s)
+      gsub(/^["\047*]+|["\047*]+$/, "", s)
+      return tolower(trim(s))
+    }
+    BEGIN {
+      split("deprecated superseded archived rejected obsolete withdrawn retired", a, " ")
+      for (i in a) ARCH[a[i]] = 1
+      in_fm = 0; done_fm = 0; arch = 0
+    }
+    { sub(/\r$/, ""); if (NR == 1) sub(/^\xef\xbb\xbf/, "") }
+    NR == 1 && /^---[ \t]*$/ { in_fm = 1; next }
+    in_fm && /^(---|\.\.\.)[ \t]*$/ { in_fm = 0; done_fm = 1; exit }
+    in_fm {
+      if ($0 ~ /^[ \t]*status[ \t]*:/) {
+        v = $0; sub(/^[ \t]*status[ \t]*:/, "", v)
+        if (clean(v) in ARCH) arch = 1
+      } else if ($0 ~ /^[ \t]*superseded[_-]by[ \t]*:/) {
+        v = $0; sub(/^[ \t]*superseded[_-]by[ \t]*:/, "", v)
+        cv = clean(v)
+        if (cv != "" && cv != "null" && cv != "~") arch = 1
+      }
+    }
+    END { exit (arch ? 0 : 1) }
+  ' "$f" 2>/dev/null
+}
+
+_count_project_cdrs() {
+  local mem_root="$1"
+  if [ -z "$mem_root" ]; then
+    echo 0
+    return
+  fi
+  local idx="$mem_root/cdr/cdr.md"
+  if [ -f "$idx" ]; then
+    awk '
+      function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+      function split_md(line, cells,    s, n, i) {
+        s = trim(line)
+        if (substr(s, 1, 1) != "|") return 0
+        sub(/^\|/, "", s)
+        gsub(/\\\|/, "\037", s)
+        sub(/\|$/, "", s)
+        n = split(s, cells, "|")
+        for (i = 1; i <= n; i++) {
+          gsub(/\037/, "|", cells[i])
+          cells[i] = trim(cells[i])
+        }
+        return n
+      }
+      BEGIN {
+        split("deprecated superseded archived rejected obsolete withdrawn retired", a, " ")
+        for (i in a) ARCH[a[i]] = 1
+        seen_h2 = 0; in_active = 0; in_table = 0; c_id = 0; c_st = 0; cnt = 0
+      }
+      {
+        line = $0; sub(/\r$/, "", line)
+        if (line ~ /^##[ \t]+/) {
+          h = line; sub(/^##[ \t]+/, "", h); h = tolower(trim(h))
+          seen_h2 = 1
+          if (h == "active") { in_active = 1; in_table = 0; c_id = 0; c_st = 0; next }
+          if (in_active || h ~ /^(archived|deprecated)/) exit
+          in_table = 0; c_id = 0; c_st = 0; next
+        }
+        if (!(in_active || !seen_h2)) next
+        st = trim(line)
+        if (substr(st, 1, 1) != "|") { in_table = 0; next }
+        nc = split_md(st, cells)
+        if (nc < 1) next
+        if (tolower(cells[1]) == "id") {
+          c_id = 1; c_st = 0
+          for (i = 1; i <= nc; i++) {
+            if (tolower(cells[i]) == "status") c_st = i
+          }
+          in_table = 1; next
+        }
+        if (cells[1] ~ /^[-:]+$/) next
+        if (!in_table || c_id == 0) next
+        if (cells[c_id] == "") next
+        if (c_st > 0 && c_st <= nc) {
+          sv = tolower(cells[c_st])
+          if (sv in ARCH) next
+        }
+        cnt++
+      }
+      END { print cnt + 0 }
+    ' "$idx"
+    return
+  fi
+  if [ ! -d "$mem_root/cdr" ]; then
+    echo 0
+    return
+  fi
+  local count=0 f base lname
+  while IFS= read -r -d '' f; do
+    base="$(basename -- "$f")"
+    lname="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
+    case "$lname" in
+      cdr-*.md)
+        if ! _is_archived_cdr_file "$f"; then
+          count=$((count + 1))
+        fi
+        ;;
+    esac
+  done < <(find "$mem_root/cdr" -type f -print0 2>/dev/null)
+  echo "$count"
+}
+
+_is_open_cdr_draft_stream() {
+  awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function clean_val(s) {
+      s = trim(s)
+      sub(/[ \t]+#.*$/, "", s)
+      s = trim(s)
+      gsub(/^["\047*]+|["\047*]+$/, "", s)
+      return tolower(trim(s))
+    }
+    BEGIN {
+      split("proposed|draft|raw|captured|clarified|discovered|pending|handed off", o, "|")
+      for (i in o) OPEN[o[i]] = 1
+      n = 0
+    }
+    {
+      line = $0; sub(/\r$/, "", line)
+      if (NR == 1) sub(/^\xef\xbb\xbf/, "", line)
+      n++; L[n] = line
+    }
+    END {
+      has_fm = 0; fm_end = 0
+      if (n >= 2 && L[1] ~ /^---[ \t]*$/) {
+        for (i = 2; i <= n; i++) {
+          if (L[i] ~ /^(---|\.\.\.)[ \t]*$/) { has_fm = 1; fm_end = i; break }
+        }
+      }
+      found = 0; st = ""
+      if (has_fm) {
+        for (i = 2; i < fm_end; i++) {
+          if (tolower(L[i]) ~ /^[ \t]*status[ \t]*:/) {
+            v = L[i]; sub(/^[^:]*:/, "", v)
+            st = clean_val(v); found = 1; break
+          }
+        }
+      }
+      if (!found) {
+        start = has_fm ? (fm_end + 1) : 1
+        for (i = start; i <= n; i++) {
+          if (tolower(L[i]) ~ /^[ \t]*(#+[ \t]+|-[ \t]+)?(\*\*)?status(\*\*)?[ \t]*:/) {
+            v = L[i]; sub(/^[^:]*:/, "", v)
+            st = clean_val(v); found = 1; break
+          }
+        }
+      }
+      if (!found) exit 0
+      exit (st in OPEN ? 0 : 1)
+    }
+  '
 }
 
 _count_pending_local_open() {
@@ -169,7 +336,7 @@ _count_pending_cdrs() {
       if _is_skip_draft_name "$base"; then
         continue
       fi
-      if ! grep -Eiq 'status:[ *]*(accepted|rejected)' "$f" 2>/dev/null; then
+      if _is_open_cdr_draft_stream < "$f"; then
         count=$((count + 1))
       fi
     done < <(find "$dir" -maxdepth 1 -type f -print0 2>/dev/null)
@@ -182,7 +349,7 @@ _count_pending_cdrs() {
         case "$fname" in
           CDR-*.md)
             body="$(git -C "$directives" show "adlc:drafts/cdr/$fname" 2>/dev/null || true)"
-            if ! printf '%s\n' "$body" | grep -Eiq 'status:[ *]*(accepted|rejected)'; then
+            if printf '%s\n' "$body" | _is_open_cdr_draft_stream; then
               count=$((count + 1))
             fi
             ;;
@@ -201,7 +368,7 @@ if [ -n "$MEMORY_ROOT" ]; then
   ADRS="$(_count_family_files "$MEMORY_ROOT/adr" "adr-")"
   PDRS="$(_count_family_files "$MEMORY_ROOT/pdr" "pdr-")"
   CHDRS="$(_count_chdrs "$MEMORY_ROOT")"
-  PROJECT_CDRS="$(_count_family_files "$MEMORY_ROOT/cdr" "cdr-")"
+  PROJECT_CDRS="$(_count_project_cdrs "$MEMORY_ROOT")"
 else
   ADRS=0
   PDRS=0

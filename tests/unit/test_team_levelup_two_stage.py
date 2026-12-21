@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).parents[2]
 LEVELUP_SH = ROOT / "skills/team/team-levelup/scripts/bash/team-levelup.sh"
@@ -584,3 +585,223 @@ def test_skill_md_documents_two_stage_okf_v03_workflow():
     assert "UPSTREAM_CANDIDATES" in text
     assert "OKF v0.3" in text
     assert ".adlc/drafts/cdr/" in text
+
+
+def _run_levelup(shell: str, args: list[str], cwd: Path, env: dict):
+    if shell == "sh":
+        cmd = ["bash", str(LEVELUP_SH), *args]
+    else:
+        cmd = ["pwsh", "-NoProfile", "-File", str(LEVELUP_PS1), *args]
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def test_promote_local_verifier_backslash_escaping_and_newline_rejection(tmp_path):
+    shells = ["sh"] + (["ps"] if shutil.which("pwsh") else [])
+    fixed_ts = "2026-12-21T12:00:00Z"
+    promoted_bytes = {}
+
+    for shell in shells:
+        repo = tmp_path / f"repo_{shell}"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "docs/memory/cdr/knowledge-plane").mkdir(parents=True)
+        draft_dir = repo / ".adlc/drafts/cdr"
+        draft_dir.mkdir(parents=True)
+
+        # 1. Backslash like \n inside verifier must NOT be expanded by awk -v or unescaped
+        d_bs = draft_dir / "CDR-backslash-verifier.md"
+        d_bs.write_text('---\ntype: CDR\ntitle: "Backslash"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+        r_bs = _run_levelup(
+            shell,
+            ["--promote-local", str(d_bs), "--sub-system", "knowledge-plane",
+             "--scope", "project", "--verifier", r"human:corp\nick"],
+            cwd=repo, env=_clean_env(tmp_path, {"ADLC_NOW_UTC": fixed_ts}),
+        )
+        assert r_bs.returncode == 0, f"{shell}: {r_bs.stderr}"
+        promoted_bs = repo / "docs/memory/cdr/knowledge-plane/CDR-backslash-verifier.md"
+        raw_bs = promoted_bs.read_text(encoding="utf-8")
+        promoted_bytes[shell] = promoted_bs.read_bytes()
+        fm_bs = yaml.safe_load(raw_bs.split("---", 2)[1])
+        assert fm_bs["verified"][0]["by"] == r"human:corp\nick"
+
+        # 2. Double quote inside verifier must be escaped and round-trip via YAML
+        d_q = draft_dir / "CDR-quote-verifier.md"
+        d_q.write_text('---\ntype: CDR\ntitle: "Quote"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+        r_q = _run_levelup(
+            shell,
+            ["--promote-local", str(d_q), "--sub-system", "knowledge-plane",
+             "--scope", "project", "--verifier", 'human:a"b'],
+            cwd=repo, env=_clean_env(tmp_path, {"ADLC_NOW_UTC": fixed_ts}),
+        )
+        assert r_q.returncode == 0, f"{shell}: {r_q.stderr}"
+        fm_q = yaml.safe_load(
+            (repo / "docs/memory/cdr/knowledge-plane/CDR-quote-verifier.md")
+            .read_text(encoding="utf-8").split("---", 2)[1]
+        )
+        assert fm_q["verified"][0]["by"] == 'human:a"b'
+
+        # 3. Actual CR / LF in --verifier must be rejected BEFORE modifying files
+        for label, bad_ver in [("lf", "human:ok\ninjected: true"), ("cr", "human:ok\rinjected: true")]:
+            d_bad = draft_dir / f"CDR-bad-{label}.md"
+            d_bad.write_text('---\ntype: CDR\ntitle: "Bad"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+            r_bad = _run_levelup(
+                shell,
+                ["--promote-local", str(d_bad), "--sub-system", "knowledge-plane",
+                 "--scope", "project", "--verifier", bad_ver],
+                cwd=repo, env=_clean_env(tmp_path, {"ADLC_NOW_UTC": fixed_ts}),
+            )
+            assert r_bad.returncode != 0, f"{shell} accepted {label} in --verifier"
+            assert "verifier" in r_bad.stderr.lower() or "newline" in r_bad.stderr.lower()
+            assert d_bad.exists(), f"{shell} removed draft despite rejecting bad --verifier"
+            assert not (repo / "docs/memory/cdr/knowledge-plane" / d_bad.name).exists()
+
+        # 4. Actual LF / CR in ADLC_NOW_UTC must also be rejected BEFORE modifying files
+        d_ts = draft_dir / "CDR-bad-ts.md"
+        d_ts.write_text('---\ntype: CDR\ntitle: "Bad TS"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+        r_ts = _run_levelup(
+            shell,
+            ["--promote-local", str(d_ts), "--sub-system", "knowledge-plane",
+             "--scope", "project", "--verifier", "human:lior"],
+            cwd=repo, env=_clean_env(tmp_path, {"ADLC_NOW_UTC": "2026-12-21T12:00:00Z\ninjected: true"}),
+        )
+        assert r_ts.returncode != 0, f"{shell} accepted newline in ADLC_NOW_UTC"
+        assert "adlc_now_utc" in r_ts.stderr.lower() or "newline" in r_ts.stderr.lower()
+        assert d_ts.exists()
+        assert not (repo / "docs/memory/cdr/knowledge-plane/CDR-bad-ts.md").exists()
+
+    if "ps" in promoted_bytes:
+        assert promoted_bytes["sh"] == promoted_bytes["ps"]
+
+
+def test_promote_local_missing_flag_value_errors_cleanly(tmp_path):
+    shells = ["sh"] + (["ps"] if shutil.which("pwsh") else [])
+    (tmp_path / ".git").mkdir()
+    draft = tmp_path / ".adlc/drafts/cdr/CDR-missing-flag-val.md"
+    draft.parent.mkdir(parents=True)
+    draft.write_text('---\ntype: CDR\ntitle: "Missing Val"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+
+    cases = [
+        ["--promote-local", str(draft), "--sub-system", "core", "--scope", "project", "--verifier"],
+        ["--promote-local", str(draft), "--scope", "project", "--sub-system"],
+        ["--promote-local", str(draft), "--sub-system", "core", "--scope"],
+        ["--promote-local", "--sub-system", "core", "--scope", "project", "--draft"],
+    ]
+
+    for shell in shells:
+        for args in cases:
+            r = _run_levelup(shell, args, cwd=tmp_path, env=_clean_env(tmp_path))
+            assert r.returncode == 2, f"{shell} {args}: expected rc=2, got {r.returncode}, stderr={r.stderr!r}"
+            assert "requires a value" in r.stderr.lower(), f"{shell} {args}: expected explicit stderr, got {r.stderr!r}"
+            assert draft.exists()
+
+
+def test_promote_local_subsystems_yml_flow_maps(tmp_path):
+    shells = ["sh"] + (["ps"] if shutil.which("pwsh") else [])
+
+    for shell in shells:
+        # 1. Block list of OKF v0.3 flow-map entries (name / slug / id)
+        repo = tmp_path / f"flow_{shell}"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "docs/memory").mkdir(parents=True)
+        (repo / "docs/memory/subsystems.yml").write_text(
+            'subsystems:\n'
+            '  - { name: knowledge-plane, description: "KP, core" }\n'
+            '  - { slug: "platform-ops", description: "Ops" }\n'
+            '  - { id: runtime-core, description: "Runtime: v1" }\n',
+            encoding="utf-8",
+        )
+        draft_dir = repo / ".adlc/drafts/cdr"
+        draft_dir.mkdir(parents=True)
+
+        for sub in ("knowledge-plane", "platform-ops", "runtime-core"):
+            d = draft_dir / f"CDR-flow-{sub}.md"
+            d.write_text(f'---\ntype: CDR\ntitle: "Flow {sub}"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+            r = _run_levelup(
+                shell,
+                ["--promote-local", str(d), "--sub-system", sub, "--scope", "project"],
+                cwd=repo, env=_clean_env(tmp_path),
+            )
+            assert r.returncode == 0, f"{shell} rejected valid flow-map sub-system {sub}: {r.stderr}"
+            assert (repo / f"docs/memory/cdr/{sub}/CDR-flow-{sub}.md").is_file()
+
+        # Undeclared sub-system must still fail
+        d_bad = draft_dir / "CDR-flow-bad.md"
+        d_bad.write_text('---\ntype: CDR\ntitle: "Bad"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+        r_bad = _run_levelup(
+            shell,
+            ["--promote-local", str(d_bad), "--sub-system", "not-declared", "--scope", "project"],
+            cwd=repo, env=_clean_env(tmp_path),
+        )
+        assert r_bad.returncode != 0
+        assert "sub-system" in r_bad.stderr.lower()
+
+        # 2. Inline flow list containing flow maps
+        repo2 = tmp_path / f"inline_flow_{shell}"
+        (repo2 / ".git").mkdir(parents=True)
+        (repo2 / "docs/memory").mkdir(parents=True)
+        (repo2 / "docs/memory/subsystems.yml").write_text(
+            'subsystems: [ { name: knowledge-plane, description: "A, B" }, core ]\n',
+            encoding="utf-8",
+        )
+        d2 = repo2 / ".adlc/drafts/cdr/CDR-inline-flow.md"
+        d2.parent.mkdir(parents=True)
+        d2.write_text('---\ntype: CDR\ntitle: "Inline Flow"\nstatus: proposed\n---\nBody.\n', encoding="utf-8")
+        r2 = _run_levelup(
+            shell,
+            ["--promote-local", str(d2), "--sub-system", "knowledge-plane", "--scope", "project"],
+            cwd=repo2, env=_clean_env(tmp_path),
+        )
+        assert r2.returncode == 0, f"{shell} rejected inline flow-map sub-system: {r2.stderr}"
+
+
+def test_list_upstream_trailing_slash_and_dot_prefixed_ancestor_paths(tmp_path):
+    # Repo sits inside a dot-prefixed ancestor directory (e.g., .adlc/worktrees/...)
+    wt_repo = tmp_path / ".adlc/worktrees/wt-repo"
+    (wt_repo / ".git").mkdir(parents=True)
+    cdr_dir = wt_repo / "docs/memory/cdr"
+    (cdr_dir / "knowledge-plane").mkdir(parents=True)
+    (cdr_dir / "knowledge-plane/CDR-inside-worktree.md").write_text(
+        '---\ntype: CDR\ntitle: "Inside Worktree"\nstatus: stable\n'
+        'x-adlc-sub-system: knowledge-plane\nx-adlc-scope: org-candidate\n---\nBody.\n',
+        encoding="utf-8",
+    )
+    # Truly hidden directory INSIDE cdr_dir must still be skipped
+    (cdr_dir / ".hidden").mkdir(parents=True)
+    (cdr_dir / ".hidden/CDR-hidden.md").write_text(
+        '---\ntype: CDR\ntitle: "Hidden"\nstatus: stable\n'
+        'x-adlc-sub-system: knowledge-plane\nx-adlc-scope: org-candidate\n---\nBody.\n',
+        encoding="utf-8",
+    )
+
+    env_trailing_root = _clean_env(tmp_path, {"PROJECT_ROOT": f"{wt_repo}/"})
+
+    # 1. Bash: direct calls with trailing slash, relative path, and trailing-slash PROJECT_ROOT
+    for arg in (f"{cdr_dir}/", "docs/memory/cdr", "./docs/memory/cdr/"):
+        r_sh = subprocess.run(
+            ["bash", "-e", "-c", f'source "{HELPERS_SH}"; list_upstream_candidates "{arg}"'],
+            cwd=wt_repo, env=env_trailing_root, capture_output=True, text=True,
+        )
+        assert r_sh.returncode == 0, r_sh.stderr
+        items = json.loads(r_sh.stdout)
+        assert [i["id"] for i in items] == ["CDR-inside-worktree"], f"bash arg={arg!r} got {items}"
+        assert items[0]["path"] == "docs/memory/cdr/knowledge-plane/CDR-inside-worktree.md"
+
+    # 2. Bash CLI --list-upstream inside dot-prefixed ancestor with trailing-slash PROJECT_ROOT
+    r_cli_sh = _run_levelup("sh", ["--list-upstream"], cwd=wt_repo, env=env_trailing_root)
+    assert r_cli_sh.returncode == 0, r_cli_sh.stderr
+    assert [i["id"] for i in json.loads(r_cli_sh.stdout)] == ["CDR-inside-worktree"]
+
+    # 3. PowerShell parity for all the same trailing-slash / relative / dot-prefixed cases
+    if shutil.which("pwsh"):
+        for arg in (f"{cdr_dir}/", "docs/memory/cdr", "./docs/memory/cdr/"):
+            r_ps = subprocess.run(
+                ["pwsh", "-NoProfile", "-Command", f'. "{HELPERS_PS1}"; Get-UpstreamCandidatesJson -CdrDir "{arg}"'],
+                cwd=wt_repo, env=env_trailing_root, capture_output=True, text=True,
+            )
+            assert r_ps.returncode == 0, r_ps.stderr
+            items = json.loads(r_ps.stdout)
+            assert [i["id"] for i in items] == ["CDR-inside-worktree"], f"ps arg={arg!r} got {items}"
+            assert items[0]["path"] == "docs/memory/cdr/knowledge-plane/CDR-inside-worktree.md"
+
+        r_cli_ps = _run_levelup("ps", ["--list-upstream"], cwd=wt_repo, env=env_trailing_root)
+        assert r_cli_ps.returncode == 0, r_cli_ps.stderr
+        assert r_cli_ps.stdout == r_cli_sh.stdout

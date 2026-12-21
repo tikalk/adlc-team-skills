@@ -155,7 +155,9 @@ function Resolve-TlBaseDirs {
             $script:PROJECT_ROOT = if ($realCwd) { $realCwd } else { (Get-Location).Path }
         }
     } else {
-        $script:PROJECT_ROOT = $env:PROJECT_ROOT
+        $pr = $env:PROJECT_ROOT
+        if ($pr.Length -gt 1) { $pr = $pr.TrimEnd('/', '\') }
+        $script:PROJECT_ROOT = $pr
     }
 
     if (-not $env:BRANCH) {
@@ -522,6 +524,50 @@ function Split-TlFlowItems {
     return ,$parts.ToArray()
 }
 
+function Find-TlKeyColon {
+    param([string]$Text)
+    $inS = $false; $inD = $false; $db = 0; $dk = 0; $i = 0; $n = $Text.Length
+    while ($i -lt $n) {
+        $ch = $Text[$i]
+        if ($ch -eq '\' -and $inD) { $i += 2; continue }
+        if ($ch -eq "'" -and -not $inD) { $inS = -not $inS }
+        elseif ($ch -eq '"' -and -not $inS) { $inD = -not $inD }
+        elseif (-not $inS -and -not $inD) {
+            if ($ch -eq '{') { $db++ }
+            elseif ($ch -eq '}') { if ($db -gt 0) { $db-- } }
+            elseif ($ch -eq '[') { $dk++ }
+            elseif ($ch -eq ']') { if ($dk -gt 0) { $dk-- } }
+            elseif ($ch -eq ':' -and $db -eq 0 -and $dk -eq 0) {
+                if (($i + 1) -eq $n -or $Text[$i + 1] -eq ' ' -or $Text[$i + 1] -eq "`t") {
+                    return $i
+                }
+            }
+        }
+        $i++
+    }
+    return -1
+}
+
+function ConvertFrom-TlFlowMap {
+    param([string]$Raw)
+    $v = $Raw.Trim()
+    $map = @{}
+    if ($v.Length -lt 2 -or -not $v.StartsWith('{') -or -not $v.EndsWith('}')) { return $map }
+    $inner = $v.Substring(1, $v.Length - 2).Trim()
+    if (-not $inner) { return $map }
+    foreach ($entry in (Split-TlFlowItems $inner)) {
+        $e = $entry.Trim()
+        if (-not $e) { continue }
+        $ci = Find-TlKeyColon $e
+        if ($ci -eq -1) { $ci = $e.IndexOf(':') }
+        if ($ci -le 0) { continue }
+        $kr = Unquote-TlYamlScalar $e.Substring(0, $ci)
+        $vr = Unquote-TlYamlScalar $e.Substring($ci + 1)
+        $map[$kr] = $vr
+    }
+    return $map
+}
+
 function Get-TlSubsystems {
     param([string]$MemRoot)
     $subFile = Join-Path $MemRoot 'subsystems.yml'
@@ -534,6 +580,30 @@ function Get-TlSubsystems {
 
     $result = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $emitItem = {
+        param([string]$AdRaw)
+        $ad = $AdRaw.Trim()
+        if (-not $ad) { return }
+        if ($ad.StartsWith('{')) {
+            $fmap = ConvertFrom-TlFlowMap $ad
+            $nm = if ($fmap.ContainsKey('name') -and $fmap['name']) { $fmap['name'] }
+                  elseif ($fmap.ContainsKey('slug') -and $fmap['slug']) { $fmap['slug'] }
+                  elseif ($fmap.ContainsKey('id') -and $fmap['id']) { $fmap['id'] }
+                  else { '' }
+            if ($nm -and $seen.Add($nm)) { $result.Add($nm) }
+            return
+        }
+        $sc = Find-TlKeyColon $ad
+        if ($sc -gt 0) {
+            $sk = Unquote-TlYamlScalar $ad.Substring(0, $sc)
+            $sv = Unquote-TlYamlScalar $ad.Substring($sc + 1)
+            if (($sk -in @('name', 'slug', 'id')) -and $sv -and $seen.Add($sv)) { $result.Add($sv) }
+        } else {
+            $nm = Unquote-TlYamlScalar $ad
+            if ($nm -and $seen.Add($nm)) { $result.Add($nm) }
+        }
+    }
+
     $hasSub = $false; $inSub = $false; $isList = $false; $mapInd = -1
 
     foreach ($line in $lines) {
@@ -541,7 +611,7 @@ function Get-TlSubsystems {
         if (-not $rl.Trim()) { continue }
         $ci = Get-TlIndent $line
         $st = $rl.Substring($ci)
-        $cpos = $st.IndexOf(':')
+        $cpos = Find-TlKeyColon $st
 
         if ($ci -eq 0 -and $cpos -gt 0 -and (Unquote-TlYamlScalar $st.Substring(0, $cpos)) -eq 'subsystems') {
             $hasSub = $true
@@ -549,9 +619,8 @@ function Get-TlSubsystems {
             if ($vr.StartsWith('[') -and $vr.EndsWith(']')) {
                 $inner = $vr.Substring(1, $vr.Length - 2).Trim()
                 if ($inner) {
-                    foreach ($p in ($inner -split ',')) {
-                        $nm = Unquote-TlYamlScalar $p
-                        if ($nm -and $seen.Add($nm)) { $result.Add($nm) }
+                    foreach ($p in (Split-TlFlowItems $inner)) {
+                        & $emitItem $p
                     }
                 }
                 return $result.ToArray()
@@ -564,16 +633,7 @@ function Get-TlSubsystems {
             if ($ci -eq 0 -and -not $st.StartsWith('- ') -and $st -ne '-') { break }
             if ($st.StartsWith('- ')) {
                 $isList = $true
-                $ad = $st.Substring(2).Trim()
-                $sc = $ad.IndexOf(':')
-                if ($sc -gt 0 -and -not $ad.StartsWith('{')) {
-                    $sk = Unquote-TlYamlScalar $ad.Substring(0, $sc)
-                    $sv = Unquote-TlYamlScalar $ad.Substring($sc + 1)
-                    if (($sk -in @('name', 'slug', 'id')) -and $sv -and $seen.Add($sv)) { $result.Add($sv) }
-                } elseif ($ad) {
-                    $nm = Unquote-TlYamlScalar $ad
-                    if ($nm -and $seen.Add($nm)) { $result.Add($nm) }
-                }
+                & $emitItem $st.Substring(2)
             } elseif ($cpos -gt 0) {
                 $sk = Unquote-TlYamlScalar $st.Substring(0, $cpos)
                 $sv = Unquote-TlYamlScalar $st.Substring($cpos + 1)
@@ -594,8 +654,7 @@ function Get-TlSubsystems {
             $rl = Strip-TlYamlComment $line
             if (-not $rl.Trim() -or (Get-TlIndent $line) -ne 0) { continue }
             if ($rl.StartsWith('- ')) {
-                $nm = Unquote-TlYamlScalar $rl.Substring(2)
-                if ($nm -and $seen.Add($nm)) { $result.Add($nm) }
+                & $emitItem $rl.Substring(2)
             }
         }
     }
@@ -788,19 +847,35 @@ function Invoke-PromoteLocalCdr {
         $tok = [string]$CliArgs[$idx]
         switch ($tok) {
             { $_ -in @('--draft', '--promote-local') } {
-                $draftFile = if (($idx + 1) -lt $CliArgs.Count) { [string]$CliArgs[$idx + 1] } else { '' }
+                if (($idx + 1) -ge $CliArgs.Count) {
+                    [Console]::Error.WriteLine("ERROR: $tok requires a value")
+                    return 2
+                }
+                $draftFile = [string]$CliArgs[$idx + 1]
                 $idx += 2
             }
             '--sub-system' {
-                $subSystem = if (($idx + 1) -lt $CliArgs.Count) { [string]$CliArgs[$idx + 1] } else { '' }
+                if (($idx + 1) -ge $CliArgs.Count) {
+                    [Console]::Error.WriteLine("ERROR: $tok requires a value")
+                    return 2
+                }
+                $subSystem = [string]$CliArgs[$idx + 1]
                 $idx += 2
             }
             '--scope' {
-                $scope = if (($idx + 1) -lt $CliArgs.Count) { [string]$CliArgs[$idx + 1] } else { '' }
+                if (($idx + 1) -ge $CliArgs.Count) {
+                    [Console]::Error.WriteLine("ERROR: $tok requires a value")
+                    return 2
+                }
+                $scope = [string]$CliArgs[$idx + 1]
                 $idx += 2
             }
             '--verifier' {
-                $verifier = if (($idx + 1) -lt $CliArgs.Count) { [string]$CliArgs[$idx + 1] } else { '' }
+                if (($idx + 1) -ge $CliArgs.Count) {
+                    [Console]::Error.WriteLine("ERROR: $tok requires a value")
+                    return 2
+                }
+                $verifier = [string]$CliArgs[$idx + 1]
                 $idx += 2
             }
             default {
@@ -834,6 +909,15 @@ function Invoke-PromoteLocalCdr {
     if ($scope -cne 'project' -and $scope -cne 'org-candidate') {
         $dispScope = if ($scope) { $scope } else { 'empty' }
         [Console]::Error.WriteLine("ERROR: --scope must be 'project' or 'org-candidate' (got '$dispScope')")
+        return 1
+    }
+    if ($verifier -match '[\r\n]') {
+        [Console]::Error.WriteLine('ERROR: --verifier must not contain newline or carriage-return characters')
+        return 1
+    }
+    $nowUtc = if ($env:ADLC_NOW_UTC) { $env:ADLC_NOW_UTC } else { [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
+    if ($nowUtc -match '[\r\n]') {
+        [Console]::Error.WriteLine('ERROR: ADLC_NOW_UTC must not contain newline or carriage-return characters')
         return 1
     }
 
@@ -877,7 +961,6 @@ function Invoke-PromoteLocalCdr {
 
     $explicitVer = -not [string]::IsNullOrWhiteSpace($verifier)
     $effectiveVer = if ($explicitVer) { $verifier } else { 'process:team-levelup' }
-    $nowUtc = if ($env:ADLC_NOW_UTC) { $env:ADLC_NOW_UTC } else { [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
 
     $normalized = Format-NormalizedCdrContent -SrcFile $draftFile -SubSystem $subSystem -Scope $scope `
         -Verifier $effectiveVer -ExplicitVerifier $explicitVer -NowUtc $nowUtc
@@ -932,10 +1015,17 @@ function Get-UpstreamCandidates {
 
     $skipNames = @('index.md', 'cdr.md', 'log.md', 'memory.md', 'readme.md')
     $archStatuses = @('deprecated', 'superseded', 'archived', 'rejected', 'obsolete', 'withdrawn', 'retired')
-    $cdrDirNorm = $CdrDir.Replace('\', '/').TrimEnd('/')
-    $projRootNorm = $script:PROJECT_ROOT.Replace('\', '/').TrimEnd('/')
+    $cdrDirCanon = Resolve-TlRealDir $CdrDir
+    if (-not $cdrDirCanon) { return @() }
+    $cdrDirNorm = $cdrDirCanon.Replace('\', '/').TrimEnd('/')
+    $projRootCanon = if ($script:PROJECT_ROOT -and (Test-Path -LiteralPath $script:PROJECT_ROOT -PathType Container)) {
+        Resolve-TlRealDir $script:PROJECT_ROOT
+    } else {
+        $script:PROJECT_ROOT
+    }
+    $projRootNorm = if ($projRootCanon) { $projRootCanon.Replace('\', '/').TrimEnd('/') } else { '' }
 
-    $files = @(Get-ChildItem -LiteralPath $CdrDir -File -Recurse -Filter '*.md' -ErrorAction SilentlyContinue |
+    $files = @(Get-ChildItem -LiteralPath $cdrDirCanon -File -Recurse -Filter '*.md' -ErrorAction SilentlyContinue |
         ForEach-Object { $_.FullName.Replace('\', '/') })
     [System.Array]::Sort($files, [System.StringComparer]::Ordinal)
 

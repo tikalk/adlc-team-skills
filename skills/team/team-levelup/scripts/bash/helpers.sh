@@ -146,6 +146,8 @@ resolve_project_memory_root() {
 _tl_resolve_base_dirs() {
   if [[ -z "${PROJECT_ROOT:-}" ]]; then
     PROJECT_ROOT="$(_tl_find_git_toplevel "$PWD" || _tl_abs_dir "$PWD" || pwd)"
+  elif [[ "$PROJECT_ROOT" != "/" ]]; then
+    PROJECT_ROOT="${PROJECT_ROOT%/}"
   fi
   BRANCH="${BRANCH:-$(git branch --show-current 2>/dev/null || echo 'unknown')}"
   [[ -z "$BRANCH" ]] && BRANCH="unknown"
@@ -419,12 +421,91 @@ _tl_load_subsystems() {
       }
       return rtrim(line)
     }
+    function find_key_colon(s,    i, n, ch, in_s, in_d, db, dk, nxt) {
+      n = length(s); in_s = 0; in_d = 0; db = 0; dk = 0
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (ch == "\\" && in_d) { i++; continue }
+        if (ch == "\047" && !in_d) { in_s = !in_s }
+        else if (ch == "\"" && !in_s) { in_d = !in_d }
+        else if (!in_s && !in_d) {
+          if (ch == "{") db++
+          else if (ch == "}") { if (db > 0) db-- }
+          else if (ch == "[") dk++
+          else if (ch == "]") { if (dk > 0) dk-- }
+          else if (ch == ":" && db == 0 && dk == 0) {
+            if (i == n) return i
+            nxt = substr(s, i + 1, 1)
+            if (nxt == " " || nxt == "\t") return i
+          }
+        }
+      }
+      return 0
+    }
+    function split_top_level(s, out,    i, n, ch, in_s, in_d, db, dk, buf, cnt) {
+      delete out
+      n = length(s); in_s = 0; in_d = 0; db = 0; dk = 0; buf = ""; cnt = 0
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (ch == "\\" && in_d && i < n) { buf = buf ch substr(s, i + 1, 1); i++; continue }
+        if (ch == "\047" && !in_d) { in_s = !in_s; buf = buf ch }
+        else if (ch == "\"" && !in_s) { in_d = !in_d; buf = buf ch }
+        else if (!in_s && !in_d) {
+          if (ch == "{") { db++; buf = buf ch }
+          else if (ch == "}") { if (db > 0) db--; buf = buf ch }
+          else if (ch == "[") { dk++; buf = buf ch }
+          else if (ch == "]") { if (dk > 0) dk--; buf = buf ch }
+          else if (ch == "," && db == 0 && dk == 0) { cnt++; out[cnt] = buf; buf = "" }
+          else buf = buf ch
+        } else buf = buf ch
+      }
+      cnt++; out[cnt] = buf
+      return cnt
+    }
     function unquote(raw,    v, n) {
       v = trim(raw); n = length(v)
       if (n >= 2 && ((substr(v,1,1)=="\"" && substr(v,n,1)=="\"") || (substr(v,1,1)=="\047" && substr(v,n,1)=="\047"))) {
         return substr(v, 2, n - 2)
       }
       return v
+    }
+    function parse_flow_map(raw, map_out,    v, n, inner, parts, cnt, i, e, ci, kr, vr) {
+      delete map_out
+      v = trim(raw); n = length(v)
+      if (n < 2 || substr(v, 1, 1) != "{" || substr(v, n, 1) != "}") return 0
+      inner = trim(substr(v, 2, n - 2))
+      if (inner == "") return 1
+      cnt = split_top_level(inner, parts)
+      for (i = 1; i <= cnt; i++) {
+        e = trim(parts[i])
+        if (e == "") continue
+        ci = find_key_colon(e)
+        if (ci == 0) ci = index(e, ":")
+        if (ci == 0) continue
+        kr = unquote(substr(e, 1, ci - 1))
+        vr = unquote(substr(e, ci + 1))
+        map_out[kr] = vr
+      }
+      return 1
+    }
+    function emit_item(ad,    fmap, nm, sc, sk, sv) {
+      ad = trim(ad)
+      if (ad == "") return
+      if (substr(ad, 1, 1) == "{") {
+        parse_flow_map(ad, fmap)
+        nm = ("name" in fmap ? fmap["name"] : ("slug" in fmap ? fmap["slug"] : ("id" in fmap ? fmap["id"] : "")))
+        if (nm != "" && !(nm in SEEN)) { SEEN[nm] = 1; print nm }
+        return
+      }
+      sc = find_key_colon(ad)
+      if (sc > 0) {
+        sk = unquote(substr(ad, 1, sc - 1))
+        sv = unquote(substr(ad, sc + 1))
+        if ((sk == "name" || sk == "slug" || sk == "id") && sv != "" && !(sv in SEEN)) { SEEN[sv] = 1; print sv }
+      } else {
+        nm = unquote(ad)
+        if (nm != "" && !(nm in SEEN)) { SEEN[nm] = 1; print nm }
+      }
     }
     {
       line = $0; sub(/\r$/, "", line)
@@ -438,16 +519,15 @@ _tl_load_subsystems() {
         if (trim(rl) == "") continue
         ci = indent_of(L[i])
         st = substr(rl, ci + 1)
-        cpos = index(st, ":")
+        cpos = find_key_colon(st)
         if (ci == 0 && cpos > 0 && unquote(substr(st, 1, cpos - 1)) == "subsystems") {
           has_sub = 1
           vr = trim(substr(st, cpos + 1))
           if (substr(vr, 1, 1) == "[" && substr(vr, length(vr), 1) == "]") {
             inner = trim(substr(vr, 2, length(vr) - 2))
-            n = split(inner, parts, ",")
-            for (j = 1; j <= n; j++) {
-              nm = unquote(parts[j])
-              if (nm != "" && !(nm in SEEN)) { SEEN[nm] = 1; print nm }
+            if (inner != "") {
+              n = split_top_level(inner, parts)
+              for (j = 1; j <= n; j++) emit_item(parts[j])
             }
             exit 0
           }
@@ -458,16 +538,7 @@ _tl_load_subsystems() {
           if (ci == 0 && substr(st, 1, 2) != "- " && st != "-") break
           if (substr(st, 1, 2) == "- ") {
             is_list = 1
-            ad = trim(substr(st, 3))
-            sc = index(ad, ":")
-            if (sc > 0 && substr(ad, 1, 1) != "{") {
-              sk = unquote(substr(ad, 1, sc - 1))
-              sv = unquote(substr(ad, sc + 1))
-              if ((sk == "name" || sk == "slug" || sk == "id") && sv != "" && !(sv in SEEN)) { SEEN[sv] = 1; print sv }
-            } else if (ad != "") {
-              nm = unquote(ad)
-              if (nm != "" && !(nm in SEEN)) { SEEN[nm] = 1; print nm }
-            }
+            emit_item(substr(st, 3))
           } else if (cpos > 0) {
             sk = unquote(substr(st, 1, cpos - 1))
             sv = unquote(substr(st, cpos + 1))
@@ -487,8 +558,7 @@ _tl_load_subsystems() {
           rl = strip_comment(L[i])
           if (trim(rl) == "" || indent_of(L[i]) != 0) continue
           if (substr(rl, 1, 2) == "- ") {
-            nm = unquote(substr(rl, 3))
-            if (nm != "" && !(nm in SEEN)) { SEEN[nm] = 1; print nm }
+            emit_item(substr(rl, 3))
           }
         }
       }
@@ -519,12 +589,13 @@ _tl_normalize_cdr_frontmatter() {
   local has_explicit_verifier="$5"
   local now_utc="$6"
 
-  awk \
-    -v SUB="$sub_system" \
-    -v SCOPE="$scope" \
-    -v VER="$verifier" \
-    -v EXPLICIT_VER="$has_explicit_verifier" \
-    -v NOW="$now_utc" '
+  # Pass dynamic values via ENVIRON (never awk -v) so backslashes like \n are never expanded.
+  _TL_SUB="$sub_system" \
+  _TL_SCOPE="$scope" \
+  _TL_VER="$verifier" \
+  _TL_EXPLICIT_VER="$has_explicit_verifier" \
+  _TL_NOW="$now_utc" \
+  awk '
     function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
     function rtrim(s) { sub(/[ \t]+$/, "", s); return s }
     function trim(s)  { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -547,10 +618,14 @@ _tl_normalize_cdr_frontmatter() {
       }
       return rtrim(line)
     }
-    function yesc(s,    out) {
-      out = s
-      gsub(/\\/, "\\\\", out)
-      gsub(/"/, "\\\"", out)
+    function yesc(s,    i, n, c, out) {
+      n = length(s); out = ""
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") out = out "\\\\"
+        else if (c == "\"") out = out "\\\""
+        else out = out c
+      }
       return out
     }
     function split_flow_items(s, out,    i, n, ch, in_s, in_d, db, dk, buf, cnt) {
@@ -572,6 +647,13 @@ _tl_normalize_cdr_frontmatter() {
       }
       cnt++; out[cnt] = buf
       return cnt
+    }
+    BEGIN {
+      SUB = ENVIRON["_TL_SUB"]
+      SCOPE = ENVIRON["_TL_SCOPE"]
+      VER = ENVIRON["_TL_VER"]
+      EXPLICIT_VER = ENVIRON["_TL_EXPLICIT_VER"]
+      NOW = ENVIRON["_TL_NOW"]
     }
     {
       line = $0; sub(/\r$/, "", line)
@@ -709,19 +791,35 @@ promote_local_cdr() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --draft|--promote-local)
-        draft_file="${2:-}"
+        if [[ $# -lt 2 ]]; then
+          echo "ERROR: $1 requires a value" >&2
+          return 2
+        fi
+        draft_file="$2"
         shift 2
         ;;
       --sub-system)
-        sub_system="${2:-}"
+        if [[ $# -lt 2 ]]; then
+          echo "ERROR: $1 requires a value" >&2
+          return 2
+        fi
+        sub_system="$2"
         shift 2
         ;;
       --scope)
-        scope="${2:-}"
+        if [[ $# -lt 2 ]]; then
+          echo "ERROR: $1 requires a value" >&2
+          return 2
+        fi
+        scope="$2"
         shift 2
         ;;
       --verifier)
-        verifier="${2:-}"
+        if [[ $# -lt 2 ]]; then
+          echo "ERROR: $1 requires a value" >&2
+          return 2
+        fi
+        verifier="$2"
         shift 2
         ;;
       *)
@@ -754,6 +852,15 @@ promote_local_cdr() {
   fi
   if [[ "$scope" != "project" && "$scope" != "org-candidate" ]]; then
     echo "ERROR: --scope must be 'project' or 'org-candidate' (got '${scope:-empty}')" >&2
+    return 1
+  fi
+  if [[ "$verifier" == *$'\n'* || "$verifier" == *$'\r'* ]]; then
+    echo "ERROR: --verifier must not contain newline or carriage-return characters" >&2
+    return 1
+  fi
+  local now_utc="${ADLC_NOW_UTC:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+  if [[ "$now_utc" == *$'\n'* || "$now_utc" == *$'\r'* ]]; then
+    echo "ERROR: ADLC_NOW_UTC must not contain newline or carriage-return characters" >&2
     return 1
   fi
 
@@ -805,7 +912,6 @@ promote_local_cdr() {
     has_explicit_ver="1"
     effective_ver="$verifier"
   fi
-  local now_utc="${ADLC_NOW_UTC:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
   mkdir -p "$dest_dir"
   local tmp_file
@@ -855,14 +961,28 @@ list_upstream_candidates() {
     return 0
   fi
 
+  local cdr_dir_canon
+  cdr_dir_canon="$(_tl_abs_dir "$cdr_dir")"
+  if [[ -z "$cdr_dir_canon" ]]; then
+    echo "[]"
+    return 0
+  fi
+  [[ "$cdr_dir_canon" != "/" ]] && cdr_dir_canon="${cdr_dir_canon%/}"
+
+  local proj_root_canon="$PROJECT_ROOT"
+  if [[ -n "$proj_root_canon" && -d "$proj_root_canon" ]]; then
+    proj_root_canon="$(_tl_abs_dir "$proj_root_canon")"
+  fi
+  [[ "$proj_root_canon" != "/" ]] && proj_root_canon="${proj_root_canon%/}"
+
   local files_list
-  files_list="$(find "$cdr_dir" -type f -name '*.md' 2>/dev/null | LC_ALL=C sort || true)"
+  files_list="$(find "$cdr_dir_canon" -type f -name '*.md' 2>/dev/null | LC_ALL=C sort || true)"
   if [[ -z "$files_list" ]]; then
     echo "[]"
     return 0
   fi
 
-  printf '%s\n' "$files_list" | awk -v PROJ_ROOT="$PROJECT_ROOT" -v CDR_DIR="$cdr_dir" '
+  printf '%s\n' "$files_list" | _TL_PROJ_ROOT="$proj_root_canon" _TL_CDR_DIR="$cdr_dir_canon" awk '
     function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
     function rtrim(s) { sub(/[ \t]+$/, "", s); return s }
     function trim(s)  { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -915,6 +1035,8 @@ list_upstream_candidates() {
       return s
     }
     BEGIN {
+      PROJ_ROOT = ENVIRON["_TL_PROJ_ROOT"]
+      CDR_DIR = ENVIRON["_TL_CDR_DIR"]
       split("deprecated superseded archived rejected obsolete withdrawn retired", as, " ")
       for (i in as) ARCH[as[i]] = 1
       split("index.md cdr.md log.md memory.md readme.md", sk, " ")

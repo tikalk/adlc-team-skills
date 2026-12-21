@@ -184,8 +184,13 @@ if ($LINK_MODE) {
         $unstaged = @(git diff --name-only 2>$null)
     }
     if ($unstaged.Count -gt 0) {
+        # An unstaged change under a child path is the child's own checkout
+        # moving (e.g. `adlc-cli workspace sync-mr` puts a child on an MR
+        # head), not a parent change: the commit after --link adds only
+        # .gitmodules. Skip child paths with or without --force
+        # (adlc-workspace#351). Staged changes above stay strict without --force.
         $filtered2 = $unstaged
-        if ($FORCE -and $childPattern -ne '') {
+        if ($childPattern -ne '') {
             $filtered2 = @($unstaged | Where-Object { $_ -cnotmatch $childPattern })
         } elseif ($FORCE) {
             $filtered2 = @()

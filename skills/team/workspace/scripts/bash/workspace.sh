@@ -158,11 +158,12 @@ if $LINK_MODE; then
   fi
 
   if ! git diff-index --quiet HEAD -- 2>/dev/null; then
-    if $FORCE; then
-      non_child_unstaged=$(git diff --name-only 2>/dev/null | grep -Ev "($CHILD_PATTERN)" || true)
-    else
-      non_child_unstaged=$(git diff --name-only 2>/dev/null)
-    fi
+    # An unstaged change under a child path is the child's own checkout
+    # moving (e.g. `adlc-cli workspace sync-mr` puts a child on an MR head),
+    # not a parent change: the commit after --link adds only .gitmodules, so
+    # it never picks it up. Skip child paths here with or without --force
+    # (adlc-workspace#351). Staged changes above stay strict without --force.
+    non_child_unstaged=$(git diff --name-only 2>/dev/null | grep -Ev "($CHILD_PATTERN)" || true)
     if [[ -n "$non_child_unstaged" ]]; then
       has_uncommitted=true
       if [[ -z "$non_child_changes" ]]; then

@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`workspace.sh --link` no longer refuses a child checked out at another commit**
+  (adlc-workspace#351). The review of a workspace child's MR/PR runs `adlc-cli workspace sync-mr`,
+  which moves the child to the MR head; the clean-tree check then counted that unstaged gitlink as a
+  parent change and every child review failed before it started. Unstaged changes under a child
+  path are now skipped with or without `--force` (bash and PowerShell); staged changes and parent
+  files still stop `--link`.
+
 - **`team-setup` no longer commits a machine-local path** (adlc-workspace#262, mirror of #76). `team_ai_directives` is always a path relative to the project root in `.adlc/init-options.json`, so the committed file works on every clone. `--wire` (bash and PowerShell) rejects a directives folder outside the project; use `--scaffold` or clone into the project. Readers (bash and PowerShell) resolve `TEAM_AI_DIRECTIVES` > the file's value > `<root>/team-ai-directives` (team-boot has no default). The injected `AGENTS.md` section names no machine path. Existing absolute values keep working.
 
 - **`commit-step.ps1` enforces its path allowlist case-sensitively** (adlc-team-skills#157, X2). The PowerShell twin used `-like`/`-eq`, which are case-insensitive, so `.adlc/Drafts/PDR/x.md` or `Docs/ADLC/Product/PRD.md` was staged and committed where the bash twin's `case` refuses it. The allowlist and run-state guard now use `-clike`/`-ceq`, matching the bash twin on every platform. Pinned by `test_commit_step_allowlist_is_case_sensitive` in `tests/unit/test_intent_run_helpers_pwsh.py`.

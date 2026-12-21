@@ -1,6 +1,9 @@
 ---
 name: factory-orchestrator
 description: Use when work arrives at the software factory at any lifecycle stage — a new request, an informational question, a CI failure on a delivered PR, review findings, a merge notification, or a reply to a factory question — and must be routed to the right factory skill, human gate, or follow-up context.
+scripts:
+  sh: scripts/bash/notice.sh
+  ps: scripts/powershell/notice.ps1
 ---
 
 # factory-orchestrator

@@ -127,7 +127,10 @@ passed (or there are none), the issue's one lifecycle label is `executing`
 (`executing` beside another one is exit 1), the newest record since `--since`
 does not say blocked, failed, no-op or ended, and a code MR/PR
 from the mission branch is open (a draft counts; the records branch does not).
-It posts one note about the move and leaves failed runs and failed checks to edge 12.
+It posts one note about the move. A failed run or failed checks take edge 12
+instead (`executing` to `spec-gated`, with a `factory-run:ended` note), only
+while the issue is still on `executing`, so a move the runtime already made
+stays.
 Code on another host than the issue is not seen. The caller must not call it
 while another run holds the issue.
 

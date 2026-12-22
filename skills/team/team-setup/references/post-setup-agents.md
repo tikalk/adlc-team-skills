@@ -17,6 +17,7 @@ pwsh "$(Split-Path $PSCommandPath -Parent)/scripts/powershell/team-helpers.ps1" 
 
 This creates or updates the project's `AGENTS.md` with a managed section (between `<!-- TEAM_AI_DIRECTIVES START -->` and `<!-- TEAM_AI_DIRECTIVES END -->` markers) containing:
 
+- **Where the directives are**: the path relative to the project root. An old absolute value outside the project is not written, because `AGENTS.md` is committed.
 - **Event-hook awareness**: notes that `team-boot` runs automatically at session start via the event hook (for agents with event support), injecting a lean orientation into the first user message.
 - **Fallback invocation**: "If the team AI directives context is NOT in your system prompt or first user message (agent without event support), invoke the `team-boot` skill before responding to any task or question."
 - **Unconfigured handling**: "If team AI directives are unconfigured, invoke the `team-setup` skill."

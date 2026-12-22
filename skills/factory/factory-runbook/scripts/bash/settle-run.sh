@@ -5,10 +5,11 @@
 # Why: a run that opens its code MR can still leave the issue on `executing`
 # (no step inside the agent can cover its own omission), and a "done" said
 # before the lane's checks ran is false when they fail (adlc-workspace#248).
-# This is meant to be the ONE place that decides edge 8 at the end of a run,
+# This is meant to be the ONE place that decides the label at the end of a run,
 # from the three results together: the agent's, the checks' and the open MR.
-# It decides the label and posts one note about it; post-completion.sh writes
-# the completion record and never labels.
+# Edge 8 (`executing` -> `validation`) when the run is good, edge 12
+# (`executing` -> `spec-gated`) when it failed. It posts one note about the
+# move; post-completion.sh writes the completion record and never labels.
 #
 # NOT CALLED BY ANY RUNNER YET. Each runner (the lane workflow, `adlc-cli run`,
 # a CI job, a local factory-mission) is to call it once, as the last thing it
@@ -36,8 +37,13 @@
 # blocked, failed, no-op or ended; a code MR/PR from
 # factory/mission/<repo>-<iid> is open (a draft counts, factory MRs open as
 # drafts; the records branch factory/intent/* does not).
-# A failed run or failed checks are left as they are: edge 12 (`spec-gated`)
-# belongs to the runtime and to factory-mission, not to this script.
+# A failed run (--run-status failed) or failed checks take edge 12 instead: the
+# issue goes `executing` -> `spec-gated` with one
+# `<!-- factory-run:ended reason=step-failed|checks-failed run=<id> -->` note
+# (a note naming this run, such as the runtime's own, is not doubled), and only
+# when it is still on `executing` alone (`--from`), so an issue the runtime
+# already moved to parked, intent or spec-gated is left as it is. The MR is not
+# looked at. The runtime stays the first owner of edge 12; this is its backstop.
 # GitLab finds MRs in any project that mention the issue; GitHub looks in the
 # issue's own repository. Code on ANOTHER HOST than the issue is not seen: such
 # a run is left as is, and a mission spanning both hosts with no record of its
@@ -75,13 +81,17 @@ case "$CHECKS" in passed|failed|none) ;; *) die "--checks must be passed, failed
 command -v node >/dev/null 2>&1 || die "node is required"
 json 'process.exit(/^\d{4}-\d\d-\d\dT/.test(process.argv[1]) && Date.parse(process.argv[1]) ? 0 : 1)' "$SINCE" \
   || die "--since must be an ISO-8601 time"
-if [ "$STATUS" = failed ]; then echo "settle-run: OK — the run did not succeed, left as is"; exit 0; fi
-if [ "$CHECKS" = failed ]; then echo "settle-run: OK — the checks failed, left as is"; exit 0; fi
+# A failing run takes edge 12 instead of edge 8.
+REASON=""
+[ "$CHECKS" = failed ] && REASON=checks-failed
+[ "$STATUS" = failed ] && REASON=step-failed
 
 # shellcheck source=run-context.sh
 . "$here/run-context.sh"
 [ -n "$ISSUE" ] || ISSUE="${ADLC_ISSUE_REF:-}"
 [ -n "$ISSUE" ] || die "--issue <group>/<project>#<iid> is required (no issue in the run context)"
+[[ -z "${ADLC_RUN_ID:-}" || "$ADLC_RUN_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid ADLC_RUN_ID"
+run="${ADLC_RUN_ID:-run-end}"
 case "$ISSUE" in *..*) die "invalid --issue" ;; esac
 [[ "$ISSUE" =~ ^(([A-Za-z0-9_][A-Za-z0-9._-]*/)+([A-Za-z0-9_][A-Za-z0-9._-]*))#([0-9]+)$ ]] || die "--issue must be <group>/<project>#<iid>"
 project="${BASH_REMATCH[1]}"; iid="${BASH_REMATCH[4]}"; branch="factory/mission/${BASH_REMATCH[3]}-$iid"
@@ -112,13 +122,15 @@ issue_file="$(mktemp)"; notes_file="$(mktemp)"; mrs_file="$(mktemp)"
 trap 'rm -f "$issue_file" "$notes_file" "$mrs_file"' EXIT
 api "$issue_get" > "$issue_file" || die "cannot read $ISSUE"
 api --paginate "$notes_get" > "$notes_file" || die "cannot read the notes of $ISSUE"
-api --paginate "$mrs_get" > "$mrs_file" || die "cannot read the merge requests of $ISSUE"
+if [ -n "$REASON" ]; then echo '[]' > "$mrs_file"  # edge 12 does not look at MRs
+else api --paginate "$mrs_get" > "$mrs_file" || die "cannot read the merge requests of $ISSUE"; fi
 
-# Prints "move <noted|listed|unlisted> <url>,<url>" or "leave <reason>". The
+# Prints "move <noted|listed|unlisted> <done|recovery> <url>,<url>", "fail <noted|unnoted>"
+# (a failing run on an issue still on `executing`), "stray <labels>" or "leave <reason>". The
 # same script text runs in the PowerShell twin.
 DECIDE_JS='
 const fs = require("fs");
-const [issueFile, notesFile, mrsFile, since, branch, run] = process.argv.slice(1);
+const [issueFile, notesFile, mrsFile, since, branch, run, reason] = process.argv.slice(1);
 // --paginate prints one JSON array per page, back to back.
 const pages = f => {
   const s = fs.readFileSync(f, "utf8"), out = []; let depth = 0, inStr = false, esc = false, from = -1;
@@ -134,7 +146,8 @@ const pages = f => {
 };
 const issue = JSON.parse(fs.readFileSync(issueFile, "utf8"));
 const states = ["intent", "spec-gated", "executing", "parked", "validation", "done", "cancelled"];
-const on = (issue.labels || []).map(l => typeof l === "string" ? l : l.name).filter(l => states.includes(l) && l !== "validation").join(",");
+const labels = (issue.labels || []).map(l => typeof l === "string" ? l : l.name);
+const on = labels.filter(l => states.includes(l) && l !== "validation").join(",");
 const when = n => Date.parse(n.created_at || "") || 0;
 const notes = pages(notesFile);
 const fresh = notes.filter(n => when(n) >= Date.parse(since));
@@ -149,28 +162,46 @@ const mine = pages(mrsFile)
 // newer, shorter list would let the issue settle too early.
 const listed = fresh.some(n => /<!--\s*factory-mission:mr_urls\s/.test(n.body || ""));
 const noted = fresh.some(n => (n.body || "").includes("<!-- factory-settle-run run=" + run + " -->"));
+// A failing run (reason is not "-") already has its ended note when one names this run.
+const ended = fresh.some(n => (n.body || "").split("<!--").some(c => /^\s*factory-run:ended\s/.test(c) && c.split(/\s+/).includes("run=" + run)));
+// A record that says "done" is the normal way here; anything else is a recovery move.
+const done = !!record && /<!--\s*factory-mission:step=complete\s[^>]*outcome=done\s/.test(record.body);
 if (on.split(",").includes("executing") && on !== "executing") console.log("stray " + on);
-else if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || "none") + ")");
+else if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || (labels.includes("validation") ? "validation" : "none")) + ")");
+else if (reason !== "-") console.log("fail " + (ended ? "noted" : "unnoted"));
 else if (stopped) console.log("leave the run recorded that it ended without a code change to review");
 else if (!mine.some(m => m.state === "opened")) console.log("leave no open code MR from " + branch);
-else console.log("move " + (noted ? "noted" : listed ? "listed" : "unlisted") + " " + mine.map(m => m.web_url).join(","));
+else console.log("move " + (noted ? "noted" : listed ? "listed" : "unlisted") + " " + (done ? "done" : "recovery") + " " + mine.map(m => m.web_url).join(","));
 '
-run="${ADLC_RUN_ID:-run-end}"
-decision="$(json "$DECIDE_JS" "$issue_file" "$notes_file" "$mrs_file" "$SINCE" "$branch" "$run")" || die "the tracker's answer for $ISSUE is not the expected JSON"
+decision="$(json "$DECIDE_JS" "$issue_file" "$notes_file" "$mrs_file" "$SINCE" "$branch" "$run" "${REASON:--}")" || die "the tracker's answer for $ISSUE is not the expected JSON"
 case "$decision" in
   "stray "*) echo "settle-run: FAIL — $ISSUE carries '${decision#stray }', not 'executing' alone, so it was not moved" >&2; exit 1 ;;
-  "move "*) read -r _ said urls <<< "$decision" ;;
+  "fail "*) read -r _ said <<< "$decision" ;;
+  "move "*) read -r _ said how urls <<< "$decision" ;;
   *) echo "settle-run: OK — $ISSUE: ${decision#leave }, left as is"; exit 0 ;;
 esac
 
 # The note goes first: a refused note moves nothing, so calling again does both.
-# Its mr_urls marker lets rows 9 and 10 settle the issue later.
-if [ "$said" != noted ]; then
-  list=""; [ "$said" = listed ] || list="$(printf '<!-- factory-mission:mr_urls run=%s urls=%s -->' "$run" "$urls")"
-  note="$(printf '<!-- factory-settle-run run=%s -->\n%s\n\nThe run-end check is moving this issue to `validation`: the run finished and its code MR/PR is open, but no "done" record had moved it. Check that the work is complete; if the label still says `executing`, the move failed.\n\n**Code MR:** %s\n' "$run" "$list" "${urls//,/, }")"
-  json 'console.log(JSON.stringify({body: process.argv[1]}))' "$note" \
+post_note() {
+  json 'console.log(JSON.stringify({body: process.argv[1]}))' "$1" \
     | api -X POST "$notes_path" -H 'Content-Type: application/json' --input - >/dev/null \
     || { echo "settle-run: FAIL — the note on $ISSUE was refused, so it was not moved" >&2; exit 1; }
+}
+if [ -n "$REASON" ]; then
+  # Edge 12. `--from executing` leaves an issue the runtime already moved alone.
+  if [ "$said" != noted ]; then
+    why="the checks failed"; [ "$REASON" = step-failed ] && why="the run did not succeed"
+    post_note "$(printf '<!-- factory-run:ended reason=%s run=%s -->\n\nThe run-end check is moving this issue back to `spec-gated`: %s, so nothing is running on it.\n' "$REASON" "$run" "$why")"
+  fi
+  bash "$here/set-lifecycle.sh" --issue "$ISSUE" --from executing --to spec-gated || exit 1
+  exit 0
+fi
+# Edge 8. The mr_urls marker lets rows 9 and 10 settle the issue later.
+if [ "$said" != noted ]; then
+  list=""; [ "$said" = listed ] || list="$(printf '<!-- factory-mission:mr_urls run=%s urls=%s -->' "$run" "$urls")"
+  why='the run finished, its checks did not fail and its code MR/PR is open.'
+  [ "$how" = done ] || why='the run finished and its code MR/PR is open, but no "done" record was found for it. Check that the work is complete; if the label still says `executing`, the move failed.'
+  post_note "$(printf '<!-- factory-settle-run run=%s -->\n%s\n\nThe run-end check is moving this issue to `validation`: %s\n\n**Code MR:** %s\n' "$run" "$list" "$why" "${urls//,/, }")"
 fi
 # --from: only an issue still on `executing` moves.
 bash "$here/set-lifecycle.sh" --issue "$ISSUE" --from executing --to validation || exit 1

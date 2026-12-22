@@ -5,8 +5,8 @@
 #   --json              Output path info as JSON (default: key=value)
 #   --scaffold [DIR]    Create a fresh 11-file team AI directives scaffold at DIR
 #   --validate [DIR]    Validate the team AI directives structure at DIR (exit 1 if incomplete)
-#   --wire [DIR]        Validate DIR, then write team_ai_directives (absolute path) into
-#                       the project's .adlc/init-options.json — the deterministic Mode 2
+#   --wire [DIR]        Validate DIR (must be inside the project), then record team_ai_directives
+#                       project-relative in .adlc/init-options.json — the deterministic Mode 2
 #                       wiring used headless (adlc-cli team setup --directives)
 #   --agents-only DIR   Create only AGENTS.md at DIR (for repair use)
 #   --inject-agents [DIR]  Inject team-boot directive into project-level AGENTS.md at DIR
@@ -24,20 +24,12 @@ set -euo pipefail
 resolve_paths() {
   PROJECT_ROOT="${PROJECT_ROOT:-$([[ -d ".adlc" ]] && pwd || git rev-parse --show-toplevel 2>/dev/null || pwd)}"
   BRANCH="${BRANCH:-$(git branch --show-current 2>/dev/null || echo 'unknown')}"
-  TEAM_AI_DIRECTIVES=""
+  TEAM_AI_DIRECTIVES="${TEAM_AI_DIRECTIVES:-}"
 
-  # 1. Check TEAM_AI_DIRECTIVES env var (highest priority)
-  if [[ -n "${TEAM_AI_DIRECTIVES:-}" ]]; then
-    TEAM_AI_DIRECTIVES="$TEAM_AI_DIRECTIVES"
-  fi
-
-  # 2. Check .adlc/init-options.json
+  # The TEAM_AI_DIRECTIVES env var (read above) has the highest priority,
+  # then .adlc/init-options.json
   if [[ -z "$TEAM_AI_DIRECTIVES" ]]; then
-    INIT_OPTIONS="${PROJECT_ROOT}/.adlc/init-options.json"
-    if [[ -f "$INIT_OPTIONS" ]]; then
-      require_jq || return 1
-      TEAM_AI_DIRECTIVES=$(jq -r '.team_ai_directives // empty' "$INIT_OPTIONS" 2>/dev/null || true)
-    fi
+    TEAM_AI_DIRECTIVES=$(read_team_ai_directives "$PROJECT_ROOT" 1) || return 1
   fi
 
   # 3. Fallback to default path
@@ -121,8 +113,66 @@ validate_structure_cli() {
   return 0
 }
 
+# True for a value that only means something on one machine: /…, ~… or C:…
+is_machine_path() {
+  case "$1" in /*|'~'*|[A-Za-z]:*) return 0 ;; esac
+  return 1
+}
+
+# Prints $1 relative to the project root $2 ("." for the root itself);
+# fails when $1 is not inside it.
+project_relative() {
+  local path="$1" root
+  for root in "$(cd "$2" && pwd -P)" "$2"; do
+    case "$path" in
+      "$root") echo "."; return 0 ;;
+      "$root"/*) printf '%s\n' "${path#"$root"/}"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Prints the team_ai_directives stored in JSON file $1; nothing when unset.
+td_value() {
+  local v
+  v=$(jq -r '.team_ai_directives // empty' "$1" 2>/dev/null || true)
+  [[ "$v" == "null" ]] || printf '%s' "$v"
+}
+
+# Prints team_ai_directives from .adlc/init-options.json; nothing when unset.
+# A relative value is relative to the project root; with $2 = 1 it is printed
+# absolute (an old absolute value is always printed as stored).
+read_team_ai_directives() {
+  local root="$1" resolve="${2:-1}" f="$1/.adlc/init-options.json" v
+  [[ -f "$f" ]] || return 0
+  require_jq || return 1
+  v=$(td_value "$f")
+  [[ -n "$v" ]] || return 0
+  if [[ "$resolve" == 1 ]] && ! is_machine_path "$v"; then
+    v="${root}/${v#./}"
+  fi
+  printf '%s\n' "$v"
+}
+
+# Sets .team_ai_directives in a JSON object file (creating it as {} when
+# missing). Refuses a file that is not a JSON object. Writes back through the
+# existing path (keeps 0600 mode / symlinks).
+set_team_ai_directives_key() {
+  local f="$1" v="$2"
+  [[ -e "$f" ]] || jq -n '{}' > "$f"
+  if ! jq -e --arg td "$v" 'select(type == "object") | .team_ai_directives = $td' "$f" > "${f}.tmp" 2>/dev/null; then
+    rm -f "${f}.tmp" 2>/dev/null
+    echo "ERROR: ${f} is not valid JSON or not an object — not wired" >&2
+    return 1
+  fi
+  cat "${f}.tmp" > "$f"
+  rm -f "${f}.tmp"
+}
+
 # --wire [DIR] — deterministic Mode 2 (point to existing local path): validate
-# the structure, then merge the absolute path into .adlc/init-options.json.
+# the structure, then record where it is as a project-relative path in
+# .adlc/init-options.json (portable across clones). A folder outside the
+# project is refused: the team shares this file, so the folder must live in the project.
 # Never interpolates the path into shell/Python source — it travels as argv.
 wire_team_ai_directives() {
   local dir="$1"
@@ -155,24 +205,22 @@ wire_team_ai_directives() {
     echo "ERROR: PROJECT_ROOT is empty — cannot locate .adlc/init-options.json" >&2
     return 1
   fi
+  # Refuse a folder outside the project before touching anything.
+  local stored
+  if ! stored=$(project_relative "$abs" "$project_root"); then
+    echo "ERROR: Team AI directives must be inside the project. Use --scaffold or clone into the project." >&2
+    return 1
+  fi
   require_jq || return 1
   local init_dir="${project_root}/.adlc"
   local init_path="${init_dir}/init-options.json"
-  mkdir -p "$init_dir"
-  # Missing file starts as an empty object (same as the old python reader's
-  # `cfg = {}`); existing file must parse or wiring refuses.
-  if [[ ! -e "$init_path" ]]; then
-    jq -n '{}' > "$init_path"
-  fi
-  if ! jq -e --arg td "$abs" 'select(type == "object") | .team_ai_directives = $td' "$init_path" > "${init_path}.tmp" 2>/dev/null; then
-    rm -f "${init_path}.tmp" 2>/dev/null
+  if [[ -e "$init_path" ]] && ! jq -e 'type == "object"' "$init_path" >/dev/null 2>&1; then
     echo "ERROR: ${init_path} is not valid JSON or not an object — not wired" >&2
     return 1
   fi
-  # Write back through the existing path (keeps 0600 mode / symlinks).
-  cat "${init_path}.tmp" > "$init_path"
-  rm -f "${init_path}.tmp"
-  echo "WIRED team_ai_directives=${abs}"
+  mkdir -p "$init_dir"
+  set_team_ai_directives_key "$init_path" "$stored" || return 1
+  echo "WIRED team_ai_directives=${stored}"
   return 0
 }
 
@@ -423,11 +471,7 @@ inject_project_agents() {
 
   # Resolve team_ai_directives if not provided
   if [[ -z "$team_directive" ]]; then
-    local init_options="${project_root}/.adlc/init-options.json"
-    if [[ -f "$init_options" ]]; then
-      require_jq || return 1
-      team_directive=$(jq -r '.team_ai_directives // empty' "$init_options" 2>/dev/null || true)
-    fi
+    team_directive=$(read_team_ai_directives "$project_root" 0) || return 1
   fi
 
   # Fallback to env var
@@ -437,7 +481,16 @@ inject_project_agents() {
 
   # Fallback to default path
   if [[ -z "$team_directive" ]]; then
-    team_directive="${project_root}/team-ai-directives"
+    team_directive="team-ai-directives"
+  fi
+
+  # AGENTS.md is tracked: never write a machine path into it.
+  local rel where
+  if rel=$(project_relative "$team_directive" "$project_root"); then team_directive="$rel"; fi
+  if is_machine_path "$team_directive"; then
+    where="outside this project (this machine's path: \`TEAM_AI_DIRECTIVES\` or \`.adlc/init-options.json\`)"
+  else
+    where="at \`${team_directive}\`"
   fi
 
   local agents_file="${project_root}/AGENTS.md"
@@ -453,7 +506,7 @@ ${marker_start}
 <!-- team-boot-contract: lean-v1 -->
 # Team AI Directives
 
-This project is bound by the team AI directives repository at \`${team_directive}\`.
+This project is bound by the team AI directives repository ${where}.
 
 team-boot runs automatically at session start via the event hook (for agents with event support), injecting a lean orientation into the first user message with the team constitution, scope counts, CDR topic map, skills registry, MCP servers, and pending decisions. The static contract below (Class Boots, Team Context & Decisions, Decision Capture) is not repeated in that injection — this section is its one home.
 

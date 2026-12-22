@@ -16,16 +16,20 @@ $Branch = if ($env:BRANCH) { $env:BRANCH } else {
 }
 if (-not $Branch) { $Branch = 'unknown' }
 
-# Resolve team directives: env var → init-options.json → default fallback
+# Resolve team directives: env var → init-options.json → default
 $TeamAiDirectives = $env:TEAM_AI_DIRECTIVES
 if (-not $TeamAiDirectives) {
-    $InitOptions = Join-Path $ProjectRoot ".adlc\init-options.json"
+    # a relative value is relative to the project root
+    $InitOptions = Join-Path $ProjectRoot ".adlc/init-options.json"
     if (Test-Path $InitOptions) {
         try {
-            $Opts = Get-Content $InitOptions -Raw | ConvertFrom-Json
-            $TeamAiDirectives = $Opts.team_ai_directives
+            $v = (Get-Content $InitOptions -Raw | ConvertFrom-Json).team_ai_directives
         } catch {
-            $TeamAiDirectives = ""
+            $v = ""
+        }
+        if ($v) {
+            if (-not ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~'))) { $v = Join-Path $ProjectRoot ($v -replace '^\./', '') }
+            $TeamAiDirectives = $v
         }
     }
 }

@@ -11,7 +11,9 @@ Decision Capture ledger contract) lives in `SKILL.md`.
 
 1. Read `.adlc/init-options.json` from the current working directory.
    Do NOT walk up parent directories. Do NOT use glob, find, or any
-   file-search tool to locate it.
+   file-search tool to locate it. `TEAM_AI_DIRECTIVES` in the environment
+   wins over the file's `team_ai_directives`. A relative value is relative to
+   that directory.
 2. If unconfigured (missing, `null`, or path doesn't exist): invoke the
    `team-setup` skill.
 3. If configured: read and assemble the constitution, CDR.md index table,

@@ -328,7 +328,7 @@ In audit mode (default), this skill does **not** create or modify `.adlc/` conte
 - **`--init` is safe**: Only creates directories and reports missing `.gitignore` rules; never overwrites existing content.
 - **`.gitignore` changes are additive**: Only adds missing rules; never removes existing rules.
 - **Read-only by default**: `/workspace` and `/workspace --status` make no changes.
-- **`--link` requires clean parent tree**: uncommitted changes outside child repos abort the operation.
+- **`--link` requires clean parent tree**: uncommitted changes outside child repos abort the operation. A child checked out at another commit (an unstaged gitlink change, e.g. after `adlc-cli workspace sync-mr`) is not a parent change and does not abort it; a staged change still does without `--force`.
 - **`--force`** removes child directories from the parent Git index (`git rm --cached`) before re-adding as submodules. Requires a clean working tree.
 - **Idempotent**: already-registered submodules, already-ignored repos, and already-created directories are skipped on re-run.
 - **Child repos without a remote `origin`** are reported as errors and skipped during `--link`.

@@ -30,9 +30,15 @@ if [ "${ADLC_EVENT:-}" = "file_edited" ]; then
   exit 0
 fi
 
+# Project root, found like the other team-* readers, so a session started in a
+# subfolder still finds .adlc/ and a relative team_ai_directives.
+PROJECT_ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+cd "$PROJECT_ROOT" || exit 0
+PROJECT_ROOT="$(pwd)"
+
 INIT_FILE=".adlc/init-options.json"
 
-if [ ! -f "$INIT_FILE" ]; then
+if [ ! -f "$INIT_FILE" ] && [ -z "${TEAM_AI_DIRECTIVES:-}" ]; then
   echo "<EXTREMELY_IMPORTANT>"
   echo "Team AI directives not configured for this project."
   echo "Run /team-setup to wire in the team constitution, CDR index, PDR/ADR indexes, and skill registry."
@@ -48,14 +54,21 @@ fi
 # with only {"agent": "opencode"} in init-options.json never printed this
 # script's own intended message — every session_start hook invocation
 # just died with exit 1 and no output at all.
-TEAM_AI_DIRECTIVES=$( (grep '"team_ai_directives"' "$INIT_FILE" \
-  | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-  | head -1) || true)
+# The TEAM_AI_DIRECTIVES environment variable overrides the file.
+TEAM_AI_DIRECTIVES="${TEAM_AI_DIRECTIVES:-}"
+if [ -z "$TEAM_AI_DIRECTIVES" ]; then
+  TEAM_AI_DIRECTIVES=$( (grep '"team_ai_directives"' "$INIT_FILE" \
+    | sed -n 's/.*"team_ai_directives"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    | head -1) || true)
+fi
 
 # Handle null marker (user opted out) or empty value.
 if [ -z "$TEAM_AI_DIRECTIVES" ] || [ "$TEAM_AI_DIRECTIVES" = "null" ]; then
   exit 0
 fi
+
+# A relative value is relative to the project root.
+case "$TEAM_AI_DIRECTIVES" in /*|'~'*|[A-Za-z]:*) ;; *) TEAM_AI_DIRECTIVES="${PROJECT_ROOT}/${TEAM_AI_DIRECTIVES#./}" ;; esac
 
 # Verify path exists.
 if [ ! -d "$TEAM_AI_DIRECTIVES" ]; then

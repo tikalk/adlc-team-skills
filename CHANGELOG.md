@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Layered review policy for workspace code repos** (adlc-workspace#345). New
+  `factory-review/scripts/bash/resolve-review-policy.sh` (+ `.ps1` twin, one embedded node script)
+  writes `effective-REVIEW.md` and `policy-loosening.json`: a PR of a workspace code repo (a
+  `workspace.git` entry of `.adlc/workspace.yml`, never `.gitmodules`) gets the workspace
+  `REVIEW.md` with the child's on top. A child adds passes and checks and raises severity; an
+  explicit `- remove:` or a lower `Severity:` is ignored and reported (Important when the PR adds
+  it, Nit when it is on the base branch); a `sensitive-paths` drop needs a `reason:`. A review of
+  the workspace's own change uses the base branch's policy. `verdict-schema.sh marker --policy <sha>`
+  adds `policy=<workspace sha>` after `head=`. SKILL.md §1 step 1 runs the script;
+  `review-policy.md` limits narrowing to `sensitive-paths` only.
+
 - **Two-sided check-validation harness, first retrofitted set** (adlc-workspace#44). Every check in the set —
   `check-verdict-head.sh`, `merge-risk.sh` (+ pwsh twin), `verdict-schema.sh` (+ twin),
   the `**Merge risk:**` band line — carries a witness scenario (`evals/promptfoo/goldset.json`
@@ -23,7 +34,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A run-end reconcile for the `executing` to `validation` edge** (adlc-workspace#254, with #248; reviews of PR 231). New `factory-runbook/scripts/bash/settle-run.sh` (+ PowerShell twin) decides edge 8 once, at the end of a run, from the agent's result, the checks' result (`--checks passed|failed|none`, required) and the open code MR/PR; it decides the label and posts one note about it. `post-completion.sh` is unchanged and still writes records only. `set-lifecycle.sh` gains `--from <state>` (move only from that state). **Nothing calls `settle-run.sh` yet:** each runner (lane workflow, `adlc-cli run`, CI, local mission) must call it after the run and its checks, and until then the existing step 3 in `factory-mission` still moves the label, before the checks, so the `--checks failed` guard only holds an issue back once that step is removed. It does not see code on another host than the issue.
+- **`workspace.sh --link` no longer refuses a child checked out at another commit**
+  (adlc-workspace#351). The review of a workspace child's MR/PR runs `adlc-cli workspace sync-mr`,
+  which moves the child to the MR head; the clean-tree check then counted that unstaged gitlink as a
+  parent change and every child review failed before it started. Unstaged changes under a child
+  path are now skipped with or without `--force` (bash and PowerShell); staged changes and parent
+  files still stop `--link`.
+
+- **`team-setup` no longer commits a machine-local path** (adlc-workspace#262, mirror of #76). `team_ai_directives` is always a path relative to the project root in `.adlc/init-options.json`, so the committed file works on every clone. `--wire` (bash and PowerShell) rejects a directives folder outside the project; use `--scaffold` or clone into the project. Readers (bash and PowerShell) resolve `TEAM_AI_DIRECTIVES` > the file's value > `<root>/team-ai-directives` (team-boot has no default). The injected `AGENTS.md` section names no machine path. Existing absolute values keep working.
+
+- **A run-end reconcile for the `executing` to `validation` edge** (adlc-workspace#254, with #248; reviews of PR 231). New `factory-runbook/scripts/bash/settle-run.sh` (+ PowerShell twin) decides edge 8 once, at the end of a run, from the agent's result, the checks' result (`--checks passed|failed|none`, required) and the open code MR/PR; it decides the label and posts one note about it. A failed run or failed checks take edge 12 (`executing` to `spec-gated`, with a `factory-run:ended` note), only while the issue is still `executing`. `post-completion.sh` is unchanged and still writes records only. `set-lifecycle.sh` gains `--from <state>` (move only from that state). **Nothing calls `settle-run.sh` yet:** each runner (lane workflow, `adlc-cli run`, CI, local mission) must call it after the run and its checks, and until then the existing step 3 in `factory-mission` still moves the label, before the checks, so the `--checks failed` guard only holds an issue back once that step is removed. It does not see code on another host than the issue.
+
 - **`commit-step.ps1` enforces its path allowlist case-sensitively** (adlc-team-skills#157, X2). The PowerShell twin used `-like`/`-eq`, which are case-insensitive, so `.adlc/Drafts/PDR/x.md` or `Docs/ADLC/Product/PRD.md` was staged and committed where the bash twin's `case` refuses it. The allowlist and run-state guard now use `-clike`/`-ceq`, matching the bash twin on every platform. Pinned by `test_commit_step_allowlist_is_case_sensitive` in `tests/unit/test_intent_run_helpers_pwsh.py`.
 
 - **A code MR in the issue's own project now closes the issue** (adlc-argo-wf !116 review; adlc-workspace#36 shape). `factory-runbook/scripts/bash/open-mr.sh --kind code` (+ PowerShell twin) wrote only the run line (and `Issue: <url>` cross-host), never a close keyword, so a single-repo mission's merge left the issue open in `validation` until someone closed it by hand. The created MR/PR description now ends with `Closes #<iid>` when the MR is in the issue's project on the same tracker. Child-repo MRs (the workspace pointer bump closes the issue), cross-host PRs (cannot close an issue on the other tracker) and intent MRs get none. An MR reused from an earlier run keeps its description. The host acts on the keyword only on a merge into its default branch, so a run against another target branch still needs a manual close. Documented in `tracker-integration.md`; pinned in `tests/unit/test_intent_run_helpers.py` and `_pwsh.py`.

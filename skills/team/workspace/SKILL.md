@@ -214,6 +214,20 @@ The allowlist has a single definition in `scripts/bash/paths.sh` (`GITIGNORE_RUL
 
 **Action**: If `GITIGNORE_RULES_MISSING` is non-empty, add the missing rules to `.gitignore`. Do NOT remove existing rules. If changes were made and not in `--dry-run` mode, commit with message `[workspace] Configure .gitignore for workspace conventions`.
 
+### Phase 2b: `.gitignore` Verification (CI gate)
+
+After setup (or on any repo that already has a `.gitignore`), pin the allowlist with the check twins so target repos get the same four assertions this workspace's former root `scripts/check-r7-gitignore.sh` ran:
+
+```bash
+# Bash
+scripts/bash/check-gitignore.sh [--tracked <repo-relative-path>]...
+
+# PowerShell
+scripts/powershell/check-gitignore.ps1 [-Tracked <repo-relative-path>]
+```
+
+Checks: (1) every `GITIGNORE_RULES_ALLOWLIST` rule present verbatim in `.gitignore`; (2) machine runtime probes under `.adlc/` are ignored; (3) R7 core tracked exceptions stay tracked; (4) no tracked file is ignored. Repo-specific tracked extensions beyond the R7 core pass via `--tracked` / `-Tracked` (or `ADLC_TRACKED_EXCEPTIONS` env); `--tracked` only *adds* — it never weakens a core rule.
+
 ### Phase 3: Child Repo Discovery
 
 Review discovered child repos from setup output.
@@ -320,6 +334,14 @@ In audit mode (default), this skill does **not** create or modify `.adlc/` conte
 - **Child repos without a remote `origin`** are reported as errors and skipped during `--link`.
 - **`--dry-run`** previews all changes without executing.
 
+### Security: Input & Path Traversal Validation
+
+Before performing any directory creation, discovery, or linking actions:
+1. **Child Repo Names**: Reject any child directory name that contains `..`, path separators (`/`, `\`), null bytes, or starts with `.` (must be a single depth-1 relative directory name).
+2. **Path Confinement**: Verify that all resolved paths for child repositories and `.adlc` directories stay strictly within `{REPO_ROOT}` using relative-path resolution (relpath must not start with `..` and must not resolve outside via symlinks).
+3. **Remote URL Scheme & Host Validation**: When registering submodules (`--link`), remote URLs must strictly use `https://`, `git@`, or `ssh://`. Reject any `ext::` remote helpers, `file://` protocols, or option-like URLs starting with `-` (to prevent git argument injection).
+4. **Fail-Closed on Unsafe State**: If any discovered child repo or argument violates path containment or security checks, skip that repo and abort linking operations rather than attempting recovery.
+
 ## Common Rationalizations
 
 | Rationalization | Why it's wrong | Do this instead |
@@ -356,6 +378,7 @@ In audit mode (default), this skill does **not** create or modify `.adlc/` conte
 - [ ] `--status` reports branch, dirty state, unpushed count, SHA drift, `.adlc` presence per child.
 - [ ] `--ignore-only` adds repos to `.gitignore` and removes from parent index.
 - [ ] `--dry-run` produces no file changes.
+- [ ] `check-gitignore.sh` / `check-gitignore.ps1` pass on a conforming repo and fail on each of the four modes (missing rule, unignored runtime state, ignored tracked exception, tracked-but-ignored file).
 - [ ] JSON output matches the Output Contract schema for both init and audit modes.
 
 ## Integration with Existing Skills

@@ -78,7 +78,15 @@ If already full format, proceed with normal review.
 #### Phase 2: Refinement & Adversarial Generation
 - Generate 3-5 adversarial (attack) examples per criterion to test robustness.
 - Balance pass/fail examples (~50/50 ratio).
-- Read the contract at `skills/authoring/references/ste-rules.md` before drafting. Invoke `skills/authoring/scripts/bash/render-decision-map.sh` (`render_decision_map` / `render_status_box`, or `render-decision-map.ps1` on Windows) rather than hand-draw any visual. Count crossed boundaries (`record`, `lane`, `team`, `now`): **0–1 boundaries** draw the STATUS BOX first, then plain STE prose beneath, however severe the gap; **2 or more boundaries** draw the full ASCII decision map first (WHAT/WHY, crossed boundaries, reach fan-out, candidates × discriminating axes, IF-UNDECIDED), then prose beneath. Render unknown gaps as `?` slots, never prose complaints. A map that would exceed gate payload size caps falls back to prose plus `payload_status: map-omitted (size cap)`.
+- Read the contract at `skills/authoring/references/ste-rules.md` before drafting. Invoke `skills/authoring/scripts/bash/render-decision-map.sh` (`render_decision_map` / `render_status_box`, or `render-decision-map.ps1` on Windows) rather than hand-draw any visual.
+
+**Security: Prevent Shell Injection**:
+Before invoking `render-decision-map.sh` or `render-decision-map.ps1`:
+1. **Script path confinement**: Ensure the script resolves to an absolute path inside the skill's directory (`skills/authoring/scripts/`). Reject symlinks that resolve outside the project.
+2. **Input sanitization**: Pass arguments via environment variables or safe argument arrays rather than string interpolation into shell commands. Never interpolate user-controlled text (e.g., draft IDs, criterion titles) directly into shell command strings.
+3. **Validate exit codes**: The script should exit 0 on success. Reject unexpected output or non-zero exits.
+
+Count crossed boundaries (`record`, `lane`, `team`, `now`): **0–1 boundaries** draw the STATUS BOX first, then plain STE prose beneath, however severe the gap; **2 or more boundaries** draw the full ASCII decision map first (WHAT/WHY, crossed boundaries, reach fan-out, candidates × discriminating axes, IF-UNDECIDED), then prose beneath. Render unknown gaps as `?` slots, never prose complaints. A map that would exceed gate payload size caps falls back to prose plus `payload_status: map-omitted (size cap)`.
 
 #### Phase 3: Holdout Isolation
 - For randomly seeded criteria: isolate exactly 20% of examples as a

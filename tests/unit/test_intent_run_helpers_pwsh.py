@@ -252,6 +252,23 @@ def test_commit_step_refuses_paths_outside_the_allowlist(repo, path):
     assert git(w, "diff", "--cached", "--name-only") == ""
 
 
+@pytest.mark.parametrize("path", [
+    ".adlc/Drafts/PDR/PDR-1.md",
+    "Docs/ADLC/Product/PRD.md",
+])
+def test_commit_step_allowlist_is_case_sensitive(repo, path):
+    """The bash twin's `case` is case-sensitive; a mixed-case path must not
+    slip through the pwsh allowlist where its Linux twin would refuse it."""
+    w = repo["work"]
+    write(w, path, "x\n")
+    head = git(w, "rev-parse", "HEAD")
+    r = run(PS / "commit-step.ps1", w, *STEP_ARGS, path, env=RUN_ENV)
+    assert r.returncode != 0
+    assert "allowlist" in r.stderr
+    assert git(w, "rev-parse", "HEAD") == head
+    assert git(w, "diff", "--cached", "--name-only") == ""
+
+
 def test_commit_step_rejects_a_multiline_summary_and_bad_output_type(repo):
     w = repo["work"]
     write(w, ".adlc/drafts/pdr/PDR-1.md", "a\n")
@@ -394,6 +411,30 @@ def test_open_mr_with_kind_code_creates_code_mr_for_mission_branch(repo):
     assert body["title"] == "Draft: factory: adlc-workspace#12 (run r26)"
     assert "Factory mission run" in body["description"]
     assert body["squash"] is False
+
+
+def test_open_mr_code_mr_closes_the_issue_only_in_the_issue_project(repo):
+    git(repo["work"], "switch", "-q", "-c", "factory/mission/adlc-workspace-12")
+    (repo["work"] / "code.txt").write_text("code\n")
+    git(repo["work"], "add", "-A")
+    git(repo["work"], "commit", "-q", "-m", "code")
+    env, log, out = open_mr_env(repo)
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert posted_body(log)["description"].endswith("\n\nCloses #12")
+    log.unlink()
+    env, log, out = open_mr_env(repo, {"ADLC_ISSUE_REF": "g/other-workspace#12"})
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Closes #" not in posted_body(log)["description"]
+
+
+def test_open_mr_intent_mr_carries_no_close_keyword(repo):
+    on_run_branch(repo)
+    env, log, out = open_mr_env(repo)
+    r = run(PS / "open-mr.ps1", repo["work"], env=env)
+    assert r.returncode == 0, r.stderr
+    assert "Closes #" not in posted_body(log)["description"]
 
 
 def test_open_mr_with_kind_code_refuses_intent_branch(repo):
@@ -736,6 +777,34 @@ def test_open_mr_cross_host_opens_a_github_pr_for_a_gitlab_issue(repo):
     assert len(assigned) == 1 and "assignees[]=runner-bot" in assigned[0]
     assert not (repo["tmp"] / "glab.log").exists()
     assert json.loads(out.read_text())["mr_url"].endswith("/pull/9")
+
+
+def ps_on_code_branch_on_github(repo):
+    git(repo["work"], "remote", "set-url", "origin", "https://github.com/g/adlc-workspace.git")
+    git(repo["work"], "config", f"url.{repo['bare']}.insteadOf", "https://github.com/g/adlc-workspace.git")
+    git(repo["work"], "switch", "-q", "-c", "factory/mission/adlc-workspace-12")
+    (repo["work"] / "code.txt").write_text("code\n")
+    git(repo["work"], "add", "-A")
+    git(repo["work"], "commit", "-q", "-m", "code")
+
+
+def test_open_mr_cross_host_code_pr_carries_no_close_keyword(repo):
+    # GitHub cannot close a GitLab issue: the keyword would be noise.
+    ps_on_code_branch_on_github(repo)
+    env, log, out = ps_github_env(repo, {"ISSUE_PROVIDER": "gitlab"})
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
+    assert "Closes #" not in log.read_text()  # the body spans log lines
+
+
+def test_open_mr_same_host_github_code_pr_closes_the_issue(repo):
+    ps_on_code_branch_on_github(repo)
+    env, log, out = ps_github_env(repo, {"ISSUE_PROVIDER": "github"})
+    r = run(PS / "open-mr.ps1", repo["work"], "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    create = next(l for l in log.read_text().splitlines() if "-X POST" in l and "/pulls" in l)
+    assert "Closes #12" in log.read_text()  # the body spans log lines
 
 
 def test_open_mr_same_host_github_still_propagates_the_issue_milestone(repo):

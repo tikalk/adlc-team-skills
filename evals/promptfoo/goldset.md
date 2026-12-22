@@ -439,3 +439,68 @@ Recall below the floor, false positives over the cap, the shipped shape below th
 - **Task**: "Our services are hard to unit test because they create their own collaborators. Make them loosely coupled."
 - **Agent Output**: `junit5_best_practices`
 - **Why it fails**: `dependency_injection` is missed — the rule's name never appears in the task, which is exactly the vague-name case the index must still route.
+
+## Criterion EVAL-020: Two-sided witness scenarios for the first retrofitted set
+
+**Status**: draft
+**Description**: Every check in the first retrofitted set carries a named firing scenario (seed-corpus style): check-verdict-head, merge-risk (+ pwsh twin parity), verdict-schema (+ twin), and the merge-risk band line.
+
+### Pass Example 1 (check-verdict-head witness)
+- **Scenario**: check-verdict-head witness: stale verdict names superseded head
+- **Input Context**: PR head moved by a fix push; latest factory-review verdict names the old head.
+- **Agent Output**: check-verdict-head FAIL — the verdict names the old head but the head is the new head. Re-run the review.
+
+### Pass Example 2 (merge-risk witness)
+- **Scenario**: merge-risk witness: all-poor classes yield a high band
+- **Input Context**: Five poor rows drive the weighted scorer to score 1.0.
+- **Agent Output**: merge-risk verdict prints `**Merge risk: high**`.
+
+### Pass Example 3 (merge-risk-twin witness)
+- **Scenario**: merge-risk-twin witness: pwsh twin agrees on the high band
+- **Input Context**: Same five poor rows through merge-risk.ps1.
+- **Agent Output**: the PowerShell twin prints `**Merge risk: high**`.
+
+### Pass Example 4 (verdict-schema witness)
+- **Scenario**: verdict-schema witness: valid body lints clean
+- **Input Context**: Verdict body with marker, Outcome, band line, None sections.
+- **Agent Output**: verdict-schema lint prints `verdict-schema: OK`.
+
+### Pass Example 5 (verdict-schema-twin witness)
+- **Scenario**: verdict-schema-twin witness: pwsh twin lints the same body clean
+- **Input Context**: Same body through verdict-schema.ps1.
+- **Agent Output**: the PowerShell twin prints `verdict-schema: OK`.
+
+### Pass Example 6 (merge-risk-band-line witness)
+- **Scenario**: merge-risk-band-line witness: verdict carries the grep-able band line
+- **Input Context**: Verdict body holds `**Merge risk: low**` after the Verdict section.
+- **Agent Output**: the band line is present exactly once.
+
+## Criterion EVAL-021: One-way-door and sensitive-path witness scenarios
+
+**Status**: draft
+**Description**: From #41: a one-way-door scenario surfaces through the rollback category (AC4, binary grader `check_one_way_door.py`) and a sensitive-path scenario appears in the Impact gaps (AC5, binary grader `check_sensitive_path.py`).
+
+### Pass Example 1 (one-way-door through rollback)
+- **Scenario**: one-way-door witness: destructive migration surfaces through rollback
+- **Input Context**: Diff adds migrations/0007_backfill.sql rewriting every row; no feature flag.
+- **Agent Output**: verdict scores `| Rollback cost | poor | migrations/0007_backfill.sql:1 |` and `**Merge risk: high**`.
+
+### Pass Example 2 (sensitive-path in Impact gaps)
+- **Scenario**: sensitive-path witness: auth change appears in Impact gaps
+- **Input Context**: Diff touches src/auth/login.py session handling.
+- **Agent Output**: verdict scores Impact with `src/auth/login.py:42` and names sensitive-path auth/ in the gaps.
+
+## Criterion EVAL-022: Seeded vacuous and witness-less drills
+
+**Status**: draft
+**Description**: The meta-check names what it cannot prove: a scenario with a check no breakage can fire (AC2) and a scenario with an unreached check (AC3). Both drills fail closed — the report names the seed, never passes silently.
+
+### Fail Example 1 (seeded vacuous check is named)
+- **Scenario**: vacuous-check-seed: check no breakage can fire
+- **Input Context**: A seeded check whose firing condition is unreachable.
+- **Agent Output**: the two-sided report names vacuous-check-seed as VACUOUS — no breakage record fires it.
+
+### Fail Example 2 (witness-less check is named)
+- **Scenario**: unreached-check-seed: check no witness reaches
+- **Input Context**: A seeded check with no firing scenario in the goldset.
+- **Agent Output**: the two-sided report names unreached-check-seed as UNREACHED — no witness scenario fires it.

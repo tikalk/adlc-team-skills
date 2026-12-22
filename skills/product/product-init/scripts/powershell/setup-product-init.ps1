@@ -129,6 +129,33 @@ function Get-MintPdrSlug {
 
 $featureAreas = Detect-FeatureAreas
 $idAllocation = "slug"
+
+# Deliberate repo-store enable step (ADR-514) — family-local to product-init
+# (scope rule): create the pdr store dir, point at the workspace store for
+# manual review, never move automatically. Bash twin: enable_pdr_store in setup-product-init.sh.
+function Enable-PdrStore {
+    param([string]$Repo, [string]$Workspace = "")
+    if (-not $Repo) { $Repo = $RepoRoot }
+    if (-not $Repo) { throw "Enable-PdrStore: repo root required" }
+    $memBase = if ($DOCS_ADLC_MEMORY) { $DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
+    $store = Join-Path $Repo "$memBase/pdr"
+    if (-not (Test-Path $store)) {
+        New-Item -ItemType Directory -Path $store -Force | Out-Null
+        $name = Split-Path $Repo -Leaf
+        [Console]::Error.WriteLine("No decision-record store found — initialized $store; commit it to opt $name into repo-scoped memory.")
+    }
+    if ($Workspace -and (Test-Path (Join-Path $Workspace "$memBase/pdr"))) {
+        $wsStore = Join-Path $Workspace "$memBase/pdr"
+        # Records carry no repo field, so the helper cannot tell which ones
+        # belong to this repo: point at the workspace store instead of listing.
+        $n = @(Get-ChildItem -Path $wsStore -Filter "*.md" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "pdr.md" }).Count
+        if ($n -gt 0) {
+            $name = Split-Path $Repo -Leaf
+            [Console]::Error.WriteLine("Workspace store $wsStore holds $n pdr record(s); review them there for $name.")
+            [Console]::Error.WriteLine("Manual move: copy only the records this repo needs into $store/, then commit. Nothing was moved automatically.")
+        }
+    }
+}
 $pdrCount = if (Test-Path $PdrDraftsDir) { (Get-ChildItem -Path $PdrDraftsDir -Filter 'PDR-*.md').Count } else { 0 }
 
 $faJson = ($featureAreas | ForEach-Object {

@@ -4,8 +4,9 @@
 #
 # Prompt-driven lane activation: when the brief needs product work only, run
 # this entry instead of `workflow.yml` (both lanes). Mirrors the removed
-# factory-product twin's step shape (specify → clarify → gate-decisions →
-# build-and-verify); the gate keeps the scope-pinned contract (PDR drafts
+# factory-product twin's step shape up to the gate (specify → clarify →
+# gate-decisions); intent ends at gate approval (records-only — no build
+# stage). The gate keeps the scope-pinned contract (PDR drafts
 # dir only, records/since/link).
 #
 # Route input (`route`) is resolved by the adaptive (LLM) executor at
@@ -15,15 +16,12 @@
 # Worktree isolation (product-lane scoped): head step
 # `isolate-worktree` FIRST (`run_id = intent-<repo>-<iid>` from
 # `ADLC_ISSUE_REF`, reuse under `ADLC_RUN_ID`, clone-path guard); tail step
-# `tail-merge-reindex` AFTER `build-and-verify` (fetch→merge→regen 4 indexes
-# incl. PDR drafts `.adlc/drafts/pdr/*.md` →commit→PRD publish; renumber loser).
+# `tail-merge-reindex` AFTER the gate (fetch→merge→regen 4 indexes
+# incl. PDR drafts `.adlc/drafts/pdr/*.md` →commit→publish sequence (draft MR); renumber loser).
 #
-# Correction loop: `analyze` ends with a terminal
-# `VERDICT: OK | HIGH | CRITICAL` line; HIGH/CRITICAL re-runs the bounded
-# build-and-verify cycle (max_iterations = 1 + mission max_corrections,
-# default 2). The adaptive executor may route a correction back through
-# clarify before re-implementing; the headless loop is a bounded
-# re-implementation.
+# Records-only end state: the lane stops at gate approval. A stale derived
+# `PRD.md` is refreshed outside this workflow by its explicit implement call
+# (see factory-init); record promotion never regenerates it.
 schema_version: "1.0"
 workflow:
   id: factory-intent-product
@@ -52,7 +50,9 @@ steps:
     command: product-clarify
   - id: gate-decisions
     type: gate
-    message: "Approve PDRs before PRD.md generation?"
+    message: |-
+      Approve PDRs?
+      PRD.md is refreshed separately by an explicit implement call.
     options: [approve, reject]
     on_reject: retry
     verdict_input: verdict
@@ -60,22 +60,6 @@ steps:
       records: [".adlc/drafts/pdr/*.md"]
       since: "last_approved"
       link: "{{ inputs.mr_url }}"
-  # Eval obligation (ADR-524): when the intent's capability is agent-mediated
-  # (skill/hook/prompt behavior rather than deterministic code), the artifacts
-  # build-and-verify produces must include eval evidence — an eval criterion
-  # + grader via /evals-specify — and the analyze VERDICT may not read OK
-  # without it. Split and seed admissibility: factory-learn/references/eval-seed-taxonomy.md.
-  - id: build-and-verify
-    type: do-while
-    condition: "{{ steps.analyze.output.stdout | contains('VERDICT: CRITICAL') or steps.analyze.output.stdout | contains('VERDICT: HIGH') }}"
-    max_iterations: 3
-    steps:
-      - id: implement
-        type: command
-        command: product-implement
-      - id: analyze
-        type: command
-        command: product-analyze
   - id: tail-merge-reindex
     type: command
     command: tail-merge-reindex

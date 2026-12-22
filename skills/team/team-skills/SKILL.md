@@ -99,7 +99,7 @@ External (remote, installed by --all):
   [available] web-design-guidelines - Web interface best practices
 ```
 
-### Step 3: Install Selected Skills
+### Step 3: Validate and Install Selected Skills
 
 Determine the install target from the arguments:
 
@@ -112,23 +112,60 @@ Determine the agent's skills directory:
 1. Read `.adlc/integration.json` to get the current agent
 2. Use `{agent_folder}/skills/` as the destination
 
-Install under the **original name** (no prefix), frontmatter `name` unchanged:
+#### Security Validation (apply before any install)
+
+For **every skill name** (local or external), validate the name is a safe plain
+filename — reject and report any that:
+
+- Contain path separators (`/`, `\`)
+- Contain `..` traversal components
+- Start with `.` or `..`
+- Are absolute paths (`/abs`, `C:\`, `\\server\share`)
+- Contain null bytes (`\0`)
+- Contain colons (`:`) or Windows drive letters
+
+**Fail closed**: if a skill name fails validation, skip that skill, report it as
+`[unsafe]`, and exit non-zero after processing all skills. Do not install any
+skills if validation fails for any requested skill — partial installs are not
+allowed when security checks fail.
+
+For **destination paths**, verify the resolved path stays inside the agent's
+skills directory:
+
+1. Resolve `{skills_dir}/{name}` to an absolute path
+2. Compute the relative path from `{skills_dir}` to the resolved path
+3. Reject if the relative path starts with `..` or escapes the skills directory
+4. Reject if the destination or any parent directory is a symlink that resolves
+   outside the project root
+
+#### Install under the original name (no prefix)
 
 For **local skills** (`default` list — names map to `skills/{name}/`):
 
-1. Locate `{TEAM_AI_DIRECTIVES}/skills/{name}/SKILL.md`
-2. Copy `SKILL.md` to `{skills_dir}/{name}/SKILL.md`
+1. Check the name against `blocked` first — refuse immediately if listed.
+2. Validate the skill name is a safe plain filename (see Security Validation).
+3. Validate the destination path stays within the skills directory.
+4. Locate `{TEAM_AI_DIRECTIVES}/skills/{name}/SKILL.md`
+5. Copy `SKILL.md` to `{skills_dir}/{name}/SKILL.md`
 
 For **external skills** (`external` map — entries have a `url`):
 
 1. Check the name against `blocked` first — refuse immediately if listed.
-2. Verify the entry's `url` starts with `https://` — refuse any other
+2. Validate the skill name is a safe plain filename (see Security Validation).
+3. Validate the destination path stays within the skills directory.
+4. Verify the entry's `url` starts with `https://` — refuse any other
    scheme (`http://`, `file://`, bare paths) and report it.
-3. Show the user the URL and destination, and ask for confirmation
+5. Validate the URL host is from a trusted source. Reject URLs with:
+   - IP addresses (e.g., `https://1.2.3.4/`)
+   - Localhost (`https://localhost/`)
+   - Private/internal hostnames
+6. Show the user the URL and destination, and ask for confirmation
    before downloading (preview first, no silent network fetch).
-4. Download `SKILL.md` from the entry's `url` field.
-5. Save to `{skills_dir}/{name}/SKILL.md`.
-6. Never execute downloaded content — install means copy the file only.
+7. Download `SKILL.md` from the entry's `url` field with bounded reads:
+   - Maximum download size: 1 MB (skills are text files)
+   - Abort and report if the download exceeds the limit
+8. Save to `{skills_dir}/{name}/SKILL.md`.
+9. Never execute downloaded content — install means copy the file only.
 
 Never install any skill listed in `blocked`. Skip skills already present at the
 destination (report them as `[installed]`).
@@ -159,6 +196,10 @@ Source: default (local:./skills/github-actions)
 | "Blocked skills are just strong recommendations" | `blocked` means explicitly rejected on install | Never install blocked skills |
 | "Default skills already auto-installed elsewhere" | Only `--all` (via team-setup or manual) installs them | Run `/team-skills --all` to onboard the default set |
 | "I'll skip merging the project-root manifest" | Project entries are meant to override team defaults | Merge both manifests; project-root wins conflicts |
+| "Skill names from the manifest are trustworthy" | Third-party frontmatter `name` is untrusted input — path traversal writes outside the project | Validate every skill name is a safe plain filename before use |
+| "The destination path is obviously safe" | Symlinks and path normalization can escape the skills directory | Resolve and verify the absolute path stays inside the skills directory |
+| "I'll just skip the unsafe skill and continue" | Partial installs after security failures leave the project in an inconsistent state | Fail closed: abort the entire install if any skill fails security validation |
+| "HTTPS is enough for external skills" | Malicious hosts, oversized payloads, and SSRF are still possible | Validate the host, enforce download size bounds (1 MB), and preview before fetch |
 
 ## Red Flags
 
@@ -168,6 +209,10 @@ Source: default (local:./skills/github-actions)
 - Writing skills to any directory other than the agent's configured skills folder.
 - Proceeding past an unset `team_ai_directives` field instead of stopping with the config message.
 - Fetching an external skill over a non-HTTPS URL.
+- Installing a skill with a path-traversal name (e.g., `../../../etc/passwd`) without validation.
+- Allowing a destination path to escape the skills directory via symlinks or traversal.
+- Downloading external skills without size bounds or host validation.
+- Continuing with partial installs after a security validation failure (must fail closed).
 
 ## Verification
 
@@ -177,6 +222,10 @@ Source: default (local:./skills/github-actions)
 - No skill from the `blocked` section was installed.
 - `--all` installed every `default` and `external` skill (skipping `blocked` and already-installed).
 - A confirmation block was emitted showing the installed name, on-disk location, and source.
+- Every skill name was validated as a safe plain filename (no path traversal, separators, or escape sequences).
+- Every destination path was resolved and verified to stay within the agent's skills directory.
+- External skill downloads used HTTPS only, with host validation and a 1 MB size bound.
+- If any security validation failed, the install aborted with a non-zero exit and no partial install state.
 
 ## Configuration
 

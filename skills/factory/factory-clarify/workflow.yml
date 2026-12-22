@@ -37,7 +37,7 @@ schema_version: "1.0"
 workflow:
   id: factory-clarify
   name: Cross-Class Decision-Ledger Reconciler
-  version: "1.4.0"
+  version: "1.5.0"
 inputs:
   record_ids:
     type: string

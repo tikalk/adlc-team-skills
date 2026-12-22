@@ -8,14 +8,21 @@
 # indexes, notes) is not a record. The workflow gate globs use the same
 # prefixes, so the inventory, the commit step and the gate see one set.
 #
-# Status: a `### Status: **X**` heading when the record has one (the form
-# change-init writes and the accept flow updates, so it wins — same order as
-# change-clarify's chdr_status), else the first word of frontmatter
-# `status:`; lowercased, comment dropped.
+# Status: decision status semantics per record format:
+#   - OKF v0.3 records: frontmatter `x-adlc-status` (first word, lowercased;
+#     e.g. "Accepted (merged into ...)" -> accepted) is the decision status;
+#     lifecycle `status:` (stable/deprecated) is not. A retired lifecycle
+#     (deprecated, superseded, archived, obsolete, withdrawn, retired,
+#     rejected) still wins over a legacy x-adlc-status saying Accepted.
+#   - legacy records: a `### Status: **X**` heading for ChDR (the form
+#     change-init writes and the accept flow updates, so it wins — same
+#     order as change-clarify's chdr_status), else the first word of
+#     frontmatter `status:`; lowercased, comment dropped.
 #   pending (ADR/PDR/ChDR/Eval) — proposed, draft, discovered (the set the
 #              leaf clarify skills count; a record with no status is not pending)
-#   pending (CDR) — anything not accepted or rejected, including no status
-#              (team-boot's PENDING_DECISION_CLOSE rule for CDR drafts)
+#   pending (CDR) — open-only, matching team-boot/memory-stats: proposed,
+#              draft, raw, captured, clarified, discovered, pending, handed off,
+#              or no status. Accepted/rejected/retired statuses are not pending.
 #   accepted — accepted, completed (legacy), published (ChDR after publish)
 #   anything else (rejected, superseded, deprecated, …) is neither.
 
@@ -58,23 +65,34 @@ status_heading() { # file → word from the first `### Status: **word**` heading
 }
 
 record_status() { # file [class] → normalized status word ("" when absent)
-  # ChDR: the `### Status:` heading wins (change-clarify writes it there).
-  # Every other class: frontmatter `status:` wins; the heading is a fallback.
-  local s
-  if [ "${2:-}" = chdr ]; then
+  local s lifecycle xst
+  lifecycle="$(frontmatter_field "$1" status)"
+  xst="$(frontmatter_field "$1" x-adlc-status)"
+  if [ -n "$xst" ]; then
+    # OKF v0.3: x-adlc-status is the decision status; status: is lifecycle.
+    # A retired lifecycle still hides a legacy "Accepted (merged into ...)".
+    case "$(printf '%s\n' "$lifecycle" | awk '{ print tolower($1) }' | tr -cd 'a-z-')" in
+      deprecated|superseded|archived|obsolete|withdrawn|retired|rejected) s="$lifecycle" ;;
+      *) s="$xst" ;;
+    esac
+  elif [ "${2:-}" = chdr ]; then
+    # ChDR: the `### Status:` heading wins (change-clarify writes it there).
     s="$(status_heading "$1")"
-    [ -n "$s" ] || s="$(frontmatter_field "$1" status)"
+    [ -n "$s" ] || s="$lifecycle"
   else
-    s="$(frontmatter_field "$1" status)"
+    s="$lifecycle"
     [ -n "$s" ] || s="$(status_heading "$1")"
   fi
   printf '%s\n' "$s" | awk '{ print tolower($1) }' | tr -cd 'a-z-'
 }
 
-is_pending_status() { # [class] status — CDR uses team-boot's pending-unless-decided rule
+is_pending_status() { # [class] status — CDR uses team-boot/memory-stats open-only rule
   if [ "$#" -eq 2 ]; then
     if [ "$1" = cdr ]; then
-      case "$2" in accepted|rejected) return 1 ;; *) return 0 ;; esac
+      case "$2" in
+        ""|proposed|draft|raw|captured|clarified|discovered|pending|handed|handed-off|handedoff) return 0 ;;
+        *) return 1 ;;
+      esac
     fi
     shift
   fi

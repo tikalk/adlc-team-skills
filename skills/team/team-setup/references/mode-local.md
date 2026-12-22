@@ -11,7 +11,7 @@ Wire an existing local team-ai-directives directory into the project.
 
 **Explore**:
 1. Ask the user for the path to their existing team AI directives directory
-2. Validate the path exists
+2. Validate the path exists and is inside the project root. If it is outside, stop: the team shares `.adlc/init-options.json`, so offer Mode 3 (scaffold) or Mode 1 (clone into the project), or ask the user to move the folder into the project
 3. Validate the team AI directives structure (same checks as Mode 1 post-clone)
 4. If validation fails, explain what's missing and ask the user to fix it or choose a different mode
 
@@ -27,18 +27,14 @@ Use existing team-ai-directives at {ABSOLUTE_PATH}?
 ```
 
 **Write/Execute**:
-Update the project's `.adlc/init-options.json` to set the `team_ai_directives` field to the resolved path. Uses `jq` for safe JSON manipulation — never interpolate user input into shell source.
+Record the path with the wire script, which validates the folder and writes `team_ai_directives` safely with `jq` — never interpolate user input into shell source. It stores a project-relative path in `.adlc/init-options.json` and rejects a folder outside the project, so move or clone the folder into the project first (see `SKILL.md`, Where the path is stored). If `--wire` exits non-zero, stop here: do not run the orphan-branch step below.
 
 ```bash
 # Resolve to an absolute path and validate (see Input Validation)
 ABSOLUTE_PATH="$(realpath "$USER_PATH")"
 
-# Write config using jq (merge into existing or create new)
-if [ -f ".adlc/init-options.json" ]; then
-  jq --arg p "$ABSOLUTE_PATH" '. + {team_ai_directives: $p}' ".adlc/init-options.json" > ".adlc/init-options.json.tmp" && mv ".adlc/init-options.json.tmp" ".adlc/init-options.json"
-else
-  jq -n --arg p "$ABSOLUTE_PATH" '{team_ai_directives: $p}' > ".adlc/init-options.json"
-fi
+# PowerShell twin: team-helpers.ps1 -Wire <dir>
+bash scripts/bash/team-helpers.sh --wire "$ABSOLUTE_PATH"
 ```
 
 Ensure the `adlc` orphan branch exists (create if missing):
@@ -54,4 +50,4 @@ git -C "$ABSOLUTE_PATH" show-ref --verify --quiet refs/heads/adlc || {
 }
 ```
 
-*On success: complete Post-Setup Configuration — write `team_ai_directives` to `.adlc/init-options.json`, run the health check (`SKILL.md`), check the `.gitignore` convention (Gitignore Convention Check, `SKILL.md`), inject `AGENTS.md` (`references/post-setup-agents.md`), install MCP config (`references/post-setup-mcp.md`).*
+*On success: complete Post-Setup Configuration — the path is already recorded above; run the health check (`SKILL.md`), check the `.gitignore` convention (Gitignore Convention Check, `SKILL.md`), inject `AGENTS.md` (`references/post-setup-agents.md`), install MCP config (`references/post-setup-mcp.md`).*

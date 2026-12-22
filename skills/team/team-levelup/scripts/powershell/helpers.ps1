@@ -182,16 +182,16 @@ function Resolve-TeamLevelupPaths {
     Resolve-TlBaseDirs
 
     $script:TEAM_AI_DIRECTIVES = if ($env:TEAM_AI_DIRECTIVES) { $env:TEAM_AI_DIRECTIVES } else { '' }
-    $initOpts = Join-Path $script:PROJECT_ROOT '.adlc/init-options.json'
-    if ($script:TEAM_AI_DIRECTIVES -eq '' -and (Test-Path -LiteralPath $initOpts -PathType Leaf)) {
-        try {
-            $parsed = Get-Content -Raw -LiteralPath $initOpts | ConvertFrom-Json -ErrorAction Stop
-            if ($parsed -and $parsed.team_ai_directives) {
-                $script:TEAM_AI_DIRECTIVES = [string]$parsed.team_ai_directives
+    if ($script:TEAM_AI_DIRECTIVES -eq '') {
+        # a relative value is relative to the project root
+        $initFile = Join-Path $script:PROJECT_ROOT ".adlc/init-options.json"
+        if (Test-Path $initFile) {
+            $m = Select-String -LiteralPath $initFile -Pattern '"team_ai_directives"\s*:\s*"([^"]*)"' | Select-Object -First 1
+            if ($m -and $m.Matches.Count -gt 0 -and $m.Matches[0].Groups[1].Value) {
+                $v = $m.Matches[0].Groups[1].Value
+                if (-not ([System.IO.Path]::IsPathRooted($v) -or $v.StartsWith('~'))) { $v = Join-Path $script:PROJECT_ROOT ($v -replace '^\./', '') }
+                $script:TEAM_AI_DIRECTIVES = $v
             }
-        } catch {
-            $m = Select-String -LiteralPath $initOpts -Pattern '"team_ai_directives"\s*:\s*"([^"]*)"' | Select-Object -First 1
-            if ($m -and $m.Matches.Count -gt 0) { $script:TEAM_AI_DIRECTIVES = $m.Matches[0].Groups[1].Value }
         }
     }
     if ($script:TEAM_AI_DIRECTIVES -eq '' -or $script:TEAM_AI_DIRECTIVES -eq 'null') {

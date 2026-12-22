@@ -3,8 +3,9 @@
 These flags are the non-interactive half of the team-setup skill. They let a
 headless caller (adlc-cli `team setup --directives <path>`) run the skill's
 Mode 2 (point to existing local path) without an LLM session: the script
-validates the team-ai-directives structure and writes the absolute path into
-.adlc/init-options.json. The interactive skill (mode selection + confirmation)
+validates the team-ai-directives structure and records where it is: a project-relative
+path in .adlc/init-options.json (a folder outside the project is refused; see
+test_init_options_portable.py). The interactive skill (mode selection + confirmation)
 stays the in-session path; the script is the single source of the validation
 and wiring logic for both.
 
@@ -12,8 +13,8 @@ Pins:
 - bash + powershell twins expose the same flags (twin parity).
 - --validate: exit 0 for a complete structure, exit 1 with MISSING lines for an
   incomplete one.
-- --wire: merges team_ai_directives (absolute path) into an existing
-  .adlc/init-options.json without clobbering other keys; refuses an invalid
+- --wire: merges the project-relative team_ai_directives into an existing init-options
+  file without clobbering other keys; refuses a folder outside the project, an invalid
   structure without writing; rejects a nonexistent directory.
 """
 
@@ -29,9 +30,9 @@ BASH = ROOT / "skills/team/team-setup/scripts/bash/team-helpers.sh"
 PS1 = ROOT / "skills/team/team-setup/scripts/powershell/team-helpers.ps1"
 
 
-def _make_valid_directives(tmp_path: Path) -> Path:
+def _make_valid_directives(base: Path) -> Path:
     """A minimal team-ai-directives repo passing the 6-path structure check."""
-    d = tmp_path / "tad"
+    d = base / "tad"
     (d / "context_modules" / "rules").mkdir(parents=True)
     (d / "context_modules" / "personas").mkdir(parents=True)
     (d / "context_modules" / "examples").mkdir(parents=True)
@@ -110,33 +111,43 @@ def test_validate_rejects_incomplete_structure(tmp_path):
 
 
 @pytest.mark.requires_bash
-def test_wire_writes_absolute_path_and_preserves_existing_keys(tmp_path):
-    d = _make_valid_directives(tmp_path)
+def test_wire_inside_project_writes_relative_path_and_preserves_existing_keys(tmp_path):
     project = tmp_path / "proj"
     (project / ".adlc").mkdir(parents=True)
+    d = _make_valid_directives(project)
     init = project / ".adlc" / "init-options.json"
     init.write_text(json.dumps({"agent": "opencode", "skills_source": "tikalk/adlc-team-skills"}))
 
     r = _run_bash(["--wire", str(d)], cwd=project, project_root=project)
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
-    assert f"WIRED team_ai_directives={d.resolve()}" in r.stdout
+    assert "WIRED team_ai_directives=tad" in r.stdout
 
     cfg = json.loads(init.read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert cfg["team_ai_directives"] == "tad"
     assert cfg["agent"] == "opencode", "existing keys must survive the merge"
     assert cfg["skills_source"] == "tikalk/adlc-team-skills"
 
 
 @pytest.mark.requires_bash
-def test_wire_creates_missing_init_options(tmp_path):
+def test_wire_outside_project_is_refused(tmp_path):
     d = _make_valid_directives(tmp_path)
     project = tmp_path / "proj"
     project.mkdir()
 
     r = _run_bash(["--wire", str(d)], cwd=project, project_root=project)
+    assert r.returncode != 0
+    assert "must be inside the project" in r.stderr
+    assert not (project / ".adlc").exists(), "a refused wire must write nothing, not even .adlc/"
+
+
+@pytest.mark.requires_bash
+def test_wire_creates_missing_init_options(tmp_path):
+    project = tmp_path / "proj"
+    d = _make_valid_directives(project)
+
+    r = _run_bash(["--wire", str(d)], cwd=project, project_root=project)
     assert r.returncode == 0, r.stderr
-    cfg = json.loads((project / ".adlc" / "init-options.json").read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert json.loads((project / ".adlc" / "init-options.json").read_text()) == {"team_ai_directives": "tad"}
 
 
 @pytest.mark.requires_bash
@@ -188,9 +199,9 @@ def test_validate_rejects_malformed_skills_json(tmp_path):
 @pytest.mark.parametrize("poison", ["{bad json", "[1,2]", "null", '"str"'])
 def test_wire_refuses_corrupt_or_non_object_init_options(tmp_path, poison):
     """U2: corrupt/non-object init-options.json → clean ERROR refusal, file untouched."""
-    d = _make_valid_directives(tmp_path)
     project = tmp_path / "proj"
     (project / ".adlc").mkdir(parents=True)
+    d = _make_valid_directives(project)
     init = project / ".adlc" / "init-options.json"
     init.write_text(poison)
 
@@ -204,31 +215,29 @@ def test_wire_refuses_corrupt_or_non_object_init_options(tmp_path, poison):
 @pytest.mark.requires_bash
 def test_wire_without_project_root_falls_back(tmp_path):
     """U1: unset PROJECT_ROOT must fall back (git root/pwd), not crash unbound."""
-    d = _make_valid_directives(tmp_path)
     project = tmp_path / "proj"
-    project.mkdir()
+    d = _make_valid_directives(project)
 
     r = _run_bash_no_project_root(["--wire", str(d)], cwd=project)
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
     assert "unbound variable" not in r.stderr
-    assert f"WIRED team_ai_directives={d.resolve()}" in r.stdout
+    assert "WIRED team_ai_directives=tad" in r.stdout
     cfg = json.loads((project / ".adlc" / "init-options.json").read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert cfg["team_ai_directives"] == "tad"
 
 
 @pytest.mark.requires_bash
 def test_wire_resolves_symlinked_directives(tmp_path):
-    """U8: symlinked DIR stores the canonical physical path (bash matches PS twin)."""
-    d = _make_valid_directives(tmp_path)
-    link = tmp_path / "linkdir"
-    link.symlink_to(d, target_is_directory=True)
+    """U8: symlinked DIR is resolved to its physical path (bash matches PS twin)."""
     project = tmp_path / "proj"
-    project.mkdir()
+    d = _make_valid_directives(project)
+    link = project / "linkdir"
+    link.symlink_to(d, target_is_directory=True)
 
     r = _run_bash(["--wire", str(link)], cwd=project, project_root=project)
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
     cfg = json.loads((project / ".adlc" / "init-options.json").read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert cfg["team_ai_directives"] == "tad"
 
 
 # ── --validate / --wire (powershell twin, runtime only if pwsh exists) ──
@@ -239,9 +248,9 @@ PWSH = shutil.which("pwsh") or shutil.which("powershell")
 
 @pytest.mark.skipif(PWSH is None, reason="pwsh not installed")
 def test_powershell_wire_matches_bash_contract(tmp_path):
-    d = _make_valid_directives(tmp_path)
     project = tmp_path / "proj"
     (project / ".adlc").mkdir(parents=True)
+    d = _make_valid_directives(project)
     init = project / ".adlc" / "init-options.json"
     init.write_text(json.dumps({"agent": "opencode"}))
 
@@ -254,7 +263,7 @@ def test_powershell_wire_matches_bash_contract(tmp_path):
     )
     assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
     cfg = json.loads(init.read_text())
-    assert cfg["team_ai_directives"] == str(d.resolve())
+    assert cfg["team_ai_directives"] == "tad"
     assert cfg["agent"] == "opencode"
 
 
@@ -323,9 +332,9 @@ def test_wire_preserves_init_options_mode(tmp_path):
     import os
     import stat
 
-    d = _make_valid_directives(tmp_path)
     project = tmp_path / "proj"
     (project / ".adlc").mkdir(parents=True)
+    d = _make_valid_directives(project)
     init = project / ".adlc" / "init-options.json"
     init.write_text(json.dumps({"agent": "opencode"}))
     os.chmod(init, 0o600)

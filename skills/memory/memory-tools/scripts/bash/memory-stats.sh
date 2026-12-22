@@ -397,6 +397,15 @@ PEND_EVALS="$(_count_pending_local_open "$DRAFTS_ROOT/evals")"
 MEM_ROOT_JSON="$(mc_json_escape "$MEMORY_ROOT")"
 LAYOUT_JSON="$(mc_json_escape "$LAYOUT")"
 
-printf '{"memory_root": %s, "layout": %s, "org_cdrs": %d, "project_cdrs": %d, "adrs": %d, "pdrs": %d, "chdrs": %d, "evals": %d, "pending_drafts": {"adr": %d, "pdr": %d, "chdr": %d, "cdr": %d, "evals": %d}}\n' \
-  "$MEM_ROOT_JSON" "$LAYOUT_JSON" "$ORG_CDRS" "$PROJECT_CDRS" "$ADRS" "$PDRS" "$CHDRS" "$EVALS" \
-  "$PEND_ADR" "$PEND_PDR" "$PEND_CHDR" "$PEND_CDR" "$PEND_EVALS"
+# JSON output always goes through jq -n (no manual string building).
+jq -n \
+  --arg memory_root "$MEMORY_ROOT" \
+  --arg layout "$LAYOUT" \
+  --argjson org_cdrs "$ORG_CDRS" \
+  --argjson project_cdrs "$PROJECT_CDRS" \
+  --argjson adrs "$ADRS" \
+  --argjson pdrs "$PDRS" \
+  --argjson chdrs "$CHDRS" \
+  --argjson evals "$EVALS" \
+  --argjson pending_drafts '{"adr":'$PEND_ADR',"pdr":'$PEND_PDR',"chdr":'$PEND_CHDR',"cdr":'$PEND_CDR',"evals":'$PEND_EVALS'}' \
+  '{memory_root: $memory_root, layout: $layout, org_cdrs: $org_cdrs, project_cdrs: $project_cdrs, adrs: $adrs, pdrs: $pdrs, chdrs: $chdrs, evals: $evals, pending_drafts: $pending_drafts}'

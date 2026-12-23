@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # factory-orchestrator session_start notice — tells the agent the factory
-# front door exists so it can point the developer to it when a request is
-# factory work. Static text, no dependencies, never blocks the session.
+# front door exists and that work requests route through it by default.
+# Static text, no dependencies, never blocks the session.
+#
+# Opt-out: ADLC_ORCHESTRATOR_MODE=suggest  -> only suggest the skill once
+#          ADLC_ORCHESTRATOR_MODE=off      -> print nothing
+#          unset / anything else           -> auto (default)
 set -u
 
 # Only speak on session start; stay silent for any other event.
@@ -9,12 +13,26 @@ if [[ -n "${ADLC_EVENT:-}" && "${ADLC_EVENT}" != "session_start" ]]; then
   exit 0
 fi
 
+mode="${ADLC_ORCHESTRATOR_MODE:-auto}"
+[[ "$mode" == "off" ]] && exit 0
+
 cat <<'EOF'
 ## Software factory available
 
 The `factory-orchestrator` skill is installed: the front door of the software factory. It takes work at any stage (a new request or idea, a CI failure on a delivered PR, review findings, a merge, a reply to a factory question) and routes it to the factory skill that owns that stage.
 
+EOF
+
+if [[ "$mode" == "suggest" ]]; then
+  cat <<'EOF'
 - When the user's request is factory work and they did not invoke the skill, suggest it once, in one line: `/factory-orchestrator` (Claude Code, opencode) or `$factory-orchestrator` (Codex).
 - Do not mention it for unrelated requests, and do not repeat the suggestion after the user declines.
 EOF
+else
+  cat <<'EOF'
+- When the user's request is factory work (build, change or fix something; a CI failure; review findings; a merge; a reply to a factory question), invoke the `factory-orchestrator` skill yourself before acting, and say so in one line. Do not ask the user to run it.
+- Do not invoke it for plain questions, explanations or chat; answer those directly.
+- If the user says not to use the factory for a request, do not invoke it for that request. To turn auto-routing off, set `ADLC_ORCHESTRATOR_MODE=suggest` (suggest only) or `off` (silent).
+EOF
+fi
 exit 0

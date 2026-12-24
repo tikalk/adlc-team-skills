@@ -73,6 +73,7 @@ def test_an_open_draft_code_mr_with_no_record_moves_and_says_so_once(cmd, tmp_pa
     assert "run-end check" in body and "step=complete" not in body
     assert f"<!-- factory-settle-run run={RUN} -->" in body
     assert "no \"done\" record was found" in body  # no record at all: a recovery move
+    assert "`executing`" in body and "``" not in body  # same text in both twins
     # A second call: the issue already moved, so nothing is posted.
     r, labels, notes = run(cmd, tmp_path, labels=labels, thread=notes)
     assert r.returncode == 0 and labels == ["validation"] and len(notes) == 1
@@ -134,6 +135,7 @@ def test_a_malformed_run_id_never_reaches_a_marker(cmd, tmp_path, bad):
         r, labels, notes = run(cmd, tmp_path, status=status, checks=checks, env_extra={"ADLC_RUN_ID": bad})
         assert r.returncode == 2 and "invalid ADLC_RUN_ID" in r.stderr
         assert labels == ["executing"] and notes == []
+        assert not (tmp_path / "calls.log").exists()  # checked before the first tracker call
 
 
 @pytest.mark.parametrize("cmd", TWINS)
@@ -227,7 +229,7 @@ def test_an_unreadable_tracker_and_a_failed_move_are_errors(cmd, tmp_path):
 def test_calling_again_heals_a_refused_note_or_move(cmd, tmp_path, knob, posted):
     r, labels, notes = run(cmd, tmp_path, **{knob: "1"})
     assert r.returncode == 1 and len(notes) == posted
-    r, labels, notes = run(cmd, tmp_path, labels=["executing"], thread=notes)
+    r, labels, notes = run(cmd, tmp_path, labels=labels, thread=notes)  # from what the first call left
     assert r.returncode == 0, r.stdout + r.stderr
     assert labels == ["validation"] and len(notes) == 1
 
@@ -278,6 +280,7 @@ def test_a_failed_run_or_failed_checks_take_edge_12_with_one_note(cmd, tmp_path,
 def test_edge_12_does_not_need_an_open_mr(cmd, tmp_path):
     r, labels, notes = run(cmd, tmp_path, mrs=[], checks="failed")
     assert r.returncode == 0 and labels == ["spec-gated"] and len(notes) == 1, r.stdout + r.stderr
+    assert "related_merge_requests" not in (tmp_path / "calls.log").read_text()  # never even asked
 
 
 @pytest.mark.parametrize("cmd", TWINS)
@@ -308,6 +311,20 @@ def test_a_failure_with_the_edge_8_label_beside_executing_is_an_error_before_any
 def test_a_failure_on_an_issue_already_on_spec_gated_names_it(cmd, tmp_path):
     r, labels, notes = run(cmd, tmp_path, labels=["spec-gated"], checks="failed")
     assert r.returncode == 0 and "lifecycle: spec-gated" in r.stdout and labels == ["spec-gated"] and notes == []
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("body, counts", [
+    (f"<!-- factory-run:ended reason=step-failed run={RUN}-->", True),          # no space before -->
+    ("<!-- factory-run:ended reason=step-failed run=run-9 -->\nlog says run=" + RUN, False),  # prose, other run
+    ("<!-- factory-run:ended reason=step-failed run=run-70 -->", False),        # prefix of another id
+    (f"<!-- factory-run:ended run=run-9 -->\n<!-- factory-run:ended step=x run={RUN} -->", True),  # two markers
+], ids=["no-space", "prose-of-another-run", "id-prefix", "two-markers"])
+def test_only_an_ended_marker_naming_this_run_counts(cmd, tmp_path, body, counts):
+    other = {"id": 1, "created_at": "2026-11-09T11:00:00Z", "body": body}
+    r, labels, notes = run(cmd, tmp_path, status="failed", thread=[other])
+    assert r.returncode == 0 and labels == ["spec-gated"], r.stdout + r.stderr
+    assert len(notes) == (1 if counts else 2)
 
 
 @pytest.mark.parametrize("cmd", TWINS)

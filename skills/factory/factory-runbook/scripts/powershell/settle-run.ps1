@@ -117,7 +117,7 @@ const mine = pages(mrsFile)
 const listed = fresh.some(n => /<!--\s*factory-mission:mr_urls\s/.test(n.body || ""));
 const noted = fresh.some(n => (n.body || "").includes("<!-- factory-settle-run run=" + run + " -->"));
 // A failing run (reason is not "-") already has its ended note when one names this run.
-const ended = fresh.some(n => (n.body || "").split("<!--").some(c => /^\s*factory-run:ended\s/.test(c) && c.split(/\s+/).includes("run=" + run)));
+const ended = fresh.some(n => [...(n.body || "").matchAll(/<!--\s*factory-run:ended(?=\s)([^>]*?)\s*-->/g)].some(m => m[1].trim().split(/\s+/).includes("run=" + run)));
 // A record that says "done" is the normal way here; anything else is a recovery move.
 const done = !!record && /<!--\s*factory-mission:step=complete\s[^>]*outcome=done\s/.test(record.body);
 if (on.split(",").includes("executing") && on !== "executing") console.log("stray " + on);
@@ -176,7 +176,7 @@ if ($reason) {
 if ($said -cne 'noted') {
     $list = if ($said -ceq 'listed') { '' } else { "<!-- factory-mission:mr_urls run=$runId urls=$urls -->" }
     $why = if ($how -ceq 'done') { 'the run finished, its checks did not fail and its code MR/PR is open.' }
-           else { 'the run finished and its code MR/PR is open, but no "done" record was found for it. Check that the work is complete; if the label still says ``executing``, the move failed.' }
+           else { 'the run finished and its code MR/PR is open, but no "done" record was found for it. Check that the work is complete; if the label still says `executing`, the move failed.' }
     Post-Note (@(
         "<!-- factory-settle-run run=$runId -->"
         $list

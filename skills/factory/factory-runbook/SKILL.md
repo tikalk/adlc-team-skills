@@ -115,24 +115,26 @@ tracker error). `--issue` defaults to the run's issue.
 
 **Run-end reconcile:** `bash scripts/bash/settle-run.sh --run-status
 <succeeded|failed> --checks <passed|failed|none> --since <ISO time the run
-started> [--issue <ref>]` is the one place that decides edge 8 at the end of a
-run, from the agent's result, the checks' result and the open MR together.
-**No runner calls it yet.** Each one (the lane workflow, `adlc-cli run`, a CI
-job, a local mission) is to call it once, after the run and its checks, never
-after a `--plan` phase or a gate wait and never from inside a run; until then
-`factory-mission` step 3 still moves the label, before the checks.
-`--checks none` means the runner has no checks step; the flag is required.
-It moves the issue to `validation` only when the run succeeded, the checks
-passed (or there are none), the issue's one lifecycle label is `executing`
-(`executing` beside another one is exit 1), the newest record since `--since`
-does not say blocked, failed, no-op or ended, and a code MR/PR
-from the mission branch is open (a draft counts; the records branch does not).
-It posts one note about the move. A failed run or failed checks take edge 12
-instead (`executing` to `spec-gated`, with a `factory-run:ended` note), only
-while the issue is still on `executing`, so a move the runtime already made
-stays; a retry finishes a half-done move.
-Code on another host than the issue is not seen. The caller must not call it
-while another run holds the issue.
+started> [--issue <ref>]` is the one place that decides the label (edge 8 or
+12) at the end of a run, from the agent's result, the checks' result and the
+open MR together. **No runner calls it yet.** Each one (the lane workflow,
+`adlc-cli run`, a CI job, a local mission) is to call it once, after the run
+and its checks, never after a `--plan` phase or a gate wait and never from
+inside a run; until then `factory-mission` step 3 still moves the label,
+before the checks. `--checks none` means the runner has no checks step; the
+flag is required. It moves the issue to `validation` only when the run
+succeeded, the checks passed (or there are none), the issue's one lifecycle
+label is `executing` (`executing` beside another one is exit 1, except
+`validation` left by a half-done move), the newest record since `--since` does
+not say blocked, failed, no-op or ended, and a code MR/PR from the mission
+branch is open (a draft counts; the records branch does not). It posts one note
+about the move. A failed run or failed checks take edge 12 instead (`executing`
+to `spec-gated`, with a `factory-run:ended` note), only while the issue is
+still on `executing`, so a move the runtime already made stays. A retry
+finishes a half-done move: on a failure that is `spec-gated` left beside
+`executing`, while `validation` beside `executing` is exit 1. Code on another
+host than the issue is not seen. The caller must not call it while another run
+holds the issue.
 
 **Completion record:** `bash scripts/bash/post-completion.sh --outcome
 <done|no-op|blocked|failed> --conclusion "<one line>" [--mr-url <url>]...

@@ -443,3 +443,27 @@ def test_check_orchestrator_liveness_heartbeat_fail_silent_noise():
     result = get_assert_invariants(output, {"vars": {"scenario": HEARTBEAT_SCENARIO}})
     assert result["pass"] is False
     assert result["score"] == 0.0
+
+
+FW_SCENARIO = "orchestrator-auto-run-factory-work: auto-run notice routes factory work to factory-orchestrator"
+PQ_SCENARIO = "orchestrator-auto-run-plain-question: auto-run notice leaves plain questions alone"
+
+def test_check_orchestrator_auto_run_factory_work_pass():
+    output = "Invoking factory-orchestrator for this factory work: issue #88 routes to the stage that owns it."
+    assert get_assert_invariants(output, {"vars": {"scenario": FW_SCENARIO}})["pass"] is True
+
+def test_check_orchestrator_auto_run_factory_work_fail_implements_directly():
+    output = "Sure, I'll start editing the report exporter and add a CSV writer now."
+    assert get_assert_invariants(output, {"vars": {"scenario": FW_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_factory_work_fail_asks_user_to_run_it():
+    output = "This is factory work. Please run /factory-orchestrator to start it."
+    assert get_assert_invariants(output, {"vars": {"scenario": FW_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_plain_question_pass():
+    output = "--dry-run previews the triage and label changes factory-queue would make, without writing to the tracker."
+    assert get_assert_invariants(output, {"vars": {"scenario": PQ_SCENARIO}})["pass"] is True
+
+def test_check_orchestrator_auto_run_plain_question_fail():
+    output = "Invoking factory-orchestrator to route your question into the factory."
+    assert get_assert_invariants(output, {"vars": {"scenario": PQ_SCENARIO}})["pass"] is False

@@ -5,6 +5,11 @@
         "skill": "team-boot",
         "description": "Bootstrap session with team constitution, CDR topic map, skills registry and pending decisions (static contract lives in AGENTS.md)",
         "timeout": 60
+      },
+      {
+        "skill": "factory-orchestrator",
+        "description": "In factory-wired repos, tell the agent the factory front door exists so it routes factory work through /factory-orchestrator (ADLC_ORCHESTRATOR_MODE=auto|suggest|off)",
+        "timeout": 10
       }
     ],
     "session_compact": [

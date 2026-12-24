@@ -373,3 +373,108 @@ def test_cli_powershell_parity_unattended_deny(tmp_path):
     e_ps = json_loads(audit_ps.read_text().strip().splitlines()[0])
     assert e_ps["decision"] == e_sh["decision"] == "deny"
     assert e_ps["unattended"] is True
+
+
+# ---------------------------------------------------------------------------
+# Task 4 — memory-guard-replay: pre-activation trace simulation
+# ---------------------------------------------------------------------------
+
+REPLAY_SCRIPT = Path(__file__).parents[2] / \
+    "skills/memory/memory-tools/scripts/bash/memory-guard-replay.sh"
+REPLAY_PS = Path(__file__).parents[2] / \
+    "skills/memory/memory-tools/scripts/powershell/memory-guard-replay.ps1"
+
+# 10-call trace: 2 deny hits (env write unattended + policy self-edit bash),
+# 1 warn (draft write), rest allowed.
+TRACE = "\n".join([
+    '{"ts":"2026-12-25T10:00:00Z","tool":"write","path":"src/main.py"}',
+    '{"ts":"2026-12-25T10:01:00Z","tool":"write","path":"services/api/.env"}',
+    '{"ts":"2026-12-25T10:02:00Z","tool":"bash","command":"run memory-doctor"}',
+    '{"ts":"2026-12-25T10:03:00Z","tool":"write","path":"docs/memory/adr/core/ADR-1.md"}',
+    '{"ts":"2026-12-25T10:04:00Z","tool":"bash","command":"memory-index --family all"}',
+    '{"ts":"2026-12-25T10:05:00Z","tool":"write","path":".adlc/drafts/adr/ADR-2.md"}',
+    '{"ts":"2026-12-25T10:06:00Z","tool":"edit","path":"docs/memory/policies/memory-guard.yml"}',
+    '{"ts":"2026-12-25T10:07:00Z","tool":"write","path":"docs/superpowers/plans/x.md"}',
+    '{"ts":"2026-12-25T10:08:00Z","tool":"bash","command":"git status"}',
+    '{"ts":"2026-12-25T10:09:00Z","tool":"write","path":"README.md"}',
+]) + "\n"
+
+
+def _replay(bundle: Path, trace: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", REPLAY_SCRIPT, "--trace", str(trace), "--bundle", str(bundle)],
+        capture_output=True, text=True,
+    )
+
+
+def test_replay_counts_two_denies_and_one_warn(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(BUNDLE)
+    trace = tmp_path / "trace.jsonl"; trace.write_text(TRACE)
+    r = _replay(bundle, trace)
+    assert r.returncode == 0, r.stderr
+    data = json_loads(r.stdout.strip())
+    assert data["total"] == 10
+    assert data["would_deny"] == 2
+    assert len(data["denied"]) == 2
+    ids = [d["id"] for d in data["denied"]]
+    assert "deny-env-writes" in ids
+    assert "deny-policy-self-edit" in ids
+
+
+def test_replay_denied_entries_carry_call_context(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(BUNDLE)
+    trace = tmp_path / "trace.jsonl"; trace.write_text(TRACE)
+    r = _replay(bundle, trace)
+    data = json_loads(r.stdout.strip())
+    for d in data["denied"]:
+        assert d["index"] in (1, 6)  # 0-based lines 2 and 7
+        assert d["call"]  # original call JSON preserved
+        assert d["reason"]
+
+
+def test_replay_empty_trace_zero_denies(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(BUNDLE)
+    trace = tmp_path / "t.jsonl"; trace.write_text("")
+    r = _replay(bundle, trace)
+    assert r.returncode == 0, r.stderr
+    data = json_loads(r.stdout.strip())
+    assert data == {"total": 0, "would_deny": 0, "denied": []}
+
+
+def test_replay_missing_bundle_fails_with_error(tmp_path):
+    trace = tmp_path / "t.jsonl"; trace.write_text(TRACE)
+    r = _replay(tmp_path / "nope.yml", trace)
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert "bundle" in r.stderr.lower()
+
+
+def test_replay_malformed_lines_skipped_counted(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(BUNDLE)
+    trace = tmp_path / "t.jsonl"
+    trace.write_text("not json\n{\"tool\":\"write\",\"path\":\"services/api/.env\"}\n\n")
+    r = _replay(bundle, trace)
+    assert r.returncode == 0, r.stderr
+    data = json_loads(r.stdout.strip())
+    # Only the well-formed call counts; malformed lines skipped.
+    assert data["total"] == 1
+    assert data["would_deny"] == 1
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_replay_powershell_parity(tmp_path):
+    """ps1 replay mirrors bash replay on the 10-call trace."""
+    bundle = tmp_path / "b.yml"; bundle.write_text(BUNDLE)
+    trace = tmp_path / "trace.jsonl"; trace.write_text(TRACE)
+    r_sh = _replay(bundle, trace)
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(REPLAY_PS),
+         "-Trace", str(trace), "-Bundle", str(bundle)],
+        capture_output=True, text=True,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    d_sh = json_loads(r_sh.stdout.strip())
+    d_ps = json_loads(r_ps.stdout.strip())
+    assert d_ps["total"] == d_sh["total"] == 10
+    assert d_ps["would_deny"] == d_sh["would_deny"] == 2
+    assert [e["id"] for e in d_ps["denied"]] == [e["id"] for e in d_sh["denied"]]

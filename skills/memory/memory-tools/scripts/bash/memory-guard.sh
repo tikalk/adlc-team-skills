@@ -193,10 +193,17 @@ _mg_json_field() {
 }
 
 # Emit one-line JSON verdict via jq -n (Contract: jq -n only for JSON).
+# MG_WITH_ID=1 adds the winning clause id (used by replay); the live guard
+# contract line stays {decision, reason, record}.
 _mg_verdict() {
   local decision="$1" reason="$2" record="$3"
-  jq -nc --arg d "$decision" --arg r "$reason" --arg rec "$record" \
-    '{decision:$d, reason:$r, record:$rec}'
+  if [ "${MG_WITH_ID:-0}" = "1" ]; then
+    jq -nc --arg d "$decision" --arg r "$reason" --arg rec "$record" \
+      --arg id "${MG_CLAUSE_ID:-}" '{decision:$d, reason:$r, record:$rec, id:$id}'
+  else
+    jq -nc --arg d "$decision" --arg r "$reason" --arg rec "$record" \
+      '{decision:$d, reason:$r, record:$rec}'
+  fi
 }
 
 # mg_match <call.json> <bundle.yml> — best verdict across matching clauses.
@@ -204,6 +211,7 @@ _mg_verdict() {
 mg_match() {
   local call_json="$1" bundle="$2"
   local tool path command attended
+  MG_CLAUSE_ID=""
   tool="$(_mg_json_field "$call_json" "tool")"
   path="$(_mg_json_field "$call_json" "path")"
   command="$(_mg_json_field "$call_json" "command")"
@@ -262,6 +270,7 @@ mg_match() {
       best_decision="$action"
       best_reason="$reason"
       best_record="$record"
+      MG_CLAUSE_ID="$id"
     fi
   done <<< "$tsv"
 

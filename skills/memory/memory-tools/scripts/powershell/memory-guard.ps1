@@ -194,7 +194,7 @@ function ConvertFrom-MgJsonField {
 }
 
 function Mg-Match {
-    param([string]$CallJson, [string]$BundlePath)
+    param([string]$CallJson, [string]$BundlePath, [switch]$WithId)
     $tool = ConvertFrom-MgJsonField -Json $CallJson -Key 'tool'
     $path = ConvertFrom-MgJsonField -Json $CallJson -Key 'path'
     $command = ConvertFrom-MgJsonField -Json $CallJson -Key 'command'
@@ -202,6 +202,7 @@ function Mg-Match {
     if (-not $attended) { $attended = 'true' }
 
     $bestDecision = 'allow'; $bestReason = ''; $bestRecord = ''
+    $bestId = ''
     $rankBest = 0
     foreach ($clause in (ConvertFrom-MgBundle -BundlePath $BundlePath)) {
         if (-not $clause.Id) { continue }
@@ -231,16 +232,23 @@ function Mg-Match {
             $bestDecision = $clause.Action
             $bestReason = $clause.Reason
             $bestRecord = $clause.Record
+            $bestId = $clause.Id
         }
     }
-    return (Mg-Verdict -Decision $bestDecision -Reason $bestReason -Record $bestRecord)
+    return (Mg-Verdict -Decision $bestDecision -Reason $bestReason -Record $bestRecord -Id $bestId -WithId:$WithId)
 }
 
 function Mg-Verdict {
     # Contract: all JSON emission via jq -n (bash) — the PowerShell twin uses
     # ConvertTo-Json -Compress (its jq equivalent); single line, same shape.
-    param([string]$Decision, [string]$Reason, [string]$Record)
-    $obj = [ordered]@{ decision = $Decision; reason = $Reason; record = $Record }
+    # -WithId adds the winning clause id (replay only); the live guard
+    # contract line stays {decision, reason, record}.
+    param([string]$Decision, [string]$Reason, [string]$Record, [string]$Id = '', [switch]$WithId)
+    if ($WithId) {
+        $obj = [ordered]@{ decision = $Decision; reason = $Reason; record = $Record; id = $Id }
+    } else {
+        $obj = [ordered]@{ decision = $Decision; reason = $Reason; record = $Record }
+    }
     return ($obj | ConvertTo-Json -Compress)
 }
 

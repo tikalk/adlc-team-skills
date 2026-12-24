@@ -1,14 +1,37 @@
 # factory-orchestrator session_start notice — PowerShell twin of scripts/bash/notice.sh.
 # Static text, no dependencies, never blocks the session.
 #
+# Prints only in a factory-wired repo: .adlc/issues-provider.yml exists in the
+# project root (CWD) or in its workspace root (nearest ancestor with
+# .gitmodules). Silent in unattended factory runs (ADLC_RUN_ID set).
+#
 # Opt-out: ADLC_ORCHESTRATOR_MODE=suggest  -> only suggest the skill once
 #          ADLC_ORCHESTRATOR_MODE=off      -> print nothing
 #          unset / anything else           -> auto (default)
 
 if ($env:ADLC_EVENT -and $env:ADLC_EVENT -ne "session_start") { exit 0 }
 
+# Unattended factory runs have no developer to route; they need no notice.
+if ($env:ADLC_RUN_ID) { exit 0 }
+
 $mode = if ($env:ADLC_ORCHESTRATOR_MODE) { $env:ADLC_ORCHESTRATOR_MODE } else { "auto" }
 if ($mode -eq "off") { exit 0 }
+
+# Factory-wired check: the repo itself, else the workspace root.
+function Test-FactoryWired {
+    if (Test-Path -LiteralPath (Join-Path '.adlc' 'issues-provider.yml') -PathType Leaf) { return $true }
+    $dir = (Get-Location).Path
+    while ($dir) {
+        if (Test-Path -LiteralPath (Join-Path $dir '.gitmodules')) {
+            return (Test-Path -LiteralPath (Join-Path (Join-Path $dir '.adlc') 'issues-provider.yml') -PathType Leaf)
+        }
+        $parent = Split-Path -Parent $dir
+        if (-not $parent -or $parent -eq $dir) { break }
+        $dir = $parent
+    }
+    return $false
+}
+if (-not (Test-FactoryWired)) { exit 0 }
 
 @'
 ## Software factory available

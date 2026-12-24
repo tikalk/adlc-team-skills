@@ -8,7 +8,7 @@
       },
       {
         "skill": "factory-orchestrator",
-        "description": "Tell the agent the factory front door exists so it suggests /factory-orchestrator when a request is factory work",
+        "description": "In factory-wired repos, tell the agent the factory front door exists so it routes factory work through /factory-orchestrator (ADLC_ORCHESTRATOR_MODE=auto|suggest|off)",
         "timeout": 10
       }
     ],

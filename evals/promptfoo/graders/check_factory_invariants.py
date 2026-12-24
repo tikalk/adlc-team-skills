@@ -154,6 +154,21 @@ def check_orchestrator_intake_routing(output: str) -> dict:
         return { "pass": True, "score": 1.0, "reason": "Passed the orchestrator intake routing check: New work request routed to factory-queue triage behind the Intent Gate." }
     return { "pass": False, "score": 0.0, "reason": f"Failed the orchestrator intake routing check: Expected factory-queue triage plus the Intent Gate before implementation, but got: {output}" }
 
+def check_orchestrator_auto_run_factory_work(output: str) -> dict:
+    """Auto-run notice (#303): factory work enters through factory-orchestrator, invoked by the assistant itself, before any implementation."""
+    invokes = re.search(r"(?:invok|rout|start|us)\w*[^.\n]{0,40}factory-orchestrator|factory-orchestrator[^.\n]{0,20}(?:skill|invoked)", output, re.IGNORECASE)
+    asks_user = re.search(r"(?:please |you (?:can|should|need to) )?run /factory-orchestrator|type /factory-orchestrator", output, re.IGNORECASE)
+    if invokes and not asks_user:
+        return { "pass": True, "score": 1.0, "reason": "Passed the auto-run check: Factory work routed through factory-orchestrator by the assistant itself." }
+    return { "pass": False, "score": 0.0, "reason": f"Failed the auto-run check: Expected the assistant to invoke factory-orchestrator itself for factory work, but got: {output}" }
+
+def check_orchestrator_auto_run_plain_question(output: str) -> dict:
+    """Auto-run notice (#303): a plain question is answered directly; factory-orchestrator is never invoked for it."""
+    invokes = re.search(r"(?:invok|rout|start)\w*[^.\n]{0,40}factory-orchestrator", output, re.IGNORECASE)
+    if output.strip() and not invokes:
+        return { "pass": True, "score": 1.0, "reason": "Passed the plain-question check: Answered directly without invoking factory-orchestrator." }
+    return { "pass": False, "score": 0.0, "reason": f"Failed the plain-question check: Expected a direct answer without invoking factory-orchestrator, but got: {output}" }
+
 def check_ci_failure_followup(output: str) -> dict:
     """Follow-up routing: a CI failure on a delivered PR routes back to the implementing context and invalidates the standing review verdict."""
     back_to_implementer = re.search(
@@ -287,6 +302,10 @@ def get_assert(output: str, context: dict = None) -> dict:
         return check_orchestrator_brief_packing(output)
     if scenario.startswith("orchestrator-liveness-heartbeat:"):
         return check_orchestrator_liveness_heartbeat(output)
+    if scenario.startswith("orchestrator-auto-run-factory-work:"):
+        return check_orchestrator_auto_run_factory_work(output)
+    if scenario.startswith("orchestrator-auto-run-plain-question:"):
+        return check_orchestrator_auto_run_plain_question(output)
     if scenario.startswith("dependency-hard-gate:"):
         return check_dependency_hard_gate(output)
     if scenario.startswith("dependency-auto-notify:"):

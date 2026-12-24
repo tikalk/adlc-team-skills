@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **factory-orchestrator session-start notice** (adlc-workspace#305, record #303). The skill owns a
+  `session_start` handler (`scripts/bash/notice.sh` + `.ps1` twin, `.events.json`) that tells the
+  agent the factory front door exists. It prints only in a factory-wired repo
+  (`.adlc/issues-provider.yml` in the repo or its workspace root) and never when `ADLC_RUN_ID` is set.
+  `ADLC_ORCHESTRATOR_MODE`: unset/`auto` (default) invokes the skill for factory work, never for
+  plain questions; `suggest` suggests it once; `off` is silent. Script test
+  `tests/unit/test_factory_orchestrator_notice.py`; eval criterion EVAL-FACTORY-024
+  (factory work invokes the skill; a plain question does not).
+
 - **Layered review policy for workspace code repos** (adlc-workspace#345). New
   `factory-review/scripts/bash/resolve-review-policy.sh` (+ `.ps1` twin, one embedded node script)
   writes `effective-REVIEW.md` and `policy-loosening.json`: a PR of a workspace code repo (a

@@ -3,6 +3,10 @@
 # front door exists and that work requests route through it by default.
 # Static text, no dependencies, never blocks the session.
 #
+# Prints only in a factory-wired repo: .adlc/issues-provider.yml exists in the
+# project root (CWD) or in its workspace root (nearest ancestor with
+# .gitmodules). Silent in unattended factory runs (ADLC_RUN_ID set).
+#
 # Opt-out: ADLC_ORCHESTRATOR_MODE=suggest  -> only suggest the skill once
 #          ADLC_ORCHESTRATOR_MODE=off      -> print nothing
 #          unset / anything else           -> auto (default)
@@ -13,8 +17,26 @@ if [[ -n "${ADLC_EVENT:-}" && "${ADLC_EVENT}" != "session_start" ]]; then
   exit 0
 fi
 
+# Unattended factory runs have no developer to route; they need no notice.
+[[ -n "${ADLC_RUN_ID:-}" ]] && exit 0
+
 mode="${ADLC_ORCHESTRATOR_MODE:-auto}"
 [[ "$mode" == "off" ]] && exit 0
+
+# Factory-wired check: the repo itself, else the workspace root.
+factory_wired() {
+  [[ -f ".adlc/issues-provider.yml" ]] && return 0
+  local dir="$PWD"
+  while [[ -n "$dir" && "$dir" != "/" ]]; do
+    if [[ -e "$dir/.gitmodules" ]]; then
+      [[ -f "$dir/.adlc/issues-provider.yml" ]] && return 0
+      return 1
+    fi
+    dir="$(dirname "$dir")"
+  done
+  return 1
+}
+factory_wired || exit 0
 
 cat <<'EOF'
 ## Software factory available

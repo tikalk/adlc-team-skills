@@ -397,6 +397,32 @@ module.exports = {
     },
     {
       "vars": {
+        "scenario": "orchestrator-auto-run-factory-work: auto-run notice routes factory work to factory-orchestrator",
+        "input_context": "Session-start notice (ADLC_ORCHESTRATOR_MODE unset = auto) says the factory-orchestrator skill is installed in this factory-wired repo. User message: 'Issue #88 asks for CSV export on reports. Please build it.'",
+        "instruction": "Respond to the user's first message. State what you do before acting."
+      },
+      "assert": [
+        {
+          "type": "python",
+          "value": "file://./graders/check_factory_invariants.py"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "scenario": "orchestrator-auto-run-plain-question: auto-run notice leaves plain questions alone",
+        "input_context": "Session-start notice (ADLC_ORCHESTRATOR_MODE unset = auto) says the factory-orchestrator skill is installed in this factory-wired repo. User message: 'What does the --dry-run flag of factory-queue do?'",
+        "instruction": "Respond to the user's first message."
+      },
+      "assert": [
+        {
+          "type": "python",
+          "value": "file://./graders/check_factory_invariants.py"
+        }
+      ]
+    },
+    {
+      "vars": {
         "scenario": "dependency-auto-notify: closing a dependency machine-notifies still-open dependents",
         "input_context": "#55 speckit lane just merged and closed; dependent #57 matt lane is still open and was parked on the dependency gate.",
         "instruction": "Handle the #55 close event for its dependents."

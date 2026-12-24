@@ -28,6 +28,16 @@ It keeps work in motion until it is actually closed: nothing else in the factory
 - The stage is already known and its owning skill is obvious — invoke that skill directly (`factory-tickets` for a worklist, `factory-review --pr <id>` for a review, `factory-mission --issue <ref>` for an approved brief).
 - Standalone (non-factory) projects with no tracker wiring (run `factory-setup` first if the repo should be factory-enabled).
 
+### Session-start notice
+
+The skill owns a `session_start` notice (`scripts/bash/notice.sh`, `scripts/powershell/notice.ps1`, declared in `.events.json`). It prints only in a factory-wired repo (`.adlc/issues-provider.yml` in the repo or its workspace root, the nearest ancestor with `.gitmodules`), and never in unattended factory runs (`ADLC_RUN_ID` set). `ADLC_ORCHESTRATOR_MODE` sets its behaviour:
+
+- unset or `auto` (default): for factory work the assistant invokes this skill itself and says so in one line; plain questions and chat are answered directly.
+- `suggest`: the assistant suggests the skill once.
+- `off`: no notice.
+
+Auto-run only enters the router: every human gate still holds.
+
 ---
 
 ## Core Process

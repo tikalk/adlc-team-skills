@@ -225,6 +225,81 @@ mg_scan_records() {
 }
 
 # ---------------------------------------------------------------------------
+# Task 2: node-side join + memory-graph.json compiler
+# ---------------------------------------------------------------------------
+
+# mg_compile_overlay <graph.json> <records.json> <repo_name> <out_path>
+# Validates graph.json BEFORE any output write; fails loudly on malformed input.
+# Byte-deterministic: jq -S (sorted keys), no timestamps, stable join order.
+mg_compile_overlay() {
+  local graph="$1" records="$2" repo_name="$3" out="$4"
+
+  # Validate BEFORE writing anything (fail loudly on truncated/malformed input).
+  jq -e '
+    (type == "object") and
+    (.nodes | type == "array") and
+    (all(.nodes[]; (.id | type == "string") and (.community | type == "number")))
+  ' "$graph" > /dev/null || {
+    echo "error: malformed graph.json: $graph" >&2
+    return 1
+  }
+
+  local tmpd
+  tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mg-compile.XXXXXX")"
+
+  # Deterministic join, done in one jq program over records.json (which embeds
+  # nothing of the graph) and graph.json (passed as second file, never mutated).
+  # Match priority per plan: paths glob vs source_file, then symbol vs label/id,
+  # then symbol vs source_file. Node order = graph.json order.
+  jq -s -S '
+    def globre:
+      gsub("[\\[\\]{}()+^$|.\\\\]"; "\\\\$0")
+      | gsub("\\*\\*"; "\u0001")
+      | gsub("\\*"; "[^/]*")
+      | gsub("\\x01"; ".*")
+      | gsub("\\?"; "[^/]");
+    def pathmatch($p; $f):
+      if ($f // "") == "" then false
+      else ("^" + ($p | globre) + "$") as $re | ($f | test($re)) end;
+    .[0] as $g
+    | .[1] as $rj
+    | ($g.nodes // []) as $nodes
+    | ($rj.records // []) as $recs
+    | ($recs
+       | map(. as $r
+           | ($r.paths // []) as $pats
+           | ($r.symbols // []) as $syms
+           | [$nodes[]
+              | . as $n
+              | select(
+                  any($pats[]; pathmatch(. ; $n.source_file))
+                  or any($syms[]; (. == $n.label) or (. == $n.id))
+                  or (.source_file as $sf | any($syms[]; . == $sf))
+                )
+              | .id] as $nids
+           | $r + {node_ids: $nids}
+         )) as $recs_out
+    | [$recs_out[] | .node_ids[]] as $all_attached
+    | ([$nodes[]
+        | . as $n
+        | select($all_attached | index($n.id))
+        | {cid: $n.community, label: ($n.community_name // ""), nid: $n.id}]
+       | sort_by(.cid)
+       | group_by(.cid)
+       | map({id: .[0].cid, label: .[0].label, node_ids: map(.nid)})) as $comms
+    | {okf_version: $rj.okf_version, repo: $rj.repo,
+       records: $recs_out, communities: $comms}
+  ' "$graph" "$records" > "$tmpd/out.json" || {
+    echo "error: overlay join failed" >&2
+    rm -rf "$tmpd"
+    return 1
+  }
+
+  mc_atomic_write "$out" "$tmpd/out.json"
+  rm -rf "$tmpd"
+}
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -262,8 +337,29 @@ main() {
   shift || true
   case "$cmd" in
     scan-records) mg_scan_records_cmd "$@" ;;
+    compile-overlay) mg_compile_overlay_cmd "$@" ;;
     *) usage ;;
   esac
+}
+
+mg_compile_overlay_cmd() {
+  local graph="" records="" repo="" out=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) repo="${2:-}"; shift 2 ;;
+      --out) out="${2:-}"; shift 2 ;;
+      *)
+        if [ -z "$graph" ]; then graph="$1"
+        elif [ -z "$records" ]; then records="$1"
+        else usage
+        fi
+        shift
+        ;;
+    esac
+  done
+  [ -n "$graph" ] && [ -n "$records" ] && [ -n "$out" ] || usage
+  [ -n "$repo" ] || repo="$(basename -- "$records")"
+  mg_compile_overlay "$graph" "$records" "$repo" "$out"
 }
 
 main "$@"

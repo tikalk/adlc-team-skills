@@ -170,9 +170,165 @@ function Get-MgRecords {
     return $recs
 }
 
+function ConvertFrom-MgGlobRe {
+    param([string]$Glob)
+    $r = $Glob
+    foreach ($ch in @('[', ']', '{', '}', '(', ')', '+', '^', '$', '|', '.', '\')) {
+        $r = $r.Replace($ch, '\' + $ch)
+    }
+    $r = $r.Replace('**', "`u{0001}")
+    $r = $r.Replace('*', '[^/]*')
+    $r = $r.Replace([string][char]1, '.*')
+    $r = $r.Replace('?', '[^/]')
+    return $r
+}
+
+function Test-MgPathMatch {
+    param([string]$Pattern, [string]$File)
+    if (-not $File) { return $false }
+    $re = '^' + (ConvertFrom-MgGlobRe $Pattern) + '$'
+    return ($File -match $re)
+}
+
+function ConvertTo-MgOverlay {
+    param([object]$Graph, [object]$RecordsJson)
+
+    $nodes = @($Graph.nodes)
+    if (-not $nodes) { $nodes = @() }
+    $recs = @($RecordsJson.records)
+    if (-not $recs) { $recs = @() }
+
+    $outRecs = [System.Collections.Generic.List[object]]::new()
+    foreach ($r in $recs) {
+        $pats = @($r.paths)
+        $syms = @($r.symbols)
+        $nids = [System.Collections.Generic.List[string]]::new()
+        foreach ($n in $nodes) {
+            $match = $false
+            foreach ($p in $pats) {
+                if (Test-MgPathMatch -Pattern $p -File $n.source_file) { $match = $true; break }
+            }
+            if (-not $match) {
+                foreach ($s in $syms) {
+                    if ($s -ceq $n.label -or $s -ceq $n.id) { $match = $true; break }
+                }
+            }
+            if (-not $match -and $n.source_file) {
+                foreach ($s in $syms) {
+                    if ($s -ceq $n.source_file) { $match = $true; break }
+                }
+            }
+            if ($match) { $null = $nids.Add($n.id) }
+        }
+        $outRecs.Add([PSCustomObject]@{
+            id         = [string]$r.id
+            family     = [string]$r.family
+            sub_system = [string]$r.sub_system
+            status     = [string]$r.status
+            repos      = @(($r.repos | ForEach-Object { [string]$_ }))
+            paths      = @($r.paths | ForEach-Object { [string]$_ })
+            symbols    = @($r.symbols | ForEach-Object { [string]$_ })
+            node_ids   = [string[]]@($nids.ToArray())
+        })
+    }
+
+    $allAttached = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($r in $outRecs) { foreach ($n in $r.node_ids) { $null = $allAttached.Add($n) } }
+
+    $commTuples = [System.Collections.Generic.List[object]]::new()
+    foreach ($n in $nodes) {
+        if ($allAttached.Contains($n.id)) {
+            $commTuples.Add([PSCustomObject]@{
+                cid = [int]$n.community
+                label = if ($n.community_name) { $n.community_name } else { '' }
+                nid = $n.id
+            })
+        }
+    }
+    $comms = [System.Collections.Generic.List[object]]::new()
+    foreach ($g in ($commTuples | Sort-Object -Property cid)) {
+        # already sorted; group by cid
+    }
+    $grouped = $commTuples | Group-Object -Property cid | Sort-Object -Property Name
+    foreach ($grp in $grouped) {
+        $comms.Add([PSCustomObject]@{
+            id       = [int]$grp.Name
+            label    = ($grp.Group | Select-Object -First 1).label
+            node_ids = @($grp.Group | ForEach-Object { [string]$_.nid })
+        })
+    }
+
+    [PSCustomObject]@{
+        okf_version = $RecordsJson.okf_version
+        repo        = $RecordsJson.repo
+        records     = $outRecs
+        communities = $comms
+    }
+}
+
+function Invoke-MgCompileOverlay {
+    param([string]$GraphPath, [string]$RecordsPath, [string]$RepoName, [string]$OutPath)
+
+    if (-not (Test-Path -LiteralPath $GraphPath)) {
+        [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
+        exit 1
+    }
+    try {
+        $graph = Get-Content -LiteralPath $GraphPath -Raw | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
+        exit 1
+    }
+    if (-not $graph.nodes) {
+        [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
+        exit 1
+    }
+    foreach ($n in @($graph.nodes)) {
+        if (-not $n.id -or $null -eq $n.community) {
+            [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
+            exit 1
+        }
+    }
+
+    $recordsJson = Get-Content -LiteralPath $RecordsPath -Raw | ConvertFrom-Json
+    if (-not $RepoName) { $RepoName = $recordsJson.repo }
+    $overlay = ConvertTo-MgOverlay -Graph $graph -RecordsJson $recordsJson
+    $overlay.okf_version = $recordsJson.okf_version
+    $overlay.repo = if ($RepoName) { $RepoName } else { $recordsJson.repo }
+
+    # Byte-deterministic output: sorted keys, no timestamps.
+    $sorted = Mg-SortJsonKeys ($overlay | ConvertTo-Json -Depth 10)
+    $parent = Split-Path -Parent $OutPath
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    [System.IO.File]::WriteAllText($OutPath, $sorted + "`n")
+}
+
+# Recursively rewrite JSON with sorted object keys (parity with jq -S).
+function Mg-SortJsonKeys {
+    param([string]$JsonText)
+    $obj = $JsonText | ConvertFrom-Json
+    function Sort-Value([object]$v) {
+        if ($null -eq $v) { return $null }
+        if ($v -is [System.Management.Automation.PSCustomObject]) {
+            $out = [ordered]@{}
+            foreach ($p in ($v.PSObject.Properties | Sort-Object -Property Name)) {
+                $out[$p.Name] = Sort-Value $p.Value
+            }
+            return [PSCustomObject]$out
+        }
+        if ($v -is [System.Collections.IEnumerable] -and $v -isnot [string]) {
+            $arr = [object[]]@($v | ForEach-Object { Sort-Value $_ })
+            return ,$arr
+        }
+        return $v
+    }
+    (Sort-Value $obj) | ConvertTo-Json -Depth 10
+}
+
 function Invoke-MgScanRecords {
     param([string]$RepoDir)
     $resolved = Resolve-MemoryRoot -Cwd $RepoDir
+
     $repoName = Get-MgRepoName $RepoDir
     if (-not $resolved.Root) {
         [PSCustomObject]@{ okf_version = $script:OkfVersion; repo = $repoName; records = @() } |
@@ -219,6 +375,24 @@ switch ($cmd) {
             exit 2
         }
         Invoke-MgScanRecords -RepoDir $repo
+    }
+    'compile-overlay' {
+        $graph = ''; $records = ''; $repo = ''; $out = ''
+        $i = 0
+        while ($i -lt $rest.Count) {
+            switch ($rest[$i]) {
+                '--repo' { $repo = $rest[$i + 1]; $i += 2 }
+                '--out' { $out = $rest[$i + 1]; $i += 2 }
+                default {
+                    if (-not $graph) { $graph = $rest[$i] }
+                    elseif (-not $records) { $records = $rest[$i] }
+                    else { Show-MgUsage }
+                    $i += 1
+                }
+            }
+        }
+        if (-not $graph -or -not $records -or -not $out) { Show-MgUsage }
+        Invoke-MgCompileOverlay -GraphPath $graph -RecordsPath $records -RepoName $repo -OutPath $out
     }
     default { Show-MgUsage }
 }

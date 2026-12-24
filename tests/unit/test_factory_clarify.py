@@ -831,3 +831,102 @@ def test_inventory_without_drafts_outside_workspace_is_zero(tmp_path, interprete
         r = subprocess.run(_inventory_cmd(interpreter), cwd=str(cwd), capture_output=True, text=True)
         assert r.returncode == 0, f"{cwd}: {r.stdout}\n{r.stderr}"
         assert "total pending: 0" in r.stdout
+
+
+# ── OKF v0.3 alignment: docs/memory root, x-adlc-status, nested sub-systems ──
+
+def write_okf_record(path, *, status="stable", x_status="accepted", superseded_by=""):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "---",
+        "type: ADR" if path.name.startswith("ADR-") else "type: PDR",
+        f"title: {path.stem}",
+        f"status: {status}",
+        f"x-adlc-status: {x_status}",
+        "x-adlc-sub-system: control-plane",
+        "date: 2026-12-01",
+    ]
+    if superseded_by:
+        lines.append(f"superseded_by: {superseded_by}")
+    lines += ["---", "# record", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_alignment_report_reads_canonical_okf_v03_nested_records(tmp_path, interpreter):
+    """Canonical docs/memory/<class>/<sub-system>/ records count by their
+    x-adlc-status decision status; a deprecated/superseded record carrying a
+    legacy `Accepted (merged into …)` x-adlc-status never marks docs stale."""
+    compiled_docs(tmp_path, when=1_750_000_000)
+    mem = tmp_path / "docs/memory"
+    mem.mkdir(parents=True, exist_ok=True)
+    (mem / "index.md").write_text('---\nokf_version: "0.3"\n---\n', encoding="utf-8")
+    (mem / "subsystems.yml").write_text("subsystems:\n  - control-plane\n", encoding="utf-8")
+    rec = mem / "adr/control-plane/ADR-okf-accepted.md"
+    write_okf_record(rec, status="stable", x_status="accepted")
+    os.utime(rec, (1_800_000_000, 1_800_000_000))
+    merged = mem / "adr/control-plane/ADR-okf-merged.md"
+    write_okf_record(
+        merged, status="deprecated",
+        x_status="Accepted (merged into ADR-okf-accepted)",
+        superseded_by="/adr/control-plane/ADR-okf-accepted.md",
+    )
+    os.utime(merged, (1_900_000_000, 1_900_000_000))
+    r = run_twin("alignment-report", interpreter, str(tmp_path))
+    assert "adr: ADR-okf-accepted.md accepted newer than AD.md → AD.md stale" in r.stdout, r.stdout
+    assert "ADR-okf-merged.md" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_alignment_report_canonical_root_beats_transition_fallback(tmp_path, interpreter):
+    """Root precedence: docs/memory wins over docs/adlc/memory fallback."""
+    compiled_docs(tmp_path, when=1_750_000_000)
+    canonical = tmp_path / "docs/memory/adr/control-plane/ADR-canonical.md"
+    write_okf_record(canonical, status="stable", x_status="accepted")
+    os.utime(canonical, (1_700_000_000, 1_700_000_000))
+    transition = tmp_path / "docs/adlc/memory/adr/ADR-transition.md"
+    write_draft(transition, "accepted")
+    os.utime(transition, (1_900_000_000, 1_900_000_000))
+    r = run_twin("alignment-report", interpreter, str(tmp_path))
+    assert "adr: AD.md fresh (newest accepted: ADR-canonical.md)" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_inventory_reads_okf_x_adlc_status(tmp_path, interpreter):
+    """x-adlc-status is the decision status; lifecycle status: stable alone
+    does not decide whether an OKF draft is pending."""
+    drafts = tmp_path / ".adlc/drafts"
+    write_okf_record(drafts / "adr/ADR-okf-proposed.md", status="stable", x_status="proposed")
+    write_okf_record(drafts / "adr/ADR-okf-accepted.md", status="stable", x_status="accepted")
+    out = tmp_path / "out.json"
+    run_twin("inventory", interpreter, str(drafts), env={"ADLC_STEP_OUTPUT": str(out)})
+    data = json.loads(out.read_text(encoding="utf-8-sig"))
+    assert data["adr_ids"] == "ADR-okf-proposed", data
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+def test_cdr_pending_uses_open_status_whitelist(tmp_path, interpreter):
+    """CDR pending matches team-boot/memory-stats open-only statuses:
+    status-less or open values count; withdrawn/superseded/accepted/rejected
+    never count."""
+    drafts = tmp_path / ".adlc/drafts"
+    statuses = {
+        "CDR-proposed": "proposed",
+        "CDR-raw": "raw",
+        "CDR-clarified": "clarified",
+        "CDR-pending": "pending",
+        "CDR-handed": "handed off",
+        "CDR-none": "",
+        "CDR-withdrawn": "withdrawn",
+        "CDR-superseded": "superseded",
+        "CDR-accepted": "accepted",
+        "CDR-rejected": "rejected",
+    }
+    for stem, st in statuses.items():
+        write_draft(drafts / "cdr" / f"{stem}.md", st)
+    out = tmp_path / "out.json"
+    run_twin("inventory", interpreter, str(drafts), env={"ADLC_STEP_OUTPUT": str(out)})
+    data = json.loads(out.read_text(encoding="utf-8-sig"))
+    assert sorted(data["cdr_ids"].split()) == [
+        "CDR-clarified", "CDR-handed", "CDR-none", "CDR-pending", "CDR-proposed", "CDR-raw",
+    ], data

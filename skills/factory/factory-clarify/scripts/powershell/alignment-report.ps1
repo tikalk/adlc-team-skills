@@ -4,8 +4,10 @@
 # keep in lockstep.
 #
 # Accepted records come from .adlc/drafts/{adr,pdr}/ (accepted in place) and
-# docs/adlc/memory/{adr,pdr}/ (legacy .adlc/memory fallback); only record
-# files with an accepted status count. File time: last commit time when
+# the promoted memory: canonical docs/memory/ → transition docs/adlc/memory/
+# → legacy .adlc/memory/ fallback, searched recursively for <class>/<sub-system>/
+# records. Only record files with an accepted decision status (OKF v0.3
+# x-adlc-status or legacy status:) count. File time: last commit time when
 # tracked and unmodified, else mtime.
 
 $ErrorActionPreference = 'Stop'
@@ -15,8 +17,27 @@ $Root = if ($args.Count -ge 1) { $args[0] } else { '.' }
 # Absolute root: paths built from it go to `git -C $Root` (bash twin parity).
 $Root = (Resolve-Path -LiteralPath $Root).Path
 $Shallow = ((& git -C $Root rev-parse --is-shallow-repository 2>$null) -eq 'true')
-$Mem = Join-Path $Root 'docs/adlc/memory'
-if (-not (Test-Path $Mem)) { $Mem = Join-Path $Root '.adlc/memory' }
+
+function Test-MemoryDirMarker([string]$Path, [string]$Kind) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
+    if (Test-Path -LiteralPath (Join-Path $Path 'index.md') -PathType Leaf) { return $true }
+    if ($Kind -eq 'canonical' -and (Test-Path -LiteralPath (Join-Path $Path 'subsystems.yml') -PathType Leaf)) { return $true }
+    foreach ($fam in @('adr', 'pdr', 'chdr', 'cdr')) {
+        if ((Test-Path -LiteralPath (Join-Path $Path $fam) -PathType Container) -or
+            (Test-Path -LiteralPath (Join-Path $Path "$fam.md") -PathType Leaf) -or
+            (Test-Path -LiteralPath (Join-Path $Path "$fam/$fam.md") -PathType Leaf)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+# Canonical docs/memory/ → transition docs/adlc/memory/ → legacy .adlc/memory/.
+$Mem = ''
+foreach ($cand in @(@('docs/memory', 'canonical'), @('docs/adlc/memory', 'transition'), @('.adlc/memory', 'legacy'))) {
+    $p = Join-Path $Root $cand[0]
+    if (Test-MemoryDirMarker $p $cand[1]) { $Mem = $p; break }
+}
 
 function Get-FileTime([string]$Path) {
     $t = $null
@@ -39,9 +60,11 @@ function Get-FileTime([string]$Path) {
 function Get-NewestAccepted([string]$Class) {
     $best = $null
     $bestT = -1
-    foreach ($d in @((Join-Path $Root ".adlc/drafts/$Class"), (Join-Path $Mem $Class))) {
-        if (-not (Test-Path $d)) { continue }
-        $files = Get-ChildItem -Path $d -Filter '*.md' -File | Sort-Object FullName
+    $dirs = @((Join-Path $Root ".adlc/drafts/$Class"))
+    if ($Mem) { $dirs += (Join-Path $Mem $Class) }
+    foreach ($d in $dirs) {
+        if (-not (Test-Path -LiteralPath $d -PathType Container)) { continue }
+        $files = @(Get-ChildItem -LiteralPath $d -Recurse -Filter '*.md' -File | Sort-Object FullName)
         foreach ($f in $files) {
             if (-not (Test-RecordFile $Class $f.Name)) { continue }
             if (-not (Test-AcceptedStatus (Get-RecordStatus $f.FullName $Class))) { continue }

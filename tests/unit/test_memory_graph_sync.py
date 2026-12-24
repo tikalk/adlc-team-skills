@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -228,3 +229,80 @@ def test_compile_overlay_ps1_parity(tmp_path):
     assert r_sh.returncode == 0, r_sh.stderr
     assert r_ps.returncode == 0, r_ps.stderr
     assert out_sh.read_bytes() == out_ps.read_bytes()
+
+
+def test_sync_end_to_end_uses_pregenerated_graph(tmp_path):
+    repo = _setup_repo(tmp_path)
+    # Pre-generated graph.json at the graphify cache location (no graphify binary needed)
+    cache = repo / ".adlc/graphify-cache"
+    cache.mkdir(parents=True)
+    (cache / "graph.json").write_text(json.dumps({
+        "nodes": [
+            {"id": "n_server", "label": "server", "community": 1,
+             "community_name": "gw", "source_file": "src/gateway/server.py"},
+            {"id": "n_remote", "label": "Remote", "community": 2,
+             "community_name": "cli", "source_file": "src/cli/remote.py"},
+        ],
+        "edges": [],
+    }))
+    out = repo / "docs/memory/graph/memory-graph.json"
+    env = dict(os.environ, MG_NO_GRAPHIFY="1")
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "--repo", str(repo)], env=env,
+        capture_output=True, text=True, timeout=30,
+    )
+    assert res.returncode == 0, res.stderr
+    assert out.exists()
+    data = json.loads(out.read_text())
+    assert data["repo"] == "repo"
+    rec = {r["id"]: r for r in data["records"]}["ADR-gateway"]
+    assert rec["node_ids"] == ["n_server"]
+    assert data["communities"]
+
+
+def test_sync_never_mutates_graph_json(tmp_path):
+    repo = _setup_repo(tmp_path)
+    cache = repo / ".adlc/graphify-cache"
+    cache.mkdir(parents=True)
+    raw = '{"nodes": [{"id": "n1", "label": "N1", "community": 0, "community_name": "c", "source_file": "src/gateway/server.py"}], "edges": []}'
+    (cache / "graph.json").write_text(raw)
+    env = dict(os.environ, MG_NO_GRAPHIFY="1")
+    subprocess.run(
+        ["bash", str(SCRIPT), "--repo", str(repo)], env=env,
+        capture_output=True, text=True, timeout=30,
+    )
+    assert (cache / "graph.json").read_text() == raw
+
+
+def test_gitignore_covers_graphify_cache():
+    # The repo-level .gitignore must cover the graphify cache (this repo's own).
+    gi = (ROOT / ".gitignore").read_text()
+    assert ".adlc/graphify-cache/" in gi
+    # and must NOT ignore the committed overlay output
+    assert "memory-graph.json" not in gi
+
+
+def test_sync_ps1_parity_end_to_end(tmp_path):
+    if shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    repo = _setup_repo(tmp_path)
+    cache = repo / ".adlc/graphify-cache"
+    cache.mkdir(parents=True)
+    (cache / "graph.json").write_text(json.dumps({
+        "nodes": [
+            {"id": "n_server", "label": "server", "community": 1,
+             "community_name": "gw", "source_file": "src/gateway/server.py"},
+        ],
+        "edges": [],
+    }))
+    env = dict(os.environ, MG_NO_GRAPHIFY="1")
+    r_sh = subprocess.run(["bash", str(SCRIPT), "--repo", str(repo)],
+                          capture_output=True, text=True, timeout=30, env=env)
+    out_sh = (repo / "docs/memory/graph/memory-graph.json").read_bytes()
+    (repo / "docs/memory/graph/memory-graph.json").unlink()
+    r_ps = subprocess.run(["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--repo", str(repo)],
+                          capture_output=True, text=True, timeout=60, env=env)
+    out_ps = (repo / "docs/memory/graph/memory-graph.json").read_bytes()
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert out_sh == out_ps

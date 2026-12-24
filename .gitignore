@@ -22,8 +22,9 @@ temp/
 node_modules/
 yarn.lock
 pnpm-lock.yaml
+# ADLC Layer 4 graphify caches (graph.json is regenerated; never committed)
+.adlc/graphify-cache/
 .adlc/
-
 # adlc-cli generated artifacts
 # Users generate these via: npx adlc-cli skill add tikalk/adlc-team-skills -a <agent>
 # AGENTS.md is machine-injected via /team-setup (contains a local absolute path), so it is

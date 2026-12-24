@@ -267,7 +267,7 @@ function ConvertTo-MgOverlay {
 }
 
 function Invoke-MgCompileOverlay {
-    param([string]$GraphPath, [string]$RecordsPath, [string]$RepoName, [string]$OutPath)
+    param([string]$GraphPath, [string]$RecordsPath, [string]$RepoName, [string]$OutPath, [object]$RecordsObj)
 
     if (-not (Test-Path -LiteralPath $GraphPath)) {
         [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
@@ -290,7 +290,10 @@ function Invoke-MgCompileOverlay {
         }
     }
 
-    $recordsJson = Get-Content -LiteralPath $RecordsPath -Raw | ConvertFrom-Json
+    if ($null -eq $RecordsObj) {
+        $RecordsObj = Get-Content -LiteralPath $RecordsPath -Raw | ConvertFrom-Json
+    }
+    $recordsJson = $RecordsObj
     if (-not $RepoName) { $RepoName = $recordsJson.repo }
     $overlay = ConvertTo-MgOverlay -Graph $graph -RecordsJson $recordsJson
     $overlay.okf_version = $recordsJson.okf_version
@@ -347,6 +350,42 @@ function Invoke-MgScanRecords {
 # CLI
 # ---------------------------------------------------------------------------
 
+function Invoke-MgSyncRepo {
+    param([string]$RepoDir)
+    $cache = Join-Path $RepoDir '.adlc/graphify-cache/graph.json'
+    $out = Join-Path $RepoDir 'docs/memory/graph/memory-graph.json'
+
+    if ($env:MG_NO_GRAPHIFY -ne '1' -and (Get-Command graphify -ErrorAction SilentlyContinue)) {
+        Push-Location $RepoDir
+        try { graphify update . 2>$null | Out-Null } catch { }
+        Pop-Location
+    } elseif (Test-Path -LiteralPath $cache) {
+        [Console]::Error.WriteLine("note: graphify not available; reusing cached $cache")
+    } else {
+        [Console]::Error.WriteLine("error: graphify not available and no cached graph.json at $cache")
+        exit 1
+    }
+
+    if (-not (Test-Path -LiteralPath $cache)) {
+        [Console]::Error.WriteLine("error: no graph.json available for $RepoDir")
+        exit 1
+    }
+
+    $repoName = Get-MgRepoName $RepoDir
+    $resolved = Resolve-MemoryRoot -Cwd $RepoDir
+    if (-not $resolved.Root) {
+        [Console]::Error.WriteLine("error: no memory root under $RepoDir")
+        exit 1
+    }
+    $recs = Get-MgRecords -MemoryRoot $resolved.Root -RepoName $repoName
+    $recordsObj = [PSCustomObject]@{
+        okf_version = $script:OkfVersion
+        repo        = $repoName
+        records     = @($recs)
+    }
+    Invoke-MgCompileOverlay -GraphPath $cache -RecordsPath '' -RepoName $repoName -OutPath $out -RecordsObj $recordsObj
+}
+
 function Show-MgUsage {
     [Console]::Error.WriteLine('usage: memory-graph-sync.ps1 scan-records --repo <dir>')
     exit 2
@@ -393,6 +432,15 @@ switch ($cmd) {
         }
         if (-not $graph -or -not $records -or -not $out) { Show-MgUsage }
         Invoke-MgCompileOverlay -GraphPath $graph -RecordsPath $records -RepoName $repo -OutPath $out
+    }
+    '--repo' {
+        if ($rest.Count -lt 1) { Show-MgUsage }
+        $repo = if ($rest[0] -eq '--repo') { $rest[1] } else { $rest[0] }
+        if (-not (Test-Path -LiteralPath $repo -PathType Container)) {
+            [Console]::Error.WriteLine("error: --repo dir not found: $repo")
+            exit 2
+        }
+        Invoke-MgSyncRepo -RepoDir $repo
     }
     default { Show-MgUsage }
 }

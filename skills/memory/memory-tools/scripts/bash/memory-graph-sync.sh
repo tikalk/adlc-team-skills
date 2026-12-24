@@ -300,6 +300,73 @@ mg_compile_overlay() {
 }
 
 # ---------------------------------------------------------------------------
+# Task 3: --repo end-to-end sync
+# ---------------------------------------------------------------------------
+
+# mg_sync_repo <repo_dir> -> writes <repo>/docs/memory/graph/memory-graph.json
+# Never mutates graph.json. Reuses cached graphify output (loud note when the
+# graphify binary is unavailable). graph.json cache lives in .adlc/graphify-cache/.
+mg_sync_repo() {
+  local repo_dir="$1"
+  local cache="$repo_dir/.adlc/graphify-cache/graph.json"
+  local out_dir="$repo_dir/docs/memory/graph"
+  local out="$out_dir/memory-graph.json"
+
+  # Refresh the cache when graphify is available (incremental, zero LLM).
+  # MG_NO_GRAPHIFY=1 forces reuse of the cached graph (test/CI determinism).
+  if [ "${MG_NO_GRAPHIFY:-0}" != "1" ] && command -v graphify >/dev/null 2>&1; then
+    (cd "$repo_dir" && graphify update . >/dev/null 2>&1) || true
+    local gtop
+    gtop="$(find "$repo_dir" -maxdepth 2 -name graph.json -path '*graphify*' -print -quit 2>/dev/null || true)"
+    if [ -n "$gtop" ] && [ -f "$gtop" ]; then
+      mkdir -p "$repo_dir/.adlc/graphify-cache"
+      cp -f "$gtop" "$cache"
+    elif [ -f "$repo_dir/graph.json" ]; then
+      cp -f "$repo_dir/graph.json" "$cache"
+    fi
+  else
+    if [ -f "$cache" ]; then
+      echo "note: graphify not available; reusing cached $cache" >&2
+    else
+      echo "error: graphify not available and no cached graph.json at $cache" >&2
+      return 1
+    fi
+  fi
+
+  if [ ! -f "$cache" ]; then
+    echo "error: no graph.json available for $repo_dir" >&2
+    return 1
+  fi
+
+  local repo_name resolved mem_root_path
+  repo_name="$(_mg_repo_name "$repo_dir")"
+  resolved="$(mc_resolve_memory_root "$repo_dir")"
+  mem_root_path="${resolved%%$'\t'*}"
+  [ -n "$mem_root_path" ] || { echo "error: no memory root under $repo_dir" >&2; return 1; }
+
+  local tmpd
+  tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mg-sync.XXXXXX")"
+  mg_scan_records "$mem_root_path" "$repo_name" > "$tmpd/records.json"
+  mg_compile_overlay "$cache" "$tmpd/records.json" "$repo_name" "$out"
+  rm -rf "$tmpd"
+}
+
+mg_sync_repo_cmd() {
+  local repo=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) repo="${2:-}"; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$repo" ] || usage
+  local repo_dir
+  repo_dir="$(mc_abs_dir "$repo")"
+  [ -n "$repo_dir" ] || { echo "error: --repo dir not found: $repo" >&2; exit 2; }
+  mg_sync_repo "$repo_dir"
+}
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -338,6 +405,7 @@ main() {
   case "$cmd" in
     scan-records) mg_scan_records_cmd "$@" ;;
     compile-overlay) mg_compile_overlay_cmd "$@" ;;
+    --repo) mg_sync_repo_cmd --repo "$@" ;;
     *) usage ;;
   esac
 }

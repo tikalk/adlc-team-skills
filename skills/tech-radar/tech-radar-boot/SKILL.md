@@ -227,8 +227,9 @@ table — do not fabricate radar placements.
 A technology selection is an **ADR-class decision**. When no local memory index
 exists in the current working directory and the directory sits inside a workspace
 (detected via a `.gitmodules` marker in an ancestor), read the workspace root's
-`docs/adlc/memory/` index instead (the dual-read order applies:
-`docs/adlc/memory` first, legacy `.adlc/memory` fallback).
+`docs/memory/` index instead (the resolution order applies:
+`docs/memory/` canonical first, `docs/adlc/memory/` transition second, legacy
+`.adlc/memory/` fallback).
 
 | Trigger | Action |
 |---------|--------|

@@ -67,6 +67,9 @@
     "product-specify": [
       "product-clarify"
     ],
+    "team-boot": [
+      "memory-tools"
+    ],
     "team-diagnose": [
       "team-boot"
     ],

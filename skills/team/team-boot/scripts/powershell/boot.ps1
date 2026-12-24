@@ -2,8 +2,9 @@
 # PowerShell native (ConvertFrom-Json).
 $ErrorActionPreference = "Stop"
 
-# Layout roots (.adlc/ machine pipeline; docs/adlc/ human-facing deliverables)
+# Layout roots (.adlc/ machine pipeline; docs/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
 $ADLC_DIR = if ($env:ADLC_DIR) { $env:ADLC_DIR } else { ".adlc" }
+$DOCS_MEMORY = if ($env:DOCS_MEMORY) { $env:DOCS_MEMORY } else { "docs/memory" }
 $DOCS_ADLC_DIR = if ($env:DOCS_ADLC_DIR) { $env:DOCS_ADLC_DIR } else { "docs/adlc" }
 $DOCS_ADLC_MEMORY = if ($env:DOCS_ADLC_MEMORY) { $env:DOCS_ADLC_MEMORY } else { "docs/adlc/memory" }
 $DOCS_ADLC_PRODUCT = if ($env:DOCS_ADLC_PRODUCT) { $env:DOCS_ADLC_PRODUCT } else { "docs/adlc/product" }
@@ -122,6 +123,232 @@ if (Test-Path $AgentsFile -PathType Leaf) {
     }
 }
 
+# Unified memory-stats discovery (OKF v0.3 canonical docs/memory/ ->
+# docs/adlc/memory/ -> .adlc/memory/, case-insensitive ChDR prefixes,
+# sub-system folders, project CDRs, open-only pending drafts). Run early so
+# both Project CDR injection and Scope/Pending counts share one resolved root.
+$RepoRoot = $null
+try { $RepoRoot = (git rev-parse --show-toplevel 2>$null) } catch { $RepoRoot = $null }
+$MemoryStatsCandidates = @()
+if ($env:ADLC_MEMORY_STATS) { $MemoryStatsCandidates += $env:ADLC_MEMORY_STATS }
+$MemoryStatsCandidates += ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1"
+if ($RepoRoot) {
+    $MemoryStatsCandidates += (Join-Path $RepoRoot ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1")
+}
+if ($HOME) {
+    $MemoryStatsCandidates += (Join-Path $HOME ".agents/skills/memory-tools/scripts/powershell/memory-stats.ps1")
+}
+$MemoryStatsPs1 = $null
+foreach ($cand in $MemoryStatsCandidates) {
+    if ($cand -and (Test-Path $cand -PathType Leaf)) {
+        $MemoryStatsPs1 = $cand
+        break
+    }
+}
+$StatsObj = $null
+$StatsMemRoot = ""
+$UseMemoryStats = $false
+if ($DOCS_MEMORY -eq "docs/memory" -and $DOCS_ADLC_MEMORY -eq "docs/adlc/memory" -and $MemoryStatsPs1) {
+    try {
+        $pwshBin = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+        if (-not $pwshBin) { $pwshBin = (Get-Command powershell -ErrorAction SilentlyContinue).Source }
+        if ($pwshBin) {
+            $statsRaw = (& $pwshBin -NoProfile -File $MemoryStatsPs1 --cwd (Get-Location).Path --directives $TEAM_AI_DIRECTIVES 2>$null) -join "`n"
+            if ($LASTEXITCODE -eq 0 -and $statsRaw) {
+                $parsed = $statsRaw | ConvertFrom-Json -ErrorAction Stop
+                if ($null -ne $parsed -and $null -ne $parsed.adrs -and $null -ne $parsed.pdrs -and $null -ne $parsed.chdrs -and $null -ne $parsed.evals -and $null -ne $parsed.pending_drafts) {
+                    $StatsObj = $parsed
+                    $UseMemoryStats = $true
+                    if ($parsed.memory_root) { $StatsMemRoot = [string]$parsed.memory_root }
+                }
+            }
+        }
+    } catch { $UseMemoryStats = $false }
+}
+
+# Project memory root resolution for Project CDRs (docs/memory/ ->
+# docs/adlc/memory/ -> .adlc/memory/, with bounded workspace walk-up).
+function Test-BootDirHasMemMarker {
+    param([string]$MemDir, [string]$Kind)
+    if (-not (Test-Path -LiteralPath $MemDir -PathType Container)) { return $false }
+    if (Test-Path -LiteralPath (Join-Path $MemDir 'index.md') -PathType Leaf) { return $true }
+    if ($Kind -eq 'canonical' -and (Test-Path -LiteralPath (Join-Path $MemDir 'subsystems.yml') -PathType Leaf)) {
+        return $true
+    }
+    foreach ($fam in @('adr', 'pdr', 'chdr', 'cdr')) {
+        if ((Test-Path -LiteralPath (Join-Path $MemDir $fam) -PathType Container) -or
+            (Test-Path -LiteralPath (Join-Path $MemDir "$fam.md") -PathType Leaf) -or
+            (Test-Path -LiteralPath (Join-Path (Join-Path $MemDir $fam) "$fam.md") -PathType Leaf)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-BootIsWorkspaceRoot {
+    param([string]$Dir)
+    return (Test-Path -LiteralPath (Join-Path $Dir '.gitmodules') -PathType Leaf) -or
+           (Test-Path -LiteralPath (Join-Path $Dir '.adlc/workspace.yml') -PathType Leaf)
+}
+
+function Test-BootWorkspaceRootAbove {
+    param([string]$Dir)
+    $cur = $Dir
+    while ($true) {
+        $parent = Split-Path -Parent $cur
+        if (-not $parent -or $parent -eq $cur) { return $false }
+        if (Test-BootIsWorkspaceRoot -Dir $parent) { return $true }
+        $cur = $parent
+    }
+}
+
+function Find-BootGitToplevel {
+    param([string]$StartDir)
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        try {
+            $top = & git -C $StartDir rev-parse --show-toplevel 2>$null
+            if ($LASTEXITCODE -eq 0 -and $top -and (Test-Path -LiteralPath $top.Trim() -PathType Container)) {
+                return (Resolve-Path -LiteralPath $top.Trim()).ProviderPath.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+            }
+        } catch {}
+    }
+    $cur = $StartDir
+    while ($true) {
+        if (Test-Path -LiteralPath (Join-Path $cur '.git')) { return $cur }
+        $parent = Split-Path -Parent $cur
+        if (-not $parent -or $parent -eq $cur) { return $null }
+        $cur = $parent
+    }
+}
+
+function Resolve-BootProjectMemoryRoot {
+    if ($UseMemoryStats -and $StatsMemRoot) { return $StatsMemRoot }
+    if (Test-BootDirHasMemMarker -MemDir $DOCS_MEMORY -Kind 'canonical') { return $DOCS_MEMORY }
+    if (Test-BootDirHasMemMarker -MemDir $DOCS_ADLC_MEMORY -Kind 'transition') { return $DOCS_ADLC_MEMORY }
+    if (Test-BootDirHasMemMarker -MemDir '.adlc/memory' -Kind 'legacy') { return '.adlc/memory' }
+    $cur = (Get-Location).Path.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $toplevel = Find-BootGitToplevel -StartDir $cur
+    while ($true) {
+        $c1 = Join-Path $cur 'docs/memory'
+        if (Test-BootDirHasMemMarker -MemDir $c1 -Kind 'canonical') { return $c1 }
+        $c2 = Join-Path $cur 'docs/adlc/memory'
+        if (Test-BootDirHasMemMarker -MemDir $c2 -Kind 'transition') { return $c2 }
+        $c3 = Join-Path $cur '.adlc/memory'
+        if (Test-BootDirHasMemMarker -MemDir $c3 -Kind 'legacy') { return $c3 }
+        if (Test-BootIsWorkspaceRoot -Dir $cur) { return "" }
+        if ($toplevel -and $cur -eq $toplevel -and -not (Test-BootWorkspaceRootAbove -Dir $cur)) { return "" }
+        $parent = Split-Path -Parent $cur
+        if (-not $parent -or $parent -eq $cur) { return "" }
+        $cur = $parent
+    }
+}
+
+function Split-BootMarkdownRow {
+    param([string]$Line)
+    $s = $Line.Trim()
+    if (-not $s.StartsWith('|')) { return ,@() }
+    $s = $s.Substring(1)
+    $s = $s.Replace('\|', "`u{001F}")
+    if ($s.EndsWith('|')) { $s = $s.Substring(0, $s.Length - 1) }
+    $parts = $s -split '\|'
+    $out = @()
+    foreach ($p in $parts) {
+        $out += $p.Replace("`u{001F}", '|').Trim()
+    }
+    return ,$out
+}
+
+$BootArchivedStatuses = [System.Collections.Generic.HashSet[string]]::new(
+    [string[]]@('deprecated', 'superseded', 'archived', 'rejected', 'obsolete', 'withdrawn', 'retired'),
+    [System.StringComparer]::OrdinalIgnoreCase
+)
+
+$ProjMemRoot = Resolve-BootProjectMemoryRoot
+$ProjMemNorm = ($ProjMemRoot -replace '\\', '/').TrimEnd('/')
+if (-not $ProjMemNorm -or $ProjMemNorm -eq 'docs/memory' -or $ProjMemNorm.EndsWith('/docs/memory')) {
+    $ProjMemDisplay = 'docs/memory'
+} elseif ($ProjMemNorm -eq 'docs/adlc/memory' -or $ProjMemNorm.EndsWith('/docs/adlc/memory')) {
+    $ProjMemDisplay = 'docs/adlc/memory'
+} elseif ($ProjMemNorm -eq '.adlc/memory' -or $ProjMemNorm.EndsWith('/.adlc/memory')) {
+    $ProjMemDisplay = '.adlc/memory'
+} else {
+    $ProjMemDisplay = $ProjMemNorm
+}
+
+# Parse active Project CDRs from <memory_root>/cdr/cdr.md (stopping before
+# ## Archived / Deprecated and skipping ## Sub-System Topic Map).
+$ProjCdrRows = New-Object System.Collections.Generic.List[object]
+$ProjShadowKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$ProjectCdrCount = 0
+$ProjectCdrHasTriggers = $false
+if ($ProjMemRoot) {
+    $projCdrIdx = Join-Path $ProjMemRoot 'cdr/cdr.md'
+    if (Test-Path -LiteralPath $projCdrIdx -PathType Leaf) {
+        $seenH2 = $false; $inActive = $false; $inTable = $false
+        $cId = -1; $cSub = -1; $cSt = -1; $cUw = -1
+        foreach ($rawLine in [System.IO.File]::ReadLines($projCdrIdx)) {
+            $line = $rawLine.TrimEnd("`r")
+            if ($line -match '^##[ \t]+(.+)$') {
+                $h = $Matches[1].Trim().ToLowerInvariant()
+                $seenH2 = $true
+                if ($h -eq 'active') {
+                    $inActive = $true; $inTable = $false; $cId = -1; $cSub = -1; $cSt = -1; $cUw = -1
+                    continue
+                }
+                if ($inActive -or $h -match '^(?:archived|deprecated)') { break }
+                $inTable = $false; $cId = -1; $cSub = -1; $cSt = -1; $cUw = -1
+                continue
+            }
+            if (-not ($inActive -or -not $seenH2)) { continue }
+            $st = $line.Trim()
+            if (-not $st.StartsWith('|')) { $inTable = $false; continue }
+            $cells = Split-BootMarkdownRow -Line $st
+            if ($cells.Count -lt 1) { continue }
+            if ($cells[0].ToLowerInvariant() -eq 'id') {
+                $cId = 0; $cSub = -1; $cSt = -1; $cUw = -1
+                for ($ci = 0; $ci -lt $cells.Count; $ci++) {
+                    $lh = $cells[$ci].ToLowerInvariant()
+                    if ($lh -eq 'sub-system' -or $lh -eq 'subsystem' -or $lh -eq 'sub_system') { $cSub = $ci }
+                    elseif ($lh -eq 'status') { $cSt = $ci }
+                    elseif ($lh -eq 'use when' -or $lh -eq 'use_when') { $cUw = $ci }
+                }
+                $inTable = $true; continue
+            }
+            if ($cells[0] -match '^[-:]+$') { continue }
+            if (-not $inTable -or $cId -lt 0) { continue }
+            $rawId = $cells[$cId]
+            if (-not $rawId) { continue }
+            if ($cSt -ge 0 -and $cSt -lt $cells.Count -and $BootArchivedStatuses.Contains($cells[$cSt])) { continue }
+            $recId = $rawId; $link = ""
+            if ($rawId.StartsWith('[') -and $rawId.EndsWith(')') -and $rawId.IndexOf('](') -gt 0) {
+                $bp = $rawId.IndexOf('](')
+                $recId = $rawId.Substring(1, $bp - 1).Trim()
+                $link = $rawId.Substring($bp + 2, $rawId.Length - $bp - 3).Trim()
+            }
+            if (-not $recId) { continue }
+            $subSys = if ($cSub -ge 0 -and $cSub -lt $cells.Count) { $cells[$cSub] } else { "" }
+            if (-not $subSys -and $link) {
+                $tmp = ($link -replace '^/+', '') -replace '^cdr/', ''
+                if ($tmp.IndexOf('/') -gt 0) { $subSys = $tmp.Substring(0, $tmp.IndexOf('/')) }
+            }
+            if (-not $subSys) { $subSys = 'general' }
+            $uw = if ($cUw -ge 0 -and $cUw -lt $cells.Count) { $cells[$cUw].Trim(" `t") } else { "" }
+            $uw = ($uw -creplace '^[Uu]se [Ww]hen:?[ \t]+', '').Trim(" `t")
+            if ($uw.Length -gt 120) { $uw = $uw.Substring(0, 117) + "..." }
+            $stem = $recId
+            if ($link) {
+                $stem = ($link -replace '^.*/', '') -replace '\.md$', ''
+                if (-not $stem) { $stem = $recId }
+            }
+            $ProjCdrRows.Add([pscustomobject]@{ Sub = $subSys; Id = $recId; Uw = $uw; Stem = $stem })
+            [void]$ProjShadowKeys.Add($recId)
+            [void]$ProjShadowKeys.Add($stem)
+            if ($uw -match '[^ \t]') { $ProjectCdrHasTriggers = $true }
+        }
+        $ProjectCdrCount = $ProjCdrRows.Count
+    }
+}
+
 # CDR Index — count + topic map; rows load on demand (issue #36). Parity
 # with boot.sh: every CDR's module path grouped by directory, so a task is
 # matched to a topic by meaning and the match names the file to read.
@@ -133,7 +360,10 @@ if (Test-Path $AgentsFile -PathType Leaf) {
 # directory into one "  - name (CDR-…): trigger" line per record, as in
 # boot.sh; directories without triggers keep the one-line form.
 function Format-CdrTopicMap {
-    param([string[]]$Paths)
+    param(
+        [string[]]$Paths,
+        [System.Collections.Generic.HashSet[string]]$ShadowKeys
+    )
     $order = New-Object System.Collections.Generic.List[string]
     # Case-sensitive keys and matches (-c operators) = boot.sh's awk.
     $map = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[string]]'
@@ -145,14 +375,25 @@ function Format-CdrTopicMap {
         $rel = ($pf[0].Trim() -creplace '^context_modules/', '') -creplace '\.md$', ''
         if (-not $rel) { continue }
         $parts = $rel -split '/'
-        $name = $parts[-1]
+        $stem = $parts[-1]
+        $name = $stem
+        $orgId = if ($pf.Count -gt 1) { $pf[1].Trim() } else { "" }
         # Real CDR-YYYY-NNN IDs stay as lookup handles; slug IDs restate the path.
-        if ($pf.Count -gt 1 -and $pf[1].Trim() -cmatch '^CDR-[0-9]+-[0-9]+$') { $name = "$name ($($pf[1].Trim()))" }
+        if ($orgId -cmatch '^CDR-[0-9]+-[0-9]+$') { $name = "$name ($orgId)" }
         $dir = if ($parts.Count -gt 1) { ($parts[0..($parts.Count - 2)]) -join '/' } else { "" }
-        $t = if ($pf.Count -gt 2) { $pf[2].Trim(" `t") } else { "" }
-        # Leading "Use when " is stripped at render, as in boot.sh.
-        $t = $t -creplace '^[Uu]se [Ww]hen:?[ \t]+', ''
-        if ($t.Length -gt 120) { $t = $t.Substring(0, 117) + "..." }
+        $isSh = ($null -ne $ShadowKeys -and $ShadowKeys.Count -gt 0 -and (
+            ($orgId -and $ShadowKeys.Contains($orgId)) -or
+            ($stem -and $ShadowKeys.Contains($stem))
+        ))
+        if ($isSh) {
+            $name = "$name [shadowed by project CDR]"
+            $t = ""
+        } else {
+            $t = if ($pf.Count -gt 2) { $pf[2].Trim(" `t") } else { "" }
+            # Leading "Use when " is stripped at render, as in boot.sh.
+            $t = $t -creplace '^[Uu]se [Ww]hen:?[ \t]+', ''
+            if ($t.Length -gt 120) { $t = $t.Substring(0, 117) + "..." }
+        }
         if (-not $map.ContainsKey($dir)) {
             $order.Add($dir)
             $map[$dir] = New-Object System.Collections.Generic.List[string]
@@ -188,13 +429,62 @@ function Format-CdrTopicMap {
         $c = [string]::CompareOrdinal($a.K, $b.K); if ($c -ne 0) { $c } else { $a.N.CompareTo($b.N) } })
     return [string[]]@($arr | ForEach-Object { $_.L })
 }
+function Format-ProjectCdrTopicMap {
+    param(
+        [System.Collections.Generic.List[object]]$Items,
+        [System.Collections.Generic.HashSet[string]]$OrgKeys
+    )
+    $order = New-Object System.Collections.Generic.List[string]
+    $map = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[string]]'
+    $trig = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[string]]'
+    $has = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($it in $Items) {
+        $d = $it.Sub; $id = $it.Id; $t = $it.Uw; $stem = $it.Stem
+        if (-not $d -or -not $id) { continue }
+        $isSh = ($null -ne $OrgKeys -and $OrgKeys.Count -gt 0 -and (
+            $OrgKeys.Contains($id) -or ($stem -and $OrgKeys.Contains($stem))
+        ))
+        $name = if ($isSh) { "$id [shadows org]" } else { $id }
+        if (-not $map.ContainsKey($d)) {
+            $order.Add($d)
+            $map[$d] = New-Object System.Collections.Generic.List[string]
+            $trig[$d] = New-Object System.Collections.Generic.List[string]
+        }
+        $map[$d].Add($name); $trig[$d].Add($t)
+        if ($t) { [void]$has.Add($d) }
+    }
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($d in $order) {
+        $names = $map[$d]; $ts = $trig[$d]
+        if (-not $has.Contains($d)) {
+            $key = "${d}: " + ($names -join ', ')
+            $rows.Add([pscustomobject]@{ K = $key; N = 0; L = "- $key" }); continue
+        }
+        $rows.Add([pscustomobject]@{ K = "${d}:"; N = 0; L = "- ${d}:" })
+        for ($j = 0; $j -lt $names.Count; $j++) {
+            $line = "  - " + $names[$j] + $(if ($ts[$j]) { ": " + $ts[$j] } else { "" })
+            $rows.Add([pscustomobject]@{ K = "${d}:"; N = $j + 1; L = $line })
+        }
+    }
+    $arr = $rows.ToArray()
+    [Array]::Sort($arr, [Comparison[object]]{ param($a, $b)
+        $c = [string]::CompareOrdinal($a.K, $b.K); if ($c -ne 0) { $c } else { $a.N.CompareTo($b.N) } })
+    return [string[]]@($arr | ForEach-Object { $_.L })
+}
 Write-Output "## CDR Index"
 $cdrPath = Join-Path $TEAM_AI_DIRECTIVES "CDR.md"
 $CdrCount = 0
 $CdrSource = ""
 $cdrTopicPaths = @()
+$OrgCdrKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 if (Test-Path $cdrPath -PathType Leaf) {
-    $cdrAll = @(Get-Content $cdrPath)
+    $cdrActiveAll = New-Object System.Collections.Generic.List[string]
+    foreach ($rawCdrLine in @(Get-Content $cdrPath)) {
+        $ln = if ($null -ne $rawCdrLine) { $rawCdrLine.TrimEnd("`r") } else { "" }
+        if ($ln -match '(?i)^##[ \t]+(?:archived|deprecated)') { break }
+        $cdrActiveAll.Add($ln)
+    }
+    $cdrAll = $cdrActiveAll.ToArray()
     $cdrLines = @($cdrAll | Where-Object { $_ -match '^\|' -and $_ -notmatch '^\|\s*ID\s*\|' -and $_ -notmatch '^\|\s*-' })
     $CdrCount = $cdrLines.Count
     $CdrSource = "CDR.md"
@@ -204,7 +494,17 @@ if (Test-Path $cdrPath -PathType Leaf) {
         $uw = 0; $hc = $h -split '\|'
         for ($i = 1; $i -lt $hc.Count - 1; $i++) { if ($hc[$i].Trim(" `t") -eq 'use when') { $uw = $i } }
     }
-    $cdrTopicPaths = @($cdrLines | ForEach-Object { $cols = $_ -split '\|'; if ($cols.Count -ge 3 -and $cols[2].Trim()) { $cols[2].Trim() + "`t" + $cols[1].Trim() + "`t" + $(if ($uw -and $uw -lt $cols.Count - 1) { $cols[$uw] } else { "" }) } })
+    $cdrTopicPaths = @($cdrLines | ForEach-Object {
+        $cols = $_ -split '\|'
+        if ($cols.Count -ge 3 -and $cols[2].Trim()) {
+            $cid = $cols[1].Trim()
+            $cpath = $cols[2].Trim()
+            if ($cid) { [void]$OrgCdrKeys.Add($cid) }
+            $cstem = (($cpath -creplace '^context_modules/', '') -creplace '\.md$', '') -replace '^.*/', ''
+            if ($cstem) { [void]$OrgCdrKeys.Add($cstem) }
+            $cpath + "`t" + $cid + "`t" + $(if ($uw -and $uw -lt $cols.Count - 1) { $cols[$uw] } else { "" })
+        }
+    })
 } else {
     # Fallback: per-dir index.md files (OKF §8), items "* [Title](rel/path.md) - desc"
     $CdrSources = @()
@@ -214,7 +514,14 @@ if (Test-Path $cdrPath -PathType Leaf) {
             $items = @(Get-Content $idx | Where-Object { $_ -match '^\* \[' })
             $CdrCount += $items.Count
             $CdrSources += "index.md"
-            foreach ($it in $items) { if ($it -match '^\* \[[^\]]*\]\(([^)]*)\)') { $cdrTopicPaths += "$dir/$($matches[1])" } }
+            foreach ($it in $items) {
+                if ($it -match '^\* \[[^\]]*\]\(([^)]*)\)') {
+                    $relPath = "$dir/$($matches[1])"
+                    $cdrTopicPaths += $relPath
+                    $cstem = ($relPath -replace '^.*/', '') -replace '\.md$', ''
+                    if ($cstem) { [void]$OrgCdrKeys.Add($cstem) }
+                }
+            }
         }
     }
     $CdrSource = $CdrSources -join ","
@@ -222,9 +529,15 @@ if (Test-Path $cdrPath -PathType Leaf) {
 if ($CdrSource) {
     $CdrScope = "$CdrCount"
     # Plain text, no ready-to-run command (the path comes from project config).
-    $cdrMap = @(Format-CdrTopicMap -Paths $cdrTopicPaths)
-    # Any non-empty trigger, top-level or in a directory, earns the header hint (= boot.sh).
-    $hasTrig = @($cdrTopicPaths | Where-Object { $f = "$_" -split "`t", 3; $f.Count -gt 2 -and $f[2] -match '[^ \t]' }).Count -gt 0
+    $cdrMap = @(Format-CdrTopicMap -Paths $cdrTopicPaths -ShadowKeys $ProjShadowKeys)
+    # Any non-empty, non-shadowed trigger earns the header hint (= boot.sh).
+    $hasTrig = @($cdrTopicPaths | Where-Object {
+        $f = "$_" -split "`t", 3
+        if ($f.Count -le 2 -or $f[2] -notmatch '[^ \t]') { return $false }
+        $cid = $f[1].Trim()
+        $cstem = (($f[0].Trim() -creplace '^context_modules/', '') -creplace '\.md$', '') -replace '^.*/', ''
+        -not (($cid -and $ProjShadowKeys.Contains($cid)) -or ($cstem -and $ProjShadowKeys.Contains($cstem)))
+    }).Count -gt 0
     $cdrHint = if ($hasTrig) { ' Lines "name (ID): text" say when to use that record.' } else { "" }
     # The index.md fallback has no CDR.md to point at.
     $cdrDesc = if ($CdrSource -eq "CDR.md") { "CDR.md or /team-discover" } else { "/team-discover" }
@@ -236,6 +549,15 @@ if ($CdrSource) {
     Write-Output "**CDR index unavailable** (no CDR.md or context_modules/*/index.md under $TEAM_AI_DIRECTIVES) — run /team-diagnose. Do not treat this as zero CDRs."
 }
 Write-Output ""
+
+if ($ProjectCdrCount -gt 0) {
+    Write-Output "## Project CDR Index"
+    $pcdrHint = if ($ProjectCdrHasTriggers) { ' Lines "<id>: text" say when to use that record.' } else { "" }
+    Write-Output "_Total: $ProjectCdrCount project CDRs available (local shadows global on matching ID)._ Read ${ProjMemDisplay}/cdr/<sub-system>/<id>.md on demand.$pcdrHint"
+    $projMap = @(Format-ProjectCdrTopicMap -Items $ProjCdrRows -OrgKeys $OrgCdrKeys)
+    foreach ($t in $projMap) { if ($t) { Write-Output $t } }
+    Write-Output ""
+}
 
 # Class Boots — on-demand record-class context + decision capture.
 # team-boot injects the always-relevant team context (constitution, CDR index,
@@ -252,13 +574,13 @@ Write-Output "## Class Boots"
 Write-Output ""
 Write-Output "| Boot | Injects | Invoke When | Capture Via |"
 Write-Output "|--|--|--|--|"
-Write-Output "| architect-boot | ADR index (docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
-Write-Output "| product-boot | PDR index (docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
-Write-Output "| change-boot | ChDR index (docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
-Write-Output "| team-levelup | CDR module bodies (team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
+Write-Output "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
+Write-Output "| product-boot | PDR index (docs/memory/pdr/ + docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
+Write-Output "| change-boot | ChDR index (docs/memory/chdr/ + docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
+Write-Output "| team-levelup | CDR module bodies (docs/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
 Write-Output "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |"
 Write-Output ""
-Write-Output "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/adlc/memory/ index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
+Write-Output "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/memory/ (or docs/adlc/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
 Write-Output ""
 }
 
@@ -283,54 +605,123 @@ Write-Output ""
 Write-Output "_Total: $SkillTotal skills available._"
 Write-Output ""
 
-# Scope counts — accepted-record inventory per class (cheap globs, no content).
-# dual-read: count docs/adlc/memory first, then legacy
-# .adlc/memory; counts sum both roots (migration overlap tolerated).
-$AdrCount = @(Get-ChildItem "docs/adlc/memory/adr/ADR-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/adr/ADR-*.md" -ErrorAction SilentlyContinue).Count
-$PdrCount = @(Get-ChildItem "docs/adlc/memory/pdr/PDR-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/pdr/PDR-*.md" -ErrorAction SilentlyContinue).Count
-$ChdrFileCount = @(Get-ChildItem "docs/adlc/memory/chdr/ChDR-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/chdr/ChDR-*.md" -ErrorAction SilentlyContinue).Count
-# File-preferred: record files exist, so they are the inventory — the index
-# mirrors them and summing both would double-count every record.
-if ($ChdrFileCount -gt 0) {
-    $ChdrCount = $ChdrFileCount
-} else {
-    # Index-only fallback: no record files, so rows in the first-found index
-    # per memory root are the inventory. Never sum index + files.
-    $ChdrCount = 0
-    # Index rows count at most one index per memory root — first found wins within
-    # each root (docs: canonical chdr/chdr.md, then the older root-level chdr.md;
-    # legacy: .adlc/memory/chdr.md), matching the dual-read readers. Rows still
-    # sum across the docs and legacy roots (migration overlap tolerated, as above)
-    # — but never within one root: a migrated repo's stale root chdr.md would
-    # otherwise double-count every row alongside the canonical chdr/chdr.md.
-    foreach ($chdrIndex in @("docs/adlc/memory/chdr/chdr.md", "docs/adlc/memory/chdr.md")) {
-        if (Test-Path $chdrIndex) {
-            $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| ChDR' -ErrorAction SilentlyContinue).Count
-            break
-        }
-    }
-    foreach ($chdrIndex in @(".adlc/memory/chdr.md")) {
-        if (Test-Path $chdrIndex) {
-            $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| ChDR' -ErrorAction SilentlyContinue).Count
-            break
-        }
-    }
+# Scope counts — accepted-record inventory per class (uses $StatsObj from
+# memory-stats.ps1 when available, else inline counters below).
+function Count-RecordsInDir {
+    param([string]$Dir, [string]$Pattern)
+    if (-not (Test-Path $Dir -PathType Container)) { return 0 }
+    return @(Get-ChildItem -Path $Dir -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -imatch $Pattern }).Count
 }
-$EvalCount = @(Get-ChildItem "docs/adlc/memory/evals/EVAL-*.md" -ErrorAction SilentlyContinue).Count + @(Get-ChildItem ".adlc/memory/evals/EVAL-*.md" -ErrorAction SilentlyContinue).Count
+
+if (-not $UseMemoryStats) {
+    $hasCanonMem = (Test-Path $DOCS_MEMORY -PathType Container) -and (
+        (Test-Path (Join-Path $DOCS_MEMORY "index.md") -PathType Leaf) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "subsystems.yml") -PathType Leaf) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "adr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "pdr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "chdr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_MEMORY "cdr") -PathType Container)
+    )
+    if ($hasCanonMem) {
+        $AdrCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "adr") '^adr-.*\.md$'
+        $PdrCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "pdr") '^pdr-.*\.md$'
+        $ChdrFileCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "chdr") '^chdr-.*\.md$'
+        if ($ChdrFileCount -gt 0) {
+            $ChdrCount = $ChdrFileCount
+        } else {
+            $ChdrCount = 0
+            foreach ($chdrIndex in @((Join-Path $DOCS_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_MEMORY "chdr.md"))) {
+                if (Test-Path $chdrIndex -PathType Leaf) {
+                    $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
+                    break
+                }
+            }
+        }
+        $EvalCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "evals") '^eval-.*\.md$'
+    } else {
+        # Transition docs/adlc/memory + legacy .adlc/memory dual-read fallback.
+        $AdrCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "adr") '^adr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/adr" '^adr-.*\.md$')
+        $PdrCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "pdr") '^pdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/pdr" '^pdr-.*\.md$')
+        $ChdrFileCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "chdr") '^chdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/chdr" '^chdr-.*\.md$')
+        if ($ChdrFileCount -gt 0) {
+            $ChdrCount = $ChdrFileCount
+        } else {
+            $ChdrCount = 0
+            foreach ($chdrIndex in @((Join-Path $DOCS_ADLC_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_ADLC_MEMORY "chdr.md"))) {
+                if (Test-Path $chdrIndex -PathType Leaf) {
+                    $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
+                    break
+                }
+            }
+            foreach ($chdrIndex in @(".adlc/memory/chdr/chdr.md", ".adlc/memory/chdr.md")) {
+                if (Test-Path $chdrIndex -PathType Leaf) {
+                    $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
+                    break
+                }
+            }
+        }
+        $EvalCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "evals") '^eval-.*\.md$') + (Count-RecordsInDir ".adlc/memory/evals" '^eval-.*\.md$')
+    }
+} else {
+    $AdrCount = [int]$StatsObj.adrs
+    $PdrCount = [int]$StatsObj.pdrs
+    $ChdrCount = [int]$StatsObj.chdrs
+    $EvalCount = [int]$StatsObj.evals
+}
 # Pending-status set for local draft classes (ADR/PDR/ChDR/Eval): a draft
 # counts when it carries an undecided workflow status — proposed,
 # discovered, draft, captured or clarified. Files with NO status line stay
 # silent (pinned by test_boot_pending_decisions_consolidated_table).
-# -match is case-insensitive; [ *]* tolerates "Status:** Proposed" shapes.
 $PendingDraftOpen = 'status:[ *]*(proposed|discovered|draft|captured|clarified)'
-# Pending-unless-decided predicate for CDR drafts only (local + adlc
-# branch): kept in a variable so the two CDR sources cannot drift apart. A
-# CDR draft counts unless its status was decided — accepted or rejected
-# close it; raw, proposed, captured and clarified drafts all still owe
-# /team-levelup (`handed off` is NOT excluded: only the draft's clarify
-# skill, or an explicit user handoff, clears it, per the sweep rule at
-# session end).
-$PendingDecisionClose = 'status:[ *]*(accepted|rejected)'
+
+$BootSkipDraftNames = [System.Collections.Generic.HashSet[string]]::new(
+    [string[]]@('adr.md', 'pdr.md', 'chdr.md', 'cdr.md', 'evals.md', 'index.md', 'log.md', 'memory.md', 'migration.md', 'readme.md'),
+    [System.StringComparer]::OrdinalIgnoreCase
+)
+
+$BootOpenCdrStatuses = [System.Collections.Generic.HashSet[string]]::new(
+    [string[]]@('proposed', 'draft', 'raw', 'captured', 'clarified', 'discovered', 'pending', 'handed off'),
+    [System.StringComparer]::OrdinalIgnoreCase
+)
+
+# Open-only CDR draft predicate (matches boot.sh and memory-stats.ps1 100%).
+function Test-BootOpenCdrDraft {
+    param([string]$Text)
+    if ($null -eq $Text) { return $true }
+    $lines = $Text -split "`n"
+    for ($k = 0; $k -lt $lines.Count; $k++) {
+        $lines[$k] = $lines[$k].TrimEnd("`r")
+    }
+    if ($lines.Count -gt 0) {
+        $lines[0] = $lines[0].TrimStart([char]0xFEFF)
+    }
+    $hasFm = $false; $fmEnd = -1
+    if ($lines.Count -ge 2 -and $lines[0] -match '^---[ \t]*$') {
+        for ($k = 1; $k -lt $lines.Count; $k++) {
+            if ($lines[$k] -match '^(?:---|\.\.\.)[ \t]*$') { $hasFm = $true; $fmEnd = $k; break }
+        }
+    }
+    $found = $false; $st = ''
+    if ($hasFm) {
+        for ($k = 1; $k -lt $fmEnd; $k++) {
+            if ($lines[$k] -match '(?i)^[ \t]*status[ \t]*:(.*)$') {
+                $st = (($Matches[1] -replace '[ \t]+#.*$', '').Trim() -replace '^["''*]+|["''*]+$', '').Trim().ToLowerInvariant()
+                $found = $true; break
+            }
+        }
+    }
+    if (-not $found) {
+        $start = if ($hasFm) { $fmEnd + 1 } else { 0 }
+        for ($k = $start; $k -lt $lines.Count; $k++) {
+            if ($lines[$k] -match '(?i)^[ \t]*(?:#+[ \t]+|-[ \t]+)?(?:\*\*)?status(?:\*\*)?[ \t]*:(.*)$') {
+                $st = (($Matches[1] -replace '[ \t]+#.*$', '').Trim() -replace '^["''*]+|["''*]+$', '').Trim().ToLowerInvariant()
+                $found = $true; break
+            }
+        }
+    }
+    if (-not $found) { return $true }
+    return $BootOpenCdrStatuses.Contains($st)
+}
 
 # MCP Servers — names only (lean)
 Write-Output "## MCP Servers"
@@ -343,7 +734,11 @@ if (Test-Path $mcpPath) {
 } else { Write-Output "(none)" }
 Write-Output ""
 
-$ScopeLine = "_Scope: $CdrScope CDRs · $AdrCount ADRs · $PdrCount PDRs · $ChdrCount ChDRs · $EvalCount evals · $SkillTotal skills"
+if ($ProjectCdrCount -gt 0) {
+    $ScopeLine = "_Scope: $CdrScope CDRs · $ProjectCdrCount project CDRs · $AdrCount ADRs · $PdrCount PDRs · $ChdrCount ChDRs · $EvalCount evals · $SkillTotal skills"
+} else {
+    $ScopeLine = "_Scope: $CdrScope CDRs · $AdrCount ADRs · $PdrCount PDRs · $ChdrCount ChDRs · $EvalCount evals · $SkillTotal skills"
+}
 Write-Output "Unloaded records fetch on demand; a failed fetch = `"unavailable — run /team-diagnose`", never an empty record set."
 Write-Output ""
 if ($ContractInAgents) {
@@ -442,46 +837,68 @@ $pendingRows = @()
 $pendingInline = @()
 function Add-PendingRow {
     param($Dir, $Type, $Clarify)
-    $files = Get-ChildItem ".adlc/drafts/$Dir/*.md" -ErrorAction SilentlyContinue
-    $n = @($files | Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -match $PendingDraftOpen }).Count
+    $dpath = Join-Path $ADLC_DRAFTS $Dir
+    if (-not (Test-Path -LiteralPath $dpath -PathType Container)) { return 0 }
+    $n = 0
+    foreach ($f in (Get-ChildItem -LiteralPath $dpath -File -ErrorAction SilentlyContinue)) {
+        if (-not $f.Name.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($BootSkipDraftNames.Contains($f.Name)) { continue }
+        $body = Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue
+        if ($body -match $PendingDraftOpen) { $n++ }
+    }
     if ($n -gt 0) {
         $script:pendingRows += "| — | $n $Type draft(s) | $Type | .adlc/drafts/$Dir/ | pending | $Clarify |"
         $script:pendingInline += "$n $Type draft(s) → $Clarify"
     }
     return [int]$n
 }
-$pendingAdrs = Add-PendingRow "adr" "ADR" "/architect-clarify"
-$pendingPdrs = Add-PendingRow "pdr" "PDR" "/product-clarify"
-$pendingChdrs = Add-PendingRow "chdr" "ChDR" "/change-clarify"
-$pendingEvals = Add-PendingRow "evals" "Eval" "/evals-clarify"
-# Pending CDRs — local drafts PLUS adlc orphan branch in team-ai-directives.
-# `$TEAM_AI_DIRECTIVES/.git` may be a directory (plain clone) or a file
-# (submodule/worktree gitfile); Test-Path finds either, so unlike a
-# directory-only check it never hides the branch on submodules.
-$pendingCdrs = 0
-# Pending unless decided (accepted/rejected): raw, proposed, captured and
-# clarified drafts all still owe /team-levelup — same $PendingDecisionClose
-# predicate as every Add-PendingRow class and the adlc-branch loop below.
-# (PowerShell splits git output on newlines only, so filenames with spaces
-# already survive as one record here.)
-$localCdr = @(Get-ChildItem ".adlc/drafts/cdr/*.md" -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -notmatch $PendingDecisionClose }).Count
-$pendingCdrs = [int]$localCdr
-if ($TEAM_AI_DIRECTIVES -and (Test-Path "$TEAM_AI_DIRECTIVES/.git")) {
-    git -C "$TEAM_AI_DIRECTIVES" show-ref --verify --quiet "refs/heads/adlc" 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        $cdrFiles = git -C "$TEAM_AI_DIRECTIVES" ls-tree --name-only "adlc:drafts/cdr/" 2>$null
-        foreach ($cdrFile in ($cdrFiles -split "`n" | Where-Object { $_ -match '^CDR-.*\.md$' })) {
-            $cdrBody = (git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$cdrFile" 2>$null) -join "`n"
-            # Same $PendingDecisionClose predicate as the local drafts above.
-            if ($cdrBody -notmatch $PendingDecisionClose) {
-                $pendingCdrs += 1
+if ($UseMemoryStats) {
+    function Add-PendingFromStats {
+        param([int]$Count, [string]$Rel, [string]$Type, [string]$Clarify)
+        if ($Count -gt 0) {
+            $script:pendingRows += "| — | $Count $Type draft(s) | $Type | $Rel | pending | $Clarify |"
+            $script:pendingInline += "$Count $Type draft(s) → $Clarify"
+        }
+        return [int]$Count
+    }
+    $pendingAdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.adr) ".adlc/drafts/adr/" "ADR" "/architect-clarify"
+    $pendingPdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.pdr) ".adlc/drafts/pdr/" "PDR" "/product-clarify"
+    $pendingChdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.chdr) ".adlc/drafts/chdr/" "ChDR" "/change-clarify"
+    $pendingEvals = Add-PendingFromStats ([int]$StatsObj.pending_drafts.evals) ".adlc/drafts/evals/" "Eval" "/evals-clarify"
+    $pendingCdrs = Add-PendingFromStats ([int]$StatsObj.pending_drafts.cdr) ".adlc/drafts/cdr/ + adlc branch" "CDR" "/team-levelup"
+} else {
+    $pendingAdrs = Add-PendingRow "adr" "ADR" "/architect-clarify"
+    $pendingPdrs = Add-PendingRow "pdr" "PDR" "/product-clarify"
+    $pendingChdrs = Add-PendingRow "chdr" "ChDR" "/change-clarify"
+    $pendingEvals = Add-PendingRow "evals" "Eval" "/evals-clarify"
+    # Pending CDRs — open local drafts PLUS unreviewed adlc orphan branch drafts
+    # in team-ai-directives (skipping index/meta files and closed statuses).
+    $pendingCdrs = 0
+    $localCdrDir = Join-Path $ADLC_DRAFTS "cdr"
+    if (Test-Path -LiteralPath $localCdrDir -PathType Container) {
+        foreach ($f in (Get-ChildItem -LiteralPath $localCdrDir -File -ErrorAction SilentlyContinue)) {
+            if (-not $f.Name.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($BootSkipDraftNames.Contains($f.Name)) { continue }
+            $text = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)
+            if (Test-BootOpenCdrDraft -Text $text) { $pendingCdrs += 1 }
+        }
+    }
+    if ($TEAM_AI_DIRECTIVES -and (Test-Path "$TEAM_AI_DIRECTIVES/.git")) {
+        git -C "$TEAM_AI_DIRECTIVES" show-ref --verify --quiet "refs/heads/adlc" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $cdrFiles = git -C "$TEAM_AI_DIRECTIVES" ls-tree --name-only "adlc:drafts/cdr/" 2>$null
+            foreach ($cdrFile in ($cdrFiles -split "`n" | Where-Object { $_ -match '^CDR-.*\.md$' })) {
+                $cdrBody = (git -C "$TEAM_AI_DIRECTIVES" show "adlc:drafts/cdr/$cdrFile" 2>$null) -join "`n"
+                if (Test-BootOpenCdrDraft -Text $cdrBody) {
+                    $pendingCdrs += 1
+                }
             }
         }
     }
-}
-if ($pendingCdrs -gt 0) {
-    $pendingRows += "| — | $pendingCdrs CDR draft(s) | CDR | .adlc/drafts/cdr/ + adlc branch | pending | /team-levelup |"
-    $pendingInline += "$pendingCdrs CDR draft(s) → /team-levelup"
+    if ($pendingCdrs -gt 0) {
+        $pendingRows += "| — | $pendingCdrs CDR draft(s) | CDR | .adlc/drafts/cdr/ + adlc branch | pending | /team-levelup |"
+        $pendingInline += "$pendingCdrs CDR draft(s) → /team-levelup"
+    }
 }
 $pendingTotal = $pendingAdrs + $pendingPdrs + $pendingChdrs + $pendingCdrs + $pendingEvals
 if ($pendingTotal -gt 0 -and $ContractInAgents) {
@@ -517,7 +934,7 @@ if ($ContributeHint -eq "true") {
     Write-Output "3. **PDR violation** — work contradicts an accepted PDR → suggest /product-clarify"
     Write-Output "4. **Clarify backlog** — pending drafts in .adlc/drafts/ → suggest running clarify skills"
     Write-Output ""
-    Write-Output "Guardrail: Before assessing ADR/PDR alignment, read relevant ADR/PDR files from docs/adlc/memory/adr/ and docs/adlc/memory/pdr/ (legacy .adlc/memory/ fallback) if not already loaded."
+    Write-Output "Guardrail: Before assessing ADR/PDR alignment, read relevant ADR/PDR files from docs/memory/adr/ and docs/memory/pdr/ (fallback: docs/adlc/memory/, legacy .adlc/memory/) if not already loaded."
     Write-Output "Do NOT suggest for routine work. At most one suggestion per task completion."
 }
 

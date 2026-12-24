@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The two-sided report posts its advisory comment** (adlc-workspace#393). `two-sided-report.yml`
+  only printed to the job log. It now creates one comment per PR, marked
+  `factory-review:two-sided-report`, and updates it on later runs. The job's only write scope is
+  `pull-requests: write`. Fork PRs and read-only tokens are skipped with a line in the log, and
+  runs started by a comment never post, because they check out the default branch.
+
 - **Layered review policy for workspace code repos** (adlc-workspace#345). New
   `factory-review/scripts/bash/resolve-review-policy.sh` (+ `.ps1` twin, one embedded node script)
   writes `effective-REVIEW.md` and `policy-loosening.json`: a PR of a workspace code repo (a

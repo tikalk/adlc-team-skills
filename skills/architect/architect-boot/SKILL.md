@@ -1,6 +1,6 @@
 ---
 name: architect-boot
-description: Use when answering architecture or system-design questions, starting architecture work, or a tech-stack or pattern decision emerges — injects the project ADR index (docs/adlc/memory/adr/, legacy .adlc/memory/adr/ fallback) as session context and suggests the decision for capture via /architect-specify (never writes drafts itself); invoked from team-boot's Class Boots catalog.
+description: Use when answering architecture or system-design questions, starting architecture work, or a tech-stack or pattern decision emerges — injects the project ADR index (docs/memory/adr/ canonical, docs/adlc/memory/adr/ transition, legacy .adlc/memory/adr/ fallback) as session context and suggests the decision for capture via /architect-specify (never writes drafts itself); invoked from team-boot's Class Boots catalog.
 ---
 
 # architect-boot
@@ -46,21 +46,21 @@ should inform the ADR.
 
 From the current working directory (do NOT walk up parent directories):
 
-1. Primary: `docs/adlc/memory/adr/adr.md` (generated `/architect-implement`;
-   rows start `| ADR`)
-2. Fallback: `.adlc/memory/adr/adr.md` (legacy layout, legacy)
+1. Canonical: `docs/memory/adr/adr.md` (OKF v0.3 compiled index; rows start `| ADR`)
+2. Primary (transition): `docs/adlc/memory/adr/adr.md` (generated `/architect-implement`; rows start `| ADR`)
+3. Fallback: `.adlc/memory/adr/adr.md` (legacy layout, legacy)
 
-If neither exists but `docs/adlc/memory/adr/ADR-*.md` or legacy
-`.adlc/memory/adr/ADR-*.md` files do, synthesize a
-lean table from each file (ID from filename; Sub-System/Decision/Status
+If neither exists but `docs/memory/adr/` (including sub-system folders),
+`docs/adlc/memory/adr/ADR-*.md`, or legacy `.adlc/memory/adr/ADR-*.md` files do,
+synthesize a lean table from each file (ID from filename; Sub-System/Decision/Status
 from frontmatter or first heading). If the directory is empty or absent,
 report `0 ADRs` — never fabricate rows.
 
 When no local memory index exists in the current working directory and the
 directory sits inside a workspace (detected via a `.gitmodules` marker in an
-ancestor), read the workspace root's `docs/adlc/memory/` index instead
-(the dual-read order applies: `docs/adlc/memory` first, legacy
-`.adlc/memory` fallback).
+ancestor), read the workspace root's `docs/memory/` index instead
+(the resolution order applies: `docs/memory/` canonical first, `docs/adlc/memory/`
+transition second, legacy `.adlc/memory/` fallback).
 
 ### Step 1b: Read the ADR Drafts Index
 

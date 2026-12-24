@@ -392,3 +392,89 @@ def test_pack_emits_omitted_pointer_reserve(tmp_path, twin, ten_records):
     r = _pack_file(tmp_path, twin, list(ten_records), ten_records, budget=1200)
     assert r.returncode == 0, r.stderr
     assert "Omitted" in r.stdout or "omitted" in r.stdout
+
+
+# ---------------------------------------------------------------------------
+# Task 4 — CLI surface + --sync-graph wiring
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_help_lists_all_flags(twin):
+    r = _run_twin(twin, "--help")
+    assert r.returncode == 0, r.stderr
+    for flag in ["--cwd", "--family", "--sub-system", "--repo", "--path-prefix",
+                 "--tag", "--sync-graph", "--budget", "--json"]:
+        assert flag in r.stdout, f"missing {flag} in --help"
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_empty_store_exits_zero_empty_brief(tmp_path, twin):
+    """No memory store at all: exit 0, empty brief — never non-zero on empty."""
+    r = _run_twin(twin, "--cwd", str(tmp_path), "--json")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["matches"] == []
+    assert data["brief"] == ""
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_empty_store_default_mode_empty(tmp_path, twin):
+    (tmp_path / ".git").mkdir()
+    r = _run_twin(twin, "--cwd", str(tmp_path))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == ""
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_json_round_trip_matches_schema(use_when_store, twin):
+    """--json parses and carries id/family/sub_system/score + brief."""
+    r = _run_twin(twin, "--cwd", str(use_when_store), "--sub-system", "knowledge-plane",
+                  "--json", "promoting records")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert isinstance(data["matches"], list) and data["matches"]
+    for m in data["matches"]:
+        assert set(m) >= {"id", "family", "sub_system", "score"}
+        assert isinstance(m["score"], float)
+        assert m["family"] == "adr"
+    assert FENCE_START in data["brief"] and FENCE_END in data["brief"]
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_family_filter(use_when_store, twin):
+    """--family adr keeps the ADR; --family cdr would drop it."""
+    r = _run_twin(twin, "--cwd", str(use_when_store), "--family", "adr",
+                  "--json", "promotion")
+    assert r.returncode == 0, r.stderr
+    ids = [m["id"] for m in json.loads(r.stdout)["matches"]]
+    assert "ADR-use-when-target" in ids
+    r2 = _run_twin(twin, "--cwd", str(use_when_store), "--family", "cdr",
+                   "--json", "promotion")
+    assert r2.returncode == 0, r2.stderr
+    ids2 = [m["id"] for m in json.loads(r2.stdout)["matches"]]
+    assert "ADR-use-when-target" not in ids2
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_sync_graph_present_noop_without_graph_dir(use_when_store, twin):
+    """--sync-graph exits 0 with no graphify output to sync (Layer 4 fills it later)."""
+    r = _run_twin(twin, "--cwd", str(use_when_store), "--sync-graph", "--json", "promotion")
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_sync_graph_copies_memory_graph(tmp_path, twin):
+    """--sync-graph syncs graphify output into <repo>/docs/memory/graph/."""
+    store = _make_repo(tmp_path, {
+        "docs/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
+    })
+    # fake graphify output
+    (store / "graphify-out").mkdir()
+    (store / "graphify-out/graph.json").write_text('{"nodes": [], "edges": []}', encoding="utf-8")
+    (store / "graphify-out/wiki").mkdir()
+    (store / "graphify-out/wiki/index.md").write_text("# Wiki\n", encoding="utf-8")
+    r = _run_twin(twin, "--cwd", str(store), "--sync-graph", "--json", "x")
+    assert r.returncode == 0, r.stderr
+    dst = store / "docs/memory/graph"
+    assert (dst / "graph.json").exists()
+    assert (dst / "wiki/index.md").exists()

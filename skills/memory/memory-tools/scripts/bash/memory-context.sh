@@ -266,8 +266,15 @@ mc_stream3() {
   while IFS= read -r -d '' f; do
     id="$(basename -- "$f")"
     id="${id%.md}"
-    { printf '%s\t' "$id"; cat "$f"; } >> "$MC_S3_INDEX"
-  done < <(find "$mem_root/adr" "$mem_root/pdr" "$mem_root/chdr" "$mem_root/cdr" -type f -name '*.md' -print0 2>/dev/null)
+    # records only: skip family index files (adr.md/index.md/log.md/MEMORY.md...)
+    case "$id" in
+      adr|pdr|chdr|cdr|index|log|MEMORY|memory|migration|README|readme) continue ;;
+    esac
+    # flatten the body to one line so the TSV index stays line-per-record
+    printf '%s\t' "$id"
+    tr '\n\r' '  ' < "$f"
+    printf '\n'
+  done > "$MC_S3_INDEX" < <(find "$mem_root/adr" "$mem_root/pdr" "$mem_root/chdr" "$mem_root/cdr" -type f -name '*.md' -print0 2>/dev/null)
   if [ -s "$MC_S3_INDEX" ]; then
     mc_bm25 "$query" "$MC_S3_INDEX" | awk -F'\t' '{ print NR "\t" $1 }' > "$MC_S3_FILE"
   fi
@@ -280,12 +287,34 @@ mc_stream3() {
 # MC_REPO MC_PATH_PREFIX MC_TAG MC_SYNC_GRAPH MC_BUDGET MC_JSON MC_QUERY
 # ---------------------------------------------------------------------------
 
+# --sync-graph: sync graphify output into <repo>/docs/memory/graph/ when the
+# graphify-out directory exists (Layer 4 fills the content later; absent is fine).
+mc_sync_graph() {
+  local cwd="$1" src dst
+  src="$cwd/graphify-out"
+  [ -d "$src" ] || return 0
+  dst="$cwd/docs/memory/graph"
+  mkdir -p "$dst"
+  if [ -f "$src/graph.json" ]; then
+    cp -f "$src/graph.json" "$dst/graph.json" 2>/dev/null || true
+  fi
+  if [ -f "$src/wiki/index.md" ]; then
+    mkdir -p "$dst/wiki"
+    cp -f "$src/wiki/index.md" "$dst/wiki/index.md" 2>/dev/null || true
+  fi
+  return 0
+}
+
 mc_main() {
   local query="${MC_QUERY:-}"
   local mem_root layout raw
   raw="$(mc_resolve_memory_root "$MC_CWD")"
   mem_root="${raw%%$'\t'*}"
   layout="${raw#*$'\t'}"
+
+  if [ "$MC_SYNC_GRAPH" = "1" ]; then
+    mc_sync_graph "$MC_CWD"
+  fi
 
   if [ -z "$mem_root" ] || [ ! -d "$mem_root" ]; then
     # Empty store: exit 0 with empty brief — never non-zero on empty.
@@ -596,7 +625,23 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       --budget) MC_BUDGET="${2:-4096}"; shift 2 ;;
       --json) MC_JSON=1; shift ;;
       -h|--help|usage)
-        sed -n '2,14p' "${BASH_SOURCE[0]}"
+        cat <<'MCHELP'
+usage: memory-context.sh [--cwd <dir>] [--family <adr|pdr|chdr|cdr>]
+  [--sub-system <name>] [--repo <name>] [--path-prefix <glob>] [--tag <t>]
+  [--sync-graph] [--budget <bytes>] [--json] [query]
+
+options:
+  --cwd <dir>          working directory (memory root resolved from here)
+  --family <fam>       pre-filter: adr | pdr | chdr | cdr
+  --sub-system <name>  stream 1: use_when lines from <sub-system>/index.md
+  --repo <name>        stream 2 pre-filter: memory-graph.json repos[]
+  --path-prefix <glob> stream 2 pre-filter: memory-graph.json paths[]
+  --tag <t>            pre-filter: record frontmatter tags
+  --sync-graph         sync graphify-out/ into docs/memory/graph/ first
+  --budget <bytes>     brief byte budget (default 4096)
+  --json               emit {"matches":[...],"brief":"..."} instead of the brief
+  query                free-text query driving BM25 (stream 3)
+MCHELP
         exit 0
         ;;
       --) shift; while [ $# -gt 0 ]; do _MC_POSITIONAL+=("$1"); shift; done ;;

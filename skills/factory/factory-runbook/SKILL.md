@@ -130,7 +130,7 @@ from the mission branch is open (a draft counts; the records branch does not).
 It posts one note about the move. A failed run or failed checks take edge 12
 instead (`executing` to `spec-gated`, with a `factory-run:ended` note), only
 while the issue is still on `executing`, so a move the runtime already made
-stays.
+stays; a retry finishes a half-done move.
 Code on another host than the issue is not seen. The caller must not call it
 while another run holds the issue.
 

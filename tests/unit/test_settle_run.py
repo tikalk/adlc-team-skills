@@ -162,7 +162,7 @@ def test_a_missing_checks_result_never_says_done(cmd, tmp_path, checks):
 
 
 @pytest.mark.parametrize("cmd", TWINS)
-@pytest.mark.parametrize("stray", [["intent", "executing"], ["executing", "done"]])
+@pytest.mark.parametrize("stray", [["intent", "executing"], ["executing", "done"], ["executing", "spec-gated"]])
 def test_executing_beside_another_state_is_an_error_not_a_silent_skip(cmd, tmp_path, stray):
     r, labels, notes = run(cmd, tmp_path, labels=stray)
     assert r.returncode == 1 and "not 'executing' alone" in r.stderr
@@ -298,6 +298,19 @@ def test_a_failure_on_a_stray_label_pair_is_an_error(cmd, tmp_path):
 
 
 @pytest.mark.parametrize("cmd", TWINS)
+def test_a_failure_with_the_edge_8_label_beside_executing_is_an_error_before_any_note(cmd, tmp_path):
+    r, labels, notes = run(cmd, tmp_path, labels=["executing", "validation"], checks="failed")
+    assert r.returncode == 1 and "not 'executing' alone" in r.stderr
+    assert labels == ["executing", "validation"] and notes == []
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_a_failure_on_an_issue_already_on_spec_gated_names_it(cmd, tmp_path):
+    r, labels, notes = run(cmd, tmp_path, labels=["spec-gated"], checks="failed")
+    assert r.returncode == 0 and "lifecycle: spec-gated" in r.stdout and labels == ["spec-gated"] and notes == []
+
+
+@pytest.mark.parametrize("cmd", TWINS)
 def test_the_runtimes_own_ended_note_for_this_run_is_not_doubled(cmd, tmp_path):
     ended = note(f"factory-run:ended reason=step-failed run={RUN} step=execute")
     r, labels, notes = run(cmd, tmp_path, status="failed", thread=[ended])
@@ -309,7 +322,9 @@ def test_the_runtimes_own_ended_note_for_this_run_is_not_doubled(cmd, tmp_path):
 def test_calling_again_heals_a_refused_edge_12_note_or_move(cmd, tmp_path, knob, posted):
     r, labels, notes = run(cmd, tmp_path, checks="failed", **{knob: "1"})
     assert r.returncode == 1 and len(notes) == posted
-    r, labels, notes = run(cmd, tmp_path, labels=["executing"], thread=notes, checks="failed")
+    # The retry starts from what the first call really left: after a failed remove, both labels.
+    assert labels == (["executing", "spec-gated"] if knob == "FAKE_IGNORE_REMOVE" else ["executing"])
+    r, labels, notes = run(cmd, tmp_path, labels=labels, thread=notes, checks="failed")
     assert r.returncode == 0, r.stdout + r.stderr
     assert labels == ["spec-gated"] and len(notes) == 1
 

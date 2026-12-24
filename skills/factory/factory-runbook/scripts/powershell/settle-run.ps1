@@ -99,7 +99,9 @@ const pages = f => {
 const issue = JSON.parse(fs.readFileSync(issueFile, "utf8"));
 const states = ["intent", "spec-gated", "executing", "parked", "validation", "done", "cancelled"];
 const labels = (issue.labels || []).map(l => typeof l === "string" ? l : l.name);
-const on = labels.filter(l => states.includes(l) && l !== "validation").join(",");
+// A half-done move leaves the target of the edge beside `executing`; a retry must finish it.
+const target = reason === "-" ? "validation" : "spec-gated";
+const on = labels.filter(l => states.includes(l) && l !== target).join(",");
 const when = n => Date.parse(n.created_at || "") || 0;
 const notes = pages(notesFile);
 const fresh = notes.filter(n => when(n) >= Date.parse(since));
@@ -119,7 +121,7 @@ const ended = fresh.some(n => (n.body || "").split("<!--").some(c => /^\s*factor
 // A record that says "done" is the normal way here; anything else is a recovery move.
 const done = !!record && /<!--\s*factory-mission:step=complete\s[^>]*outcome=done\s/.test(record.body);
 if (on.split(",").includes("executing") && on !== "executing") console.log("stray " + on);
-else if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || (labels.includes("validation") ? "validation" : "none")) + ")");
+else if (on !== "executing") console.log("leave not on executing alone (lifecycle: " + (on || (labels.includes(target) ? target : "none")) + ")");
 else if (reason !== "-") console.log("fail " + (ended ? "noted" : "unnoted"));
 else if (stopped) console.log("leave the run recorded that it ended without a code change to review");
 else if (!mine.some(m => m.state === "opened")) console.log("leave no open code MR from " + branch);

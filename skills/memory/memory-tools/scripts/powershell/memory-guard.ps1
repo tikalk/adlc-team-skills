@@ -245,10 +245,96 @@ function Mg-Verdict {
 }
 
 # ---------------------------------------------------------------------------
-# CLI entry (Task 3 wires -Check)
+# CLI: -Check (parity with bash mg_cli_check)
 # ---------------------------------------------------------------------------
 
-if (-not $SourceOnly -and $MyInvocation.InvocationName -ne '.') {
-    [Console]::Error.WriteLine('usage: memory-guard.ps1 -Check [-Bundle <yml>] [-Audit <jsonl>] (stdin: call JSON)')
-    exit 2
+function Write-MgAuditEntry {
+    param(
+        [string]$AuditPath, [string]$Decision, [string]$Reason,
+        [string]$Record, [bool]$Unattended, [string]$Call, [string]$Stage
+    )
+    if (-not $AuditPath) { return }
+    $ts = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $entry = [ordered]@{
+        ts = $ts; decision = $Decision; reason = $Reason; record = $Record
+        unattended = $Unattended; stage = $Stage
+    }
+    try { $entry.call = ($Call | ConvertFrom-Json) } catch { $entry.call = $null }
+    Add-Content -LiteralPath $AuditPath -Value ($entry | ConvertTo-Json -Compress -Depth 4) -Encoding utf8NoBOM
+}
+
+function Invoke-MgCheck {
+    param([string]$BundlePath, [string]$AuditPath)
+    $isUnattended = [bool]$env:ADLC_RUN_ID
+    $callJson = [Console]::In.ReadToEnd().Trim()
+
+    $infraReason = 'memory-guard: policy bundle missing or corrupt'
+    $crashReason = 'memory-guard: guard crashed evaluating the call'
+    $bundleOk = ($BundlePath -and (Test-Path -LiteralPath $BundlePath -PathType Leaf) -and
+        (Select-String -LiteralPath $BundlePath -Pattern '^version:' -Quiet))
+
+    if (-not $bundleOk) {
+        if ($isUnattended) {
+            $reason = "$infraReason — fail-closed unattended (ADLC_RUN_ID=$env:ADLC_RUN_ID)"
+            Write-Output (Mg-Verdict -Decision 'deny' -Reason $reason -Record '')
+            Write-MgAuditEntry -AuditPath $AuditPath -Decision 'deny' -Reason $reason `
+                -Record '' -Unattended $true -Call $callJson -Stage 'infra'
+            exit 1
+        }
+        $reason = "$infraReason — fail-open attended"
+        Write-Output (Mg-Verdict -Decision 'warn' -Reason $reason -Record '')
+        Write-MgAuditEntry -AuditPath $AuditPath -Decision 'warn' -Reason $reason `
+            -Record '' -Unattended $false -Call $callJson -Stage 'infra'
+        [Console]::Error.WriteLine("memory-guard: WARNING $reason")
+        exit 0
+    }
+
+    # CLI layer is authoritative for attendance (parity with bash).
+    try {
+        $obj = $callJson | ConvertFrom-Json
+        $obj | Add-Member -NotePropertyName attended -NotePropertyValue (-not $isUnattended) -Force
+        $callJson = $obj | ConvertTo-Json -Compress -Depth 8
+    } catch {
+        # Non-JSON stdin: leave as-is; Mg-Match extracts nothing -> defaults.
+    }
+
+    try {
+        $verdict = Mg-Match -CallJson $callJson -BundlePath $BundlePath
+    } catch {
+        if ($isUnattended) {
+            $reason = "$crashReason — fail-closed unattended"
+            Write-Output (Mg-Verdict -Decision 'deny' -Reason $reason -Record '')
+            Write-MgAuditEntry -AuditPath $AuditPath -Decision 'deny' -Reason $reason `
+                -Record '' -Unattended $true -Call $callJson -Stage 'crash'
+            exit 1
+        }
+        $reason = "$crashReason — fail-open attended"
+        Write-Output (Mg-Verdict -Decision 'warn' -Reason $reason -Record '')
+        Write-MgAuditEntry -AuditPath $AuditPath -Decision 'warn' -Reason $reason `
+            -Record '' -Unattended $false -Call $callJson -Stage 'crash'
+        [Console]::Error.WriteLine("memory-guard: WARNING $reason")
+        exit 0
+    }
+
+    $v = $verdict | ConvertFrom-Json
+    Write-Output $verdict
+    if ($v.decision -in @('deny', 'warn')) {
+        Write-MgAuditEntry -AuditPath $AuditPath -Decision $v.decision -Reason $v.reason `
+            -Record $v.record -Unattended $isUnattended -Call $callJson -Stage 'match'
+    }
+    if ($v.decision -eq 'deny') { exit 1 }
+    if ($v.decision -eq 'warn') {
+        [Console]::Error.WriteLine("memory-guard: WARNING $($v.reason) (record: $($v.record))")
+    }
+    exit 0
+}
+
+if (-not $SourceOnly) {
+    if (-not $Check) {
+        [Console]::Error.WriteLine('usage: memory-guard.ps1 -Check [-Bundle <yml>] [-Audit <jsonl>] (stdin: call JSON)')
+        exit 2
+    }
+    if (-not $Bundle) { $Bundle = (Join-Path (Get-Location) 'docs/memory/policies/memory-guard.yml') }
+    if (-not $Audit) { $Audit = (Join-Path (Get-Location) '.adlc/policy-audit.jsonl') }
+    Invoke-MgCheck -BundlePath $Bundle -AuditPath $Audit
 }

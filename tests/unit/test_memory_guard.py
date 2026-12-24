@@ -201,3 +201,175 @@ def test_mg_match_powershell_parity(tmp_path):
 
 def json_quote(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
+
+
+# ---------------------------------------------------------------------------
+# Task 3 — CLI, attended/unattended isolation, audit log
+# ---------------------------------------------------------------------------
+
+CLI_BUNDLE = """\
+version: 1
+clauses:
+  - id: deny-accepted-record-writes-unattended
+    match:
+      path_glob: "docs/memory/{adr,pdr,chdr,cdr}/**"
+      tool: "write|edit"
+      attended: false
+    action: deny
+    reason: "Accepted records are immutable in unattended runs (Constitution #6)"
+    record: adr/ADR-immutable.md
+  - id: allow-clarify-promotion
+    match:
+      command_glob: "*move_adr*"
+      tool: "bash"
+    action: allow
+  - id: warn-draft-writes
+    match:
+      path_glob: ".adlc/drafts/**"
+    action: warn
+    reason: "Draft writes are audited"
+    record: cdr/CDR-caps.md
+"""
+
+
+def _run_cli(call: str, bundle: Path, attended: bool, audit: Path):
+    env_cmd = "" if attended else 'export ADLC_RUN_ID=ci-1234; '
+    return subprocess.run(
+        ["bash", "-c",
+         f'{env_cmd}echo {json_quote(call)} | bash "{SCRIPT}" --check --bundle "{bundle}" --audit "{audit}"'],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_cli_unattended_write_to_accepted_record_denies(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
+    audit = tmp_path / "audit.jsonl"
+    call = '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md"}'
+    r = _run_cli(call, bundle, attended=False, audit=audit)
+    assert r.returncode == 1, (r.stdout, r.stderr)
+    data = json_loads(r.stdout.strip())
+    assert data["decision"] == "deny"
+    assert data["record"] == "adr/ADR-immutable.md"
+    # Audit line appended.
+    lines = audit.read_text().strip().splitlines()
+    assert len(lines) == 1
+    entry = json_loads(lines[0])
+    assert entry["decision"] == "deny"
+    assert entry["unattended"] is True
+
+
+def test_cli_attended_same_call_warns_not_blocks(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
+    audit = tmp_path / "audit.jsonl"
+    call = '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md"}'
+    r = _run_cli(call, bundle, attended=True, audit=audit)
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    data = json_loads(r.stdout.strip())
+    # attended:true doesn't satisfy the unattended clause; no match => allow.
+    # The loud stderr warning is required on non-deny exits? No — allow with
+    # no matching clause is a clean allow. Warn clauses DO warn on stderr.
+    assert data["decision"] == "allow"
+
+
+def test_cli_corrupt_bundle_unattended_denies_fail_closed(tmp_path):
+    bundle = tmp_path / "b.yml"
+    bundle.write_text("{{{ this is not yaml ]]")
+    audit = tmp_path / "audit.jsonl"
+    r = _run_cli('{"tool":"write","path":"src/x.py"}', bundle, attended=False, audit=audit)
+    assert r.returncode == 1, (r.stdout, r.stderr)
+    data = json_loads(r.stdout.strip())
+    assert data["decision"] == "deny"
+    assert "corrupt" in data["reason"].lower() or "bundle" in data["reason"].lower()
+    entry = json_loads(audit.read_text().strip().splitlines()[0])
+    assert entry["decision"] == "deny"
+
+
+def test_cli_corrupt_bundle_attended_warns_fail_open(tmp_path):
+    bundle = tmp_path / "b.yml"
+    bundle.write_text("{{{ this is not yaml ]]")
+    audit = tmp_path / "audit.jsonl"
+    r = _run_cli('{"tool":"write","path":"src/x.py"}', bundle, attended=True, audit=audit)
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    data = json_loads(r.stdout.strip())
+    assert data["decision"] == "warn"
+    # Loud stderr warning required for attended fail-open.
+    assert "memory-guard" in r.stderr
+    entry = json_loads(audit.read_text().strip().splitlines()[0])
+    assert entry["decision"] == "warn"
+
+
+def test_cli_missing_bundle_unattended_denies(tmp_path):
+    audit = tmp_path / "audit.jsonl"
+    r = _run_cli('{"tool":"write","path":"src/x.py"}', tmp_path / "nope.yml", attended=False, audit=audit)
+    assert r.returncode == 1
+    data = json_loads(r.stdout.strip())
+    assert data["decision"] == "deny"
+
+
+def test_cli_move_adr_command_allows(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
+    audit = tmp_path / "audit.jsonl"
+    call = '{"tool":"bash","command":"python3 scripts/move_adr.py /adr/old.md","attended":true}'
+    r = _run_cli(call, bundle, attended=True, audit=audit)
+    assert r.returncode == 0
+    data = json_loads(r.stdout.strip())
+    assert data["decision"] == "allow"
+
+
+def test_cli_warn_clause_audits_and_warns_stderr(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
+    audit = tmp_path / "audit.jsonl"
+    call = '{"tool":"write","path":".adlc/drafts/adr/ADR-new.md"}'
+    r = _run_cli(call, bundle, attended=True, audit=audit)
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    data = json_loads(r.stdout.strip())
+    assert data["decision"] == "warn"
+    assert "memory-guard" in r.stderr  # loud warning on warn verdicts
+    entry = json_loads(audit.read_text().strip().splitlines()[0])
+    assert entry["decision"] == "warn"
+
+
+def test_cli_verdict_is_exactly_one_line(tmp_path):
+    bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
+    audit = tmp_path / "audit.jsonl"
+    r = _run_cli('{"tool":"write","path":"docs/memory/adr/x.md"}', bundle, attended=False, audit=audit)
+    lines = r.stdout.strip().splitlines()
+    assert len(lines) == 1
+    json_loads(lines[0])
+
+
+def json_loads(s):
+    import json as _json
+    return _json.loads(s)
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_cli_powershell_parity_unattended_deny(tmp_path):
+    """ps1 CLI mirrors bash CLI: same verdict, same exit code, same audit shape."""
+    bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
+    audit_sh = tmp_path / "audit-sh.jsonl"
+    audit_ps = tmp_path / "audit-ps.jsonl"
+    call = '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md"}'
+
+    r_sh = _run_cli(call, bundle, attended=False, audit=audit_sh)
+
+    cmd = (
+        f'$env:ADLC_RUN_ID = "ci-1234"; '
+        f"'{call}' | pwsh -NoProfile -File \"{PS_SCRIPT}\" -Check "
+        f"-Bundle \"{bundle}\" -Audit \"{audit_ps}\""
+    )
+    # Run the ps1 CLI via bash so ADLC_RUN_ID + stdin pipe semantics match.
+    r_ps = subprocess.run(
+        ["bash", "-c",
+         f'export ADLC_RUN_ID=ci-1234; echo {json_quote(call)} | '
+         f'pwsh -NoProfile -File "{PS_SCRIPT}" -Check -Bundle "{bundle}" -Audit "{audit_ps}"'],
+        capture_output=True, text=True,
+    )
+    assert r_sh.returncode == 1
+    assert r_ps.returncode == r_sh.returncode, r_ps.stderr
+    assert json_loads(r_ps.stdout.strip()) == json_loads(r_sh.stdout.strip())
+    e_sh = json_loads(audit_sh.read_text().strip().splitlines()[0])
+    e_ps = json_loads(audit_ps.read_text().strip().splitlines()[0])
+    assert e_ps["decision"] == e_sh["decision"] == "deny"
+    assert e_ps["unattended"] is True

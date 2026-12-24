@@ -273,10 +273,135 @@ mg_match() {
 }
 
 # ---------------------------------------------------------------------------
+# CLI: --check (pre-tool-use policy evaluation)
+# ---------------------------------------------------------------------------
+
+# Read one call JSON from stdin (bounded), evaluate, print ONE verdict line,
+# append an audit entry, exit 0 allow / 1 deny / 2 infra error.
+mg_cli_check() {
+  local bundle="$1" audit="$2"
+  local call_json
+  call_json="$(cat)"
+
+  # Infra failure => fail-closed (deny) unattended; fail-open (warn + loud
+  # stderr + audit line) attended. Exit codes: 0 allow, 1 deny, 2 unused.
+  local is_unattended=0
+  [ -n "${ADLC_RUN_ID:-}" ] && is_unattended=1
+
+  local verdict decision reason record
+  if [ ! -f "$bundle" ] || ! grep -q '^version:' "$bundle" 2>/dev/null; then
+    if [ "$is_unattended" -eq 1 ]; then
+      decision="deny"
+      reason="memory-guard: policy bundle missing or corrupt — fail-closed unattended (ADLC_RUN_ID=${ADLC_RUN_ID:-})"
+      record=""
+      jq -nc --arg d deny --arg r "$reason" --arg rec "$record" \
+        '{decision:$d, reason:$r, record:$rec}'
+    else
+      decision="warn"
+      reason="memory-guard: policy bundle missing or corrupt — fail-open attended"
+      record=""
+      jq -nc --arg d warn --arg r "$reason" --arg rec "$record" \
+        '{decision:$d, reason:$r, record:$rec}'
+      printf 'memory-guard: WARNING %s\n' "$reason" >&2
+    fi
+    _mg_audit_append "$audit" "$decision" "$reason" "$record" "$is_unattended" "$call_json" "infra"
+    if [ "$decision" = "deny" ]; then exit 1; fi
+    exit 0
+  fi
+
+  # The CLI layer is authoritative for attendance: ADLC_RUN_ID set means the
+  # call happens inside an unattended run. Inject the resolved value so
+  # attended-gated clauses evaluate against reality, not the payload claim.
+  if [ "$is_unattended" -eq 1 ]; then
+    call_json="$(printf '%s' "$call_json" | jq -c '.attended = false' 2>/dev/null)" \
+      || call_json="$call_json"
+  else
+    call_json="$(printf '%s' "$call_json" | jq -c '.attended = true' 2>/dev/null)" \
+      || call_json="$call_json"
+  fi
+
+  # Guard crash path: mg_match failures must not bypass evaluation.
+  if ! verdict="$(mg_match "$call_json" "$bundle" 2>/dev/null)"; then
+    if [ "$is_unattended" -eq 1 ]; then
+      decision="deny"
+      reason="memory-guard: guard crashed evaluating the call — fail-closed unattended"
+      record=""
+      jq -nc --arg d deny --arg r "$reason" --arg rec "$record" \
+        '{decision:$d, reason:$r, record:$rec}'
+    else
+      decision="warn"
+      reason="memory-guard: guard crashed evaluating the call — fail-open attended"
+      record=""
+      jq -nc --arg d warn --arg r "$reason" --arg rec "$record" \
+        '{decision:$d, reason:$r, record:$rec}'
+      printf 'memory-guard: WARNING %s\n' "$reason" >&2
+    fi
+    _mg_audit_append "$audit" "$decision" "$reason" "$record" "$is_unattended" "$call_json" "crash"
+    if [ "$decision" = "deny" ]; then exit 1; fi
+    exit 0
+  fi
+
+  decision="$(printf '%s' "$verdict" | jq -r '.decision')"
+  reason="$(printf '%s' "$verdict" | jq -r '.reason')"
+  record="$(printf '%s' "$verdict" | jq -r '.record')"
+  printf '%s\n' "$verdict"
+
+  if [ "$decision" = "deny" ] || [ "$decision" = "warn" ]; then
+    _mg_audit_append "$audit" "$decision" "$reason" "$record" "$is_unattended" "$call_json" "match"
+  fi
+
+  if [ "$decision" = "deny" ]; then
+    exit 1
+  elif [ "$decision" = "warn" ]; then
+    printf 'memory-guard: WARNING %s (record: %s)\n' "$reason" "$record" >&2
+    exit 0
+  fi
+  exit 0
+}
+
+_mg_audit_append() {
+  local audit="$1" decision="$2" reason="$3" record="$4" unattended="$5" call="$6" stage="$7"
+  [ -n "$audit" ] || return 0
+  local ts
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  jq -nc --arg ts "$ts" --arg d "$decision" --arg r "$reason" --arg rec "$record" \
+    --argjson un "$unattended" --arg call "$call" --arg stage "$stage" \
+    '{ts:$ts, decision:$d, reason:$r, record:$rec, unattended:($un == 1), call:($call | fromjson? // {}),
+      stage:$stage}' >> "$audit" 2>/dev/null \
+    || printf '{"ts":"%s","decision":"%s","stage":"audit-write-failed"}\n' "$ts" "$decision" >> "$audit"
+}
+
 # CLI entry (Task 3 wires --check; sourcable for tests until then)
 # ---------------------------------------------------------------------------
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-  echo "usage: memory-guard.sh --check [--bundle <yml>] [--audit <jsonl>] (stdin: call JSON)" >&2
-  exit 2
+  MODE=""
+  BUNDLE_ARG=""
+  AUDIT_ARG=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check) MODE="check"; shift ;;
+      --bundle) BUNDLE_ARG="${2:-}"; shift 2 ;;
+      --audit) AUDIT_ARG="${2:-}"; shift 2 ;;
+      -h|--help)
+        echo "usage: memory-guard.sh --check [--bundle <yml>] [--audit <jsonl>] (stdin: call JSON)"
+        exit 0
+        ;;
+      *)
+        echo "error: unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+  done
+  if [ "$MODE" != "check" ]; then
+    echo "usage: memory-guard.sh --check [--bundle <yml>] [--audit <jsonl>] (stdin: call JSON)" >&2
+    exit 2
+  fi
+  if [ -z "$BUNDLE_ARG" ]; then
+    BUNDLE_ARG="$PWD/docs/memory/policies/memory-guard.yml"
+  fi
+  if [ -z "$AUDIT_ARG" ]; then
+    AUDIT_ARG="$PWD/.adlc/policy-audit.jsonl"
+  fi
+  mg_cli_check "$BUNDLE_ARG" "$AUDIT_ARG"
 fi

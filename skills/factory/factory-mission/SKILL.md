@@ -72,6 +72,8 @@ When `ADLC_RUN_ID` is not set and the run-context resolver prints `factory_run=n
 2. **Every gate that approves MRs is followed by a step that opens them.** A `gate` whose message promises MRs/PRs is followed by a `publish` step: read the `factory-runbook` publish procedure and run `<skills dir>/factory-runbook/scripts/bash/<name>.sh` for each repository the change touches, writing `mr_url` (`mr_urls` for more than one). Only then comes the write-back step, so the completion comment links real MRs. A gate with nothing after it to act on its answer is a plan defect; fix the plan before you start the run.
 3. Before ending your turn, the run is `completed`, `failed` or aborted, or it is paused at a gate the person has been asked about.
 
+**Run-end settle.** When the mission ends (after the run and its checks, never after a `--plan` return or a gate wait), call the `factory-runbook` skill's `bash scripts/bash/settle-run.sh --run-status <succeeded|failed> --checks <passed|failed|none> --since <run start ISO>` — the run-end check decides the issue's lifecycle label (edge 8 or edge 12) from the run, the checks and the open code MR together. Keep it the last tracker write before the completion record.
+
 ---
 
 ## What this skill does

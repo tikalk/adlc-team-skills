@@ -91,6 +91,7 @@ the event hook already ran — do nothing.
 | `change-boot` | ChDR index (`docs/memory/chdr/` + `docs/adlc/memory/chdr/chdr.md` + legacy `.adlc/memory/chdr.md`) | change-history rationale, reverts, issue-linked commits | suggest `/change-specify` (mining: `/change-init`) |
 | `team-levelup` | CDR module bodies (`docs/memory/cdr/` + `team-ai-directives`) | session end; CDR descriptor match; reusable team pattern | suggest `/team-levelup` |
 | `tech-radar-boot` | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest `/architect-specify` |
+| `memory-boot` | memory-context brief (read-only: Codebase Facts + Governing Policy + Working-State Anchor) | codebase orientation, cross-repo navigation, file-scoped governing rules, cross-harness resume | read-only — no capture; delegates to `memory-context` |
 
 Invoke a class boot when a task or decision matches its row — invoke it at the
 START of the matching task, before planning the todo list and before

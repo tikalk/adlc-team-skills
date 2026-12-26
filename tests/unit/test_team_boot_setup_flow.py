@@ -378,8 +378,10 @@ def test_hooks_json_declares_session_compact():
 
 
 def test_hooks_json_only_team_boot():
-    """.hooks.json must only have team-boot as an event handler."""
-    assert "team-boot" in HOOKS
+    """.hooks.json handlers must be team-boot, team-levelup and factory-orchestrator only."""
+    manifest = json.loads(HOOKS)
+    handlers = {e["skill"] for entries in manifest["hooks"].values() for e in entries}
+    assert handlers == {"team-boot", "team-levelup", "factory-orchestrator"}
     assert "team-discover" not in HOOKS
 
 

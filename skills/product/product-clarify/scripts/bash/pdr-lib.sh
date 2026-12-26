@@ -302,7 +302,8 @@ parse_pdr_title() {
 # Generate pdr.md index from individual PDR files.
 # Usage: generate_pdr_index [scope]   (scope = drafts | memory; default: drafts)
 # Writes to: $REPO_ROOT/.adlc/{scope}/pdr/pdr.md  (INSIDE the pdr/ directory)
-# Schema: 7 columns — ID | Feature-Area | Category | Status | Date | Owner | Title
+# Schema: 8 columns — ID | Feature-Area | Category | Status | Date | Owner | Title | File
+# (File links the record, as the ADR index does; the published index has it.)
 # Fails loudly on blank cells (warns to stderr; applies defaults so no row is blank).
 generate_pdr_index() {
     local scope="${1:-drafts}"
@@ -353,8 +354,8 @@ generate_pdr_index() {
 
 ## PDR Index
 
-| ID | Feature-Area | Category | Status | Date | Owner | Title |
-|----|--------------|----------|--------|------|-------|-------|
+| ID | Feature-Area | Category | Status | Date | Owner | Title | File |
+|----|--------------|----------|--------|------|-------|-------|------|
 "
 
     # Lexical filename sort (repo names are zero-padded: amendment-before-base
@@ -392,7 +393,7 @@ generate_pdr_index() {
         [ -z "$feature_area" ] && { feature_area="system"; blank_warnings="$blank_warnings\n  - PDR-$padded_id: Feature-Area"; }
         [ -z "$title" ] && { title="PDR-$padded_id"; blank_warnings="$blank_warnings\n  - PDR-$padded_id: Title"; }
 
-        index_content="$index_content| PDR-$padded_id | $feature_area | $category | $status | $date | $owner | $title |
+        index_content="$index_content| PDR-$padded_id | $feature_area | $category | $status | $date | $owner | $title | [$fname]($fname) |
 "
     done
 

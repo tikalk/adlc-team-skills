@@ -72,7 +72,6 @@ fi
 # Parse the golden set: emit q<TAB>comma-joined-expect blocks.
 # YAML subset: `- q: <text>` starts a block; `expect: [a, b]` fills it.
 GOLDEN_TSV="$(mktemp "${TMPDIR:-/tmp}/mc-eval-golden.XXXXXX")"
-trap 'rm -f "$GOLDEN_TSV"' EXIT
 awk '
   { sub(/\r$/, "") }
   /^[ \t]*-[ \t]+q[ \t]*:/ {
@@ -96,6 +95,14 @@ TOTAL=0
 PASSING=0
 RESULTS_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-eval-results.XXXXXX")"
 
+# Enumerate the store's record slugs once, so golden expectations that name
+# records which do not exist at all get an explicit warning instead of a
+# silent recall 0 (legacy-slug drift guard; cf. docs/memory/MIGRATION.md).
+STORE_IDS_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-eval-ids.XXXXXX")"
+trap 'rm -f "$GOLDEN_TSV" "$RESULTS_FILE" "$STORE_IDS_FILE"' EXIT
+find "$RESOLVED_CWD/docs/memory" -name "*.md" -not -path "*/evals/*" -not -name "index.md" 2>/dev/null \
+  | while IFS= read -r f; do basename "$f" .md; done | sort -u > "$STORE_IDS_FILE" || true
+
 while IFS=$'\t' read -r q expect; do
   [ -z "$q" ] && continue
   TOTAL=$((TOTAL + 1))
@@ -105,6 +112,17 @@ while IFS=$'\t' read -r q expect; do
     [(.matches // [])[:$k][].id] | join(",")
   ' 2>/dev/null || true)"
   hits="$hit_ids"
+  # Warn when an expected ID names no record in the store at all — a silent
+  # recall 0 here almost always means golden-label drift (renamed/removed
+  # records), not a retrieval regression.
+  IFS=',' read -ra _CHECK_ARR <<< "$expect"
+  for _cid in "${_CHECK_ARR[@]}"; do
+    [ -z "$_cid" ] && continue
+    if ! grep -qxF "$_cid" "$STORE_IDS_FILE"; then
+      echo "warning: expected ID '$_cid' not in store — golden label references a missing record (rename? removal?); retrieval can never match it" >&2
+    fi
+  done
+
   # Score recall@k: expected ids present in top-k hits
   expected_n=0
   recalled_n=0

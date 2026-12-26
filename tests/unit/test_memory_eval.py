@@ -90,6 +90,45 @@ def test_eval_golden_set_file_exists_with_30_queries():
 
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_eval_warns_when_expected_id_missing_from_store(twin, eval_store):
+    """An expected ID absent from the store must produce an explicit warning,
+    not a silent recall 0."""
+    (eval_store / "docs/memory/evals/golden.yml").write_text(
+        "- q: promotion gates before merge\n  expect: [ADR-does-not-exist-anywhere]\n",
+        encoding="utf-8",
+    )
+    r = _run(twin, "--cwd", str(eval_store), "--queries", "docs/memory/evals/golden.yml", "--k", "5")
+    # recall is still 0 (the ID can never be retrieved) → exit 1 at default threshold
+    assert r.returncode == 1
+    combined = r.stdout + r.stderr
+    assert "ADR-does-not-exist-anywhere" in combined
+    assert "not in store" in combined.lower()
+
+
+def test_eval_committed_golden_ids_all_exist_in_workspace_store():
+    """Every expect ID in the committed golden set resolves to a record file in
+    the workspace store (guards against legacy-slug drift like the Phase-1
+    renames documented in docs/memory/MIGRATION.md)."""
+    ws = Path("/home/lior/dev/adlc-workspace/.adlc/worktrees/memory-phase2-cdr-store")
+    if not ws.exists():
+        pytest.skip("workspace store checkout not present")
+    text = GOLDEN.read_text(encoding="utf-8")
+    ids = set()
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("expect:"):
+            body = s[len("expect:"):].strip().strip("[]")
+            ids.update(x.strip() for x in body.split(",") if x.strip())
+    assert ids, "golden set parsed no expected IDs"
+    missing = []
+    for rid in sorted(ids):
+        hits = list(ws.glob(f"docs/memory/**/{rid}.md"))
+        if not hits:
+            missing.append(rid)
+    assert not missing, f"golden expectations absent from workspace store: {missing}"
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
 def test_eval_json_mode(eval_store, twin):
     r = _run(twin, "--cwd", str(eval_store), "--queries", "docs/memory/evals/golden.yml",
              "--k", "5", "--json")

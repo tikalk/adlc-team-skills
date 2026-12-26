@@ -7,8 +7,15 @@ harness observes, it never alters marker grammar) and the report names the
 non-retrofitted rest as unverified (the ADR's "rest reported as unverified"
 clause), never claims them.
 """
+import json
+import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
+import yaml
 
 ROOT = Path(__file__).parent.parent.parent
 REVIEW = ROOT / "skills/factory/factory-review"
@@ -119,3 +126,227 @@ def test_two_sided_workflow_posts_one_comment():
     assert WORKFLOW.exists(), f"missing workflow: {WORKFLOW}"
     text = _read(WORKFLOW)
     assert "factory-review:two-sided-report" in text, "workflow carries no one-comment marker"
+
+
+# --- The posting step (adlc-workspace#393) ---------------------------------
+#
+# These tests run the workflow's own shell, taken from the YAML, against a fake
+# `gh` that keeps the PR's comments in a file. Searching the YAML for words
+# would pass on a step that posts nothing.
+
+MARKER = "<!-- factory-review:two-sided-report -->"
+BOT = "github-actions[bot]"
+REPO = "tikalk/adlc-team-skills"
+
+FAKE_GH = '''#!{python}
+import json, os, subprocess, sys
+from pathlib import Path
+
+state = Path(os.environ["FAKE_GH_STATE"])
+db = json.loads(state.read_text())
+args = sys.argv[1:]
+db["calls"].append(args)
+state.write_text(json.dumps(db))
+assert args.pop(0) == "api", "only `gh api` is faked"
+method, jq, body, path, paginate = "GET", None, None, None, False
+while args:
+    a = args.pop(0)
+    if a in ("-X", "--method"):
+        method = args.pop(0)
+    elif a == "--jq":
+        jq = args.pop(0)
+    elif a in ("-F", "--field"):
+        key, value = args.pop(0).split("=", 1)
+        assert key == "body" and value.startswith("@"), (key, value)
+        body = Path(value[1:]).read_text()
+    elif a == "--paginate":
+        paginate = True
+    elif a == "--silent":
+        pass
+    else:
+        assert path is None and not a.startswith("-"), a
+        path = a
+if method != "GET" and db["write_error"]:
+    sys.exit(print(db["write_error"], file=sys.stderr) or 1)
+base = "repos/{repo}/issues"
+if method == "GET":
+    assert path.split("?")[0] == base + "/7/comments", path
+    rows = db["comments"]
+    pages = [rows[i:i + 100] for i in range(0, len(rows), 100)] or [[]]
+    for page in pages if paginate else pages[:1]:
+        subprocess.run(["jq", "-r", jq], input=json.dumps(page), text=True, check=True)
+elif method == "POST":
+    assert path == base + "/7/comments", path
+    new = 1 + max([c["id"] for c in db["comments"]] or [0])
+    db["comments"].append(dict(id=new, user=dict(login="{bot}"), body=body))
+else:
+    assert method == "PATCH", method
+    hit = [c for c in db["comments"] if path == base + "/comments/%d" % c["id"]]
+    assert hit, path
+    hit[0]["body"] = body
+state.write_text(json.dumps(db))
+'''
+
+
+def _workflow() -> dict:
+    return yaml.safe_load(_read(WORKFLOW))
+
+
+def _posting_step() -> dict:
+    steps = _workflow()["jobs"]["two-sided"]["steps"]
+    found = [s for s in steps if "gh api" in s.get("run", "")]
+    assert len(found) == 1, "expected exactly one step that talks to the GitHub API"
+    return found[0]
+
+
+class _Pr:
+    """A PR (number 7) whose comments the posting step reads and writes."""
+
+    def __init__(self, tmp_path: Path):
+        self.tmp = tmp_path
+        self.state = tmp_path / "gh.json"
+        self.report = tmp_path / "report.md"
+        self.report.write_text("## Two-sided check-validation report\n\nfirst\n", encoding="utf-8")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        gh = bin_dir / "gh"
+        source = FAKE_GH.replace("{python}", sys.executable)
+        gh.write_text(source.replace("{repo}", REPO).replace("{bot}", BOT), encoding="utf-8")
+        gh.chmod(0o755)
+        self.save([])
+
+    def save(self, comments, write_error=None):
+        self.state.write_text(
+            json.dumps({"comments": comments, "calls": [], "write_error": write_error}),
+            encoding="utf-8",
+        )
+
+    @property
+    def db(self) -> dict:
+        return json.loads(self.state.read_text(encoding="utf-8"))
+
+    def bodies(self) -> list:
+        return [c["body"] for c in self.db["comments"]]
+
+    def run(self, event="pull_request", head_repo=REPO, sha="a" * 40):
+        env = {
+            "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_GH_STATE": str(self.state),
+            "RUNNER_TEMP": str(self.tmp),
+            "GITHUB_REPOSITORY": REPO,
+            "GITHUB_EVENT_NAME": event,
+            "GH_TOKEN": "unused",
+            "PR_NUMBER": "7",
+            "HEAD_REPO": head_repo,
+            "HEAD_SHA": sha,
+        }
+        # The same options Actions uses for `shell: bash`.
+        return subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _posting_step()["run"]],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+
+
+@pytest.fixture
+def pr(tmp_path):
+    if not (shutil.which("bash") and shutil.which("jq")):
+        pytest.skip("needs bash and jq")
+    return _Pr(tmp_path)
+
+
+def test_posting_creates_one_marked_comment_with_the_report(pr):
+    result = pr.run()
+    assert result.returncode == 0, result.stderr
+    assert len(pr.bodies()) == 1
+    body = pr.bodies()[0]
+    assert body.startswith(MARKER)
+    assert pr.report.read_text(encoding="utf-8").strip() in body
+    assert "a" * 40 in body, "the comment never says which commit it reports on"
+
+
+def test_second_run_updates_the_same_comment(pr):
+    assert pr.run().returncode == 0
+    pr.report.write_text("## Two-sided check-validation report\n\nsecond\n", encoding="utf-8")
+    result = pr.run(sha="b" * 40)
+    assert result.returncode == 0, result.stderr
+    assert len(pr.bodies()) == 1, "a second run added another comment"
+    assert "second" in pr.bodies()[0] and "first" not in pr.bodies()[0]
+
+
+def test_own_comment_is_found_past_the_first_page(pr):
+    chat = [{"id": i, "user": {"login": "someone"}, "body": "hi"} for i in range(1, 131)]
+    pr.save(chat + [{"id": 131, "user": {"login": BOT}, "body": f"{MARKER}\nold"}])
+    assert pr.run().returncode == 0
+    assert len(pr.bodies()) == 131
+    assert "first" in pr.bodies()[130]
+
+
+def test_comments_that_only_mention_the_marker_are_left_alone(pr):
+    others = [
+        {"id": 1, "user": {"login": "someone"}, "body": f"{MARKER}\npasted by a person"},
+        {"id": 2, "user": {"login": BOT}, "body": f"another job quoting {MARKER}"},
+    ]
+    pr.save(others)
+    assert pr.run().returncode == 0
+    assert pr.db["comments"][:2] == others
+    assert len(pr.bodies()) == 3
+
+
+@pytest.mark.parametrize("head_repo", ["someone/adlc-team-skills", ""])
+def test_fork_pr_is_skipped_and_logged(pr, head_repo):
+    """An empty head repo is a fork that was deleted while its PR stayed open."""
+    result = pr.run(head_repo=head_repo)
+    assert result.returncode == 0, result.stderr
+    assert "skipped" in result.stdout and "fork" in result.stdout
+    assert pr.db["calls"] == [], "a fork PR must not reach the API"
+
+
+def test_comment_event_never_posts(pr):
+    """It checks out the default branch, so its report isn't the PR's."""
+    result = pr.run(event="issue_comment", head_repo="")
+    assert result.returncode == 0, result.stderr
+    assert "skipped" in result.stdout and "default branch" in result.stdout
+    assert pr.db["calls"] == []
+
+
+def test_read_only_token_is_skipped_and_logged(pr):
+    pr.save([], write_error="gh: Resource not accessible by integration (HTTP 403)")
+    result = pr.run()
+    assert result.returncode == 0, result.stderr
+    assert "skipped" in result.stdout and "read-only" in result.stdout
+
+
+def test_other_api_errors_are_not_hidden(pr):
+    pr.save([], write_error="gh: Server Error (HTTP 502)")
+    result = pr.run()
+    assert result.returncode != 0, "a comment that was not posted looks like a success"
+    assert "HTTP 502" in result.stderr
+
+
+def test_write_scope_is_the_smallest_and_on_the_job_only():
+    workflow = _workflow()
+    assert "write" not in workflow["permissions"].values()
+    assert workflow["jobs"]["two-sided"]["permissions"] == {
+        "contents": "read",
+        "pull-requests": "write",
+    }
+
+
+def test_repo_scripts_never_see_the_write_token():
+    steps = _workflow()["jobs"]["two-sided"]["steps"]
+    checkout = [s for s in steps if s.get("uses", "").startswith("actions/checkout@")]
+    assert [s["with"]["persist-credentials"] for s in checkout] == [False]
+    assert "GH_TOKEN" in _posting_step()["env"]
+    for step in steps:
+        if step != _posting_step():
+            assert "token" not in json.dumps(step).lower(), step
+
+
+def test_pr_code_never_runs_under_pull_request_target():
+    # PyYAML reads the bare key `on` as True.
+    assert set(_workflow()[True]) == {"pull_request", "pull_request_review", "issue_comment"}
+
+
+def test_a_comment_cannot_cancel_a_run_that_posts():
+    group = _workflow()["concurrency"]["group"]
+    assert "github.event_name == 'issue_comment'" in group

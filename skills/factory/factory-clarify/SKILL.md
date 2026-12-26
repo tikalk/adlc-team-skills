@@ -34,12 +34,17 @@ Three steps:
    above). One vocabulary, in `scripts/bash/ledger-lib.sh` (PowerShell
    twin alongside), governs every script: records are the files the leaf
    skills write (`ADR-`, `PDR-`, `CDR-`, `ChDR-`, `EVAL-*.md`), so indexes
-   and stray files are never drafts; a record's status is its
-   `### Status: **X**` heading when it has one (the form `change-init`
-   writes), else its frontmatter `status:`. An ADR, PDR, ChDR or eval is
-   pending while that status is `proposed`, `draft` or `discovered` (the set
-   the leaf clarify skills count; no status is not pending); a CDR is pending
-   unless it is `accepted` or `rejected` (team-boot's rule for CDR drafts).
+   and stray files are never drafts; a record's decision status is OKF v0.3
+   frontmatter `x-adlc-status` when present (a retired lifecycle `status:`
+   such as `deprecated`/`superseded` still hides a legacy accepted value),
+   else its `### Status: **X**` heading when it has one (the form
+   `change-init` writes) for ChDR, else its frontmatter `status:`. An ADR,
+   PDR, ChDR or eval is pending while that status is `proposed`, `draft` or
+   `discovered` (the set the leaf clarify skills count; no status is not
+   pending); a CDR is pending when its status is empty or one of the open
+   statuses (`proposed`, `draft`, `raw`, `captured`, `clarified`,
+   `discovered`, `pending`, `handed off`), matching team-boot and
+   memory-stats; accepted, rejected and retired statuses never count.
    Drafts already ruled on wait for promotion, not clarify. The
    workflow passes `record_ids` to the inventory, which writes per-class
    counts and ids to the step output: explicit record IDs drain exactly
@@ -84,10 +89,12 @@ Three steps:
    Skill tool, never by reimplementing a validator.
 3. **Alignment report** — `scripts/bash/alignment-report.sh` reads accepted
    records from both places they live: `.adlc/drafts/{adr,pdr}/` (accepted in
-   place by the gates, until the post-gate promote step moves them) and
-   `docs/adlc/memory/` (legacy `.adlc/memory` fallback). Only record files
-   with status `accepted` (or legacy `completed`) count; superseded and
-   pending records never do. Times are last-commit times for tracked,
+   place by the gates, until the post-gate promote step moves them) and the
+   promoted memory root — canonical `docs/memory/` (nested
+   `<class>/<sub-system>/` folders), falling back to `docs/adlc/memory/` and
+   legacy `.adlc/memory/`. Only record files with decision status `accepted`
+   (or legacy `completed`) count; superseded, deprecated and pending records
+   never do. Times are last-commit times for tracked,
    unmodified files (stable across clones), else mtimes. It compares the
    newest against `docs/adlc/architect/AD.md` / `docs/adlc/product/PRD.md` and names the follow-up: a newer
    accepted ADR → `AD.md` stale → `factory-intent` architecture-lane refresh

@@ -13,7 +13,9 @@
 # owns that trigger).
 #
 # Usage:
-#   set-lifecycle.sh --to <state> [--issue <group>/<project>#<iid>]
+#   set-lifecycle.sh --to <state> [--from <state>] [--issue <group>/<project>#<iid>]
+#   --from: move only when that is the issue's one other lifecycle label;
+#   otherwise change nothing and exit 0 (exit 1 when it is there beside another).
 #   states: intent spec-gated executing parked validation done cancelled
 #   --issue defaults to the run's issue (ADLC_ISSUE_REF, else the lane's
 #   WORKFLOW_INPUTS.issue_ref through run-context.sh).
@@ -35,16 +37,18 @@ json() { node -e "$1" "${@:2}"; }
 STATES="intent spec-gated executing parked validation done cancelled"
 here="$(cd "$(dirname "$0")" && pwd)"
 
-ISSUE="" TO=""
+ISSUE="" TO="" FROM=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --issue) [ "$#" -ge 2 ] || die "missing --issue value"; ISSUE="$2"; shift 2 ;;
     --to)    [ "$#" -ge 2 ] || die "missing --to value"; TO="$2"; shift 2 ;;
+    --from)  [ "$#" -ge 2 ] || die "missing --from value"; FROM="$2"; shift 2 ;;
     *) die "unknown argument '$1'" ;;
   esac
 done
 [ -n "$TO" ] || die "--to <state> is required"
 case " $STATES " in *" $TO "*) ;; *) die "--to must be one of: $STATES" ;; esac
+[ -z "$FROM" ] || case " $STATES " in *" $FROM "*) ;; *) die "--from must be one of: $STATES" ;; esac
 if [ -z "$ISSUE" ]; then
   # shellcheck source=run-context.sh
   if [ -z "${ADLC_ISSUE_REF:-}" ]; then . "$here/run-context.sh"; fi
@@ -103,6 +107,10 @@ has_target="$(printf '%s\n' "$current" | grep -cx -- "$TO")"
 
 if [ -z "$others" ] && [ "$has_target" -ge 1 ]; then
   echo "set-lifecycle: OK — $ISSUE is already '$TO'"; exit 0
+fi
+if [ -n "$FROM" ] && [ "$others" != "$FROM" ]; then
+  case ",$others," in *",$FROM,"*) echo "set-lifecycle: FAIL — $ISSUE carries '$others', not '$FROM' alone, so it was not moved" >&2; exit 1 ;; esac
+  echo "set-lifecycle: OK — $ISSUE is not on '$FROM' (lifecycle: ${others:-none}), left as is"; exit 0
 fi
 
 if [ "$provider" = gitlab ]; then

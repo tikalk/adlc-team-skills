@@ -20,7 +20,10 @@ function Resolve-ProjectRoot {
         if ($parent -eq $dir) { break }
         $dir = $parent
     }
-    $dir = $PSScriptRoot
+    # Parity with the bash twin: resolve from the CALLER's cwd, not the
+    # script location — the script lives in the skills tree, the project
+    # is wherever the user (or a test) invoked it.
+    $dir = (Get-Location).Path
     while ($dir -ne "") {
         if (Test-Path (Join-Path $dir ".adlc")) { return $dir }
         $parent = Split-Path $dir -Parent

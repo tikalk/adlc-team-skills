@@ -18,6 +18,13 @@ Two namespaces may be named:
   skill prose (``skills/**/SKILL.md``, ``docs/``, the root documents):
   that is what a consumer reads, and a consumer has no such record. Name
   the decision in words there.
+* the **retrieval golden set** (``docs/memory/evals/**``). Its ``expect`` ids
+  cite workspace record ids *by design*: they are the eval's expected
+  retrieval targets, and the eval is meaningless if the ids drift from the
+  store it scores against (spec §6.3.4 — a golden set is the pre-tuning
+  baseline; when a workspace id changes, the golden set must follow it
+  deliberately). This carve-out covers the eval fixtures only, never skill
+  prose.
 
 Every other id is banned. The rule is mirrored in ``REVIEW.md``.
 """
@@ -140,6 +147,12 @@ def cited_ids():
     return found
 
 
+def is_golden_eval(path):
+    """The retrieval golden set cites workspace record ids by design."""
+    rel = path.relative_to(ROOT).as_posix()
+    return rel.startswith("docs/memory/evals/")
+
+
 def test_no_workspace_record_citations():
     offenders = {}
     for cid, where in cited_ids().items():
@@ -147,6 +160,8 @@ def test_no_workspace_record_citations():
             if cid in LOCAL_EXAMPLE_IDS:
                 continue
             if cid in GOVERNING_RECORDS and not is_prose(path):
+                continue
+            if is_golden_eval(path):
                 continue
             offenders.setdefault(cid, []).append(
                 f"{path.relative_to(ROOT)}:{lineno}"

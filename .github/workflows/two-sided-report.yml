@@ -10,7 +10,15 @@ name: Two-Sided Report
 # the marker `factory-review:two-sided-report` — the job updates that comment
 # in place, never posts duplicates.
 #
-# Read-only token: the job only runs the report twins and reads the PR head.
+# Only runs that check out the PR itself post: `pull_request` and
+# `pull_request_review`. An `issue_comment` run checks out the default branch,
+# so its report would overwrite the PR's with the wrong one. On a fork PR the
+# token is read-only: the report stays in the job log, and the log says so.
+# Don't "fix" that with `pull_request_target` plus a checkout of the PR head:
+# it would run a stranger's code with a write token.
+#
+# The one write scope (`pull-requests: write`) is on the job, and only the
+# posting step gets the token: the report script comes from the PR.
 
 on:
   pull_request:
@@ -26,9 +34,10 @@ permissions:
   pull-requests: read
 
 # Multiple triggers (review submitted, comment created) can fire for one PR;
-# only the newest state of the PR is worth reporting.
+# only the newest state of the PR is worth reporting. A comment run never
+# posts, so it gets its own group: it must not cancel a run that does.
 concurrency:
-  group: two-sided-report-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: two-sided-report-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}${{ github.event_name == 'issue_comment' && '-comment' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -36,12 +45,61 @@ jobs:
     name: Two-sided check-validation report
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Run two-sided report twin
+        shell: bash
         run: |
-          bash skills/factory/factory-review/scripts/bash/two-sided-report.sh --report
-      - name: Advisory posture note
+          bash skills/factory/factory-review/scripts/bash/two-sided-report.sh --report \
+            | tee "$RUNNER_TEMP/report.md"
+      - name: Post or update the one advisory comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          echo "Advisory only: this report never blocks merging."
-          echo "Marker: factory-review:two-sided-report (one comment, updated in place)."
+          marker='<!-- factory-review:two-sided-report -->'
+          if [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
+            echo "Comment skipped: this run checked out the default branch, not the PR."
+            exit 0
+          fi
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "Comment skipped: fork PR, its token is read-only. The report is in the step above."
+            exit 0
+          fi
+
+          body="$RUNNER_TEMP/comment.md"
+          {
+            echo "$marker"
+            cat "$RUNNER_TEMP/report.md"
+            echo ""
+            echo "_Advisory only: this report never blocks merging. Commit: ${HEAD_SHA}_"
+          } > "$body"
+
+          # Only this job's own comment: posted by the Actions bot, marker first.
+          # A person quoting the marker must not have their comment overwritten.
+          comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100"
+          ids=$(gh api --paginate "$comments" --jq \
+            ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id="${ids%%$'\n'*}"
+
+          if [ -n "$id" ]; then
+            write=(-X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id")
+          else
+            write=(-X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments")
+          fi
+          if gh api --silent "${write[@]}" -F "body=@$body" 2> "$RUNNER_TEMP/error.txt"; then
+            if [ -n "$id" ]; then echo "Comment $id updated."; else echo "Comment created."; fi
+          elif grep -q "Resource not accessible by integration" "$RUNNER_TEMP/error.txt"; then
+            echo "Comment skipped: the token is read-only. The report is in the step above."
+          else
+            cat "$RUNNER_TEMP/error.txt" >&2
+            exit 1
+          fi

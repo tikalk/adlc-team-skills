@@ -7,10 +7,13 @@
 # Accepted records are read from BOTH places the decision model keeps them:
 # the drafts the class gates just approved (.adlc/drafts/{adr,pdr}/ —
 # accepted in place until the post-gate promote step moves them) and the
-# promoted memory (docs/adlc/memory/{adr,pdr}/, legacy .adlc/memory
-# fallback). Only record files (ADR-*/PDR-*.md) whose frontmatter status is
-# accepted per ledger-lib.sh count; superseded, rejected and pending records
-# never mark a document stale.
+# promoted memory. The memory root resolves canonical docs/memory/ first,
+# then transition docs/adlc/memory/, then legacy .adlc/memory/ (same marker
+# rule as memory-tools memory-core), and records are found recursively so
+# canonical <class>/<sub-system>/ folders work. Only record files
+# (ADR-*/PDR-*.md) whose decision status is accepted per ledger-lib.sh count
+# (OKF v0.3 x-adlc-status, legacy status:); superseded, rejected and pending
+# records never mark a document stale.
 #
 # Time of a file: its last commit time when it is tracked and unmodified
 # (stable across clones and checkouts), else its mtime (uncommitted work is
@@ -27,8 +30,29 @@ set -euo pipefail
 root="$(cd "${1:-.}" && pwd)"
 shallow=false
 [ "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null || true)" = true ] && shallow=true
-mem="$root/docs/adlc/memory"
-[ -d "$mem" ] || mem="$root/.adlc/memory"
+
+_memory_dir_has_marker() { # dir kind(canonical|transition|legacy)
+  local d="$1" kind="$2" fam
+  [ -d "$d" ] || return 1
+  [ -f "$d/index.md" ] && return 0
+  [ "$kind" = canonical ] && [ -f "$d/subsystems.yml" ] && return 0
+  for fam in adr pdr chdr cdr; do
+    if [ -d "$d/$fam" ] || [ -f "$d/$fam.md" ] || [ -f "$d/$fam/$fam.md" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Canonical docs/memory/ → transition docs/adlc/memory/ → legacy .adlc/memory/.
+mem=""
+if _memory_dir_has_marker "$root/docs/memory" canonical; then
+  mem="$root/docs/memory"
+elif _memory_dir_has_marker "$root/docs/adlc/memory" transition; then
+  mem="$root/docs/adlc/memory"
+elif _memory_dir_has_marker "$root/.adlc/memory" legacy; then
+  mem="$root/.adlc/memory"
+fi
 
 file_time() { # path → epoch seconds (commit time when tracked + clean, else mtime)
   local f="$1" t=""
@@ -43,7 +67,9 @@ file_time() { # path → epoch seconds (commit time when tracked + clean, else m
 
 newest_accepted() { # class → "epoch<TAB>path" of the newest accepted record, or ""
   local cls="$1" d f best="" best_t=-1 t
-  for d in "$root/.adlc/drafts/$cls" "$mem/$cls"; do
+  local dirs=("$root/.adlc/drafts/$cls")
+  [ -n "$mem" ] && dirs+=("$mem/$cls")
+  for d in "${dirs[@]}"; do
     [ -d "$d" ] || continue
     while IFS= read -r f; do
       [ -n "$f" ] || continue
@@ -51,7 +77,7 @@ newest_accepted() { # class → "epoch<TAB>path" of the newest accepted record, 
       is_accepted_status "$(record_status "$f" "$cls")" || continue
       t="$(file_time "$f")"
       if [ "$t" -gt "$best_t" ]; then best_t="$t"; best="$f"; fi
-    done < <(find "$d" -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort)
+    done < <(find "$d" -type f -name '*.md' 2>/dev/null | sort)
   done
   [ -n "$best" ] && printf '%s\t%s' "$best_t" "$best"
   return 0

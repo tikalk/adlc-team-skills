@@ -1,0 +1,77 @@
+# Retrieval Golden Set — workspace records (Layer 3, spec §6.3.4)
+#
+# Labeled queries for memory-eval: each query lists the record IDs that a
+# correct top-k retrieval must surface. 34 queries sampled across all record
+# families and sub-systems of the docs/adlc/memory store.
+#
+# Format: `- q: "<free-text query>"` + `expect: [ID, ...]` (comma list).
+# Run: skills/memory/memory-tools/scripts/bash/memory-eval.sh \
+#        --queries docs/memory/evals/retrieval-golden-set.yml --k 5
+- q: dashboard internal stack node typescript fastify react
+  expect: [ADR-adlc-dashboard-internal-stack-node-js-22-typescript]
+- q: mission story new design architecture
+  expect: [ADR-adlc-dashboard-mission-story-new-design, PDR-adlc-dashboard-mission-story-new-design]
+- q: dashboard reads factory runs refs over git host http api
+  expect: [ADR-adlc-dashboard-reads-refs-factory-runs-over-git-host]
+- q: exactly one replica per instance container mode
+  expect: [ADR-adlc-dashboard-runs-exactly-one-replica-per-instance]
+- q: serving several workspaces from one process disposable index
+  expect: [ADR-adlc-dashboard-serves-several-workspaces-one-index-each]
+- q: standalone workspace module dual deployment modes
+  expect: [ADR-adlc-dashboard-standalone-workspace-module-dual-depl]
+- q: factory yml canonical outer loop definition
+  expect: [ADR-adlc-factory-yml-as-canonical-outer-loop-definition]
+- q: project memory layout machine human split family partition
+  expect: [ADR-adlc-project-memory-layout-machine-human-split-with-family-p]
+- q: skills cli universal skill installer event wirer
+  expect: [ADR-adlc-skills-cli-as-universal-skill-installer-event-wirer]
+- q: adopt rust for agentic container clean room rewrite
+  expect: [ADR-adopt-rust-for-agentic-container-full-clean-room-rewrite]
+- q: agent agnostic process engine replaces opencode sdk adapter
+  expect: [ADR-agent-agnostic-process-engine-replaces-the-opencode-sdk-adap]
+- q: agent composed gate payloads
+  expect: [ADR-agent-composed-gate-payloads]
+- q: agent context separation principle
+  expect: [ADR-agent-context-separation-principle]
+- q: agentevent envelope multi transport stream architecture
+  expect: [ADR-agentevent-envelope-multi-transport-stream-architecture]
+- q: agent fast failure classification retryable
+  expect: [ADR-agent-fast-failure-classification-retryable-within-6]
+- q: multi pr mission done when every mr url merges
+  expect: [ADR-a-multi-pr-mission-is-done-only-when-every-mr-url-merges]
+- q: rejected or failed run leaves executing state
+  expect: [ADR-a-rejected-or-failed-run-leaves-executing-reject-intent-fail]
+- q: supervised lane run always runs full factory workflow
+  expect: [ADR-a-supervised-lane-run-always-runs-the-full-factory-workflow]
+- q: argo workflows opt in kubernetes compute lane
+  expect: [ADR-argo-workflows-as-opt-in-k8s-compute-lane]
+- q: intent records only clarify owns promotion
+  expect: [ADR-402-intent-records-only-clarify-owns-promotion]
+- q: end of plan record check drafts proposal records
+  expect: [ADR-amendment-1-end-of-plan-record-check-adlc-drafts-adr-amendment-1]
+- q: gates park in git resume from slack thread
+  expect: [ADR-amendment-3-gates-park-in-git-and-resume-from-slack]
+- q: mission brief restored as lane carrying core format contract
+  expect: [ADR-amendment-2-mission-brief-restored-as-lane-carrying]
+- q: workspace file rename workspace yml first boot
+  expect: [ADR-amendment-2-workspace-file-rename-workspace-yml]
+- q: one lifecycle state machine bare label names parked state
+  expect: [ADR-amendment-2-one-lifecycle-state-machine-bare-labels]
+- q: run logs live only in the git run ref
+  expect: [ADR-amendment-1-run-logs-live-only-in-the-git-run-ref]
+- q: worktree isolation one run one worktree
+  expect: [ADR-one-run-one-worktree-isolation-model]
+- q: worktree resolves to main checkout never a worktree
+  expect: [ADR-git-worktree-in-adlc-cli-resolves-to-the-main-checkout-never]
+- q: two stage cdr promotion project memory store
+  expect: [ADR-two-stage-cdr-promotion-project-memory-docs-adlc-mem]
+- q: workspace centralized decision memory submodules stop tracking
+  expect: [ADR-workspace-centralized-decision-memory-submodules-stop-tracki]
+- q: team ai directives shared brain feeding all planes
+  expect: [ADR-team-ai-directives-as-shared-brain-feeding-all-planes-not-ju]
+- q: dashboard focused metrics cost slice cycle time pr turnovers
+  expect: [PDR-adlc-dashboard-focused-v1-metrics-cost-slice-cycle-time-pr-t]
+- q: slack style inline operator gate approvals audit receipts
+  expect: [PDR-adlc-dashboard-slack-style-inline-operator-gate-approvals-an]
+- q: derived documents records source of truth prd ad renderings
+  expect: [PDR-031-derived-documents-records-source-of-truth]

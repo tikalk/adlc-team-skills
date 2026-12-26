@@ -1211,6 +1211,124 @@ mc_parse_stale_after_days() {
   }'
 }
 
+# ---------------------------------------------------------------------------
+# Layer 5 policy extraction: x-adlc-policy clauses -> TSV + skip notes
+# ---------------------------------------------------------------------------
+# Emits one TSV line per mechanical clause:
+#   id<TAB>match(key=val|...)<TAB>action<TAB>reason<TAB>record
+# Judgment-heavy clauses (no match map, or prose `when:`) are appended to the
+# notes file and never compiled. Sorting/emission happen in the caller.
+
+mc_extract_policy_clauses() {
+  local src="$1"
+  local tsv_out="$2"
+  local notes_out="$3"
+  local rec_label="${4:-unknown}"
+  awk -v TSV_OUT="$tsv_out" -v NOTES_OUT="$notes_out" -v REC_LABEL="$rec_label" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function unquote(s) {
+      s = trim(s)
+      if (substr(s,1,1) == "\"" || substr(s,1,1) == "\x27") {
+        q = substr(s,1,1)
+        if (substr(s,length(s),1) == q) s = substr(s, 2, length(s)-2)
+      }
+      return s
+    }
+    function clean_id(s) { gsub(/[^A-Za-z0-9._-]/, "-", s); return s }
+    function parse_flow_match(fm) {
+      # Parse { k: v, ... } into known match fields appended to match_map.
+      # mawk-safe: no 3-arg match(), no gensub.
+      fm = trim(fm)
+      sub(/^\{[ \t]*/, "", fm)
+      sub(/[ \t]*\}$/, "", fm)
+      n = split(fm, parts, ",")
+      for (pi = 1; pi <= n; pi++) {
+        kv = trim(parts[pi])
+        cpos = index(kv, ":")
+        if (cpos == 0) continue
+        k = unquote(substr(kv, 1, cpos - 1))
+        v = unquote(substr(kv, cpos + 1))
+        if (k == "path_glob" || k == "command_glob" || k == "tool" || k == "attended") {
+          # \037 separator survives pipe characters inside values.
+          match_map = match_map (match_map == "" ? "" : "\037") k "=" v
+        }
+      }
+    }
+    function flush_clause() {
+      if (pending) {
+        if (cur_id != "" && match_map != "") {
+          printf "%s\t%s\t%s\t%s\t%s\t%s\n", cur_id, match_map, action, reason, rec_override, REC_LABEL >> TSV_OUT
+        } else if (cur_id != "") {
+          printf "%s\t%s\n", REC_LABEL, cur_id >> NOTES_OUT
+        } else if (action != "") {
+          # Unnamed judgment-heavy clause (e.g. bare `when:` prose).
+          printf "%s\tunnamed-prose-clause\n", REC_LABEL >> NOTES_OUT
+        }
+      }
+      pending = 0; cur_id = ""; match_map = ""; action = ""; reason = ""; rec_override = ""
+    }
+    BEGIN { in_fm = 0; in_pol = 0; pending = 0; in_match = 0 }
+    { sub(/\r$/, ""); if (NR == 1) sub(/^\xef\xbb\xbf/, "") }
+    NR == 1 && /^---[ \t]*$/ { in_fm = 1; next }
+    in_fm && /^(---|\.\.\.)[ \t]*$/ { flush_clause(); exit }
+    !in_fm { next }
+    {
+      line = $0
+      ind = 0
+      while (substr(line, ind+1, 1) == " ") ind++
+      rest = trim(line)
+      if (in_pol == 0) {
+        if (ind == 0 && rest ~ /^x-adlc-policy[ \t]*:([ \t]*\[[ \t]*\])?[ \t]*$/) {
+          in_pol = 1; pending = 0; in_match = 0
+        }
+        next
+      }
+      # Policy block active.
+      if (ind == 0 && rest != "") { flush_clause(); in_pol = 0; next }
+      if (rest == "") next
+      if (in_match) {
+        cpos = index(rest, ":")
+        k = (cpos > 0) ? unquote(substr(rest, 1, cpos - 1)) : ""
+        v = (cpos > 0) ? unquote(substr(rest, cpos + 1)) : ""
+        if (k == "path_glob" || k == "command_glob" || k == "tool" || k == "attended") {
+          match_map = match_map (match_map == "" ? "" : "\037") k "=" v
+          next
+        }
+        if (rest ~ /^-( |$)/ || ind <= mind) { in_match = 0 }
+        else next
+      }
+      if (rest ~ /^-( |$)/) {
+        flush_clause()
+        pending = 1
+        item = trim(substr(rest, 2))
+        if (index(item, "match:") == 1) {
+          fv = trim(substr(item, 7))
+          if (fv != "") parse_flow_match(fv)
+          else { in_match = 1; mind = 999 }
+        } else if (index(item, "id:") == 1) {
+          cur_id = clean_id(unquote(substr(item, 4)))
+        }
+        next
+      }
+      if (!pending) next
+      cpos = index(rest, ":")
+      if (cpos == 0) next
+      k = unquote(substr(rest, 1, cpos - 1))
+      v = trim(substr(rest, cpos + 1))
+      if (k == "id") cur_id = clean_id(unquote(v))
+      else if (k == "action") action = unquote(v)
+      else if (k == "reason") reason = unquote(v)
+      else if (k == "record") rec_override = unquote(v)
+      else if (k == "when") { } # prose clause: match_map stays empty -> skipped
+      else if (k == "match") {
+        if (v != "") parse_flow_match(v)
+        else { in_match = 1; mind = ind + 2 }
+      }
+    }
+    END { flush_clause() }
+  ' "$src"
+}
+
 mc_atomic_write() {
   local target="$1"
   local content_file="$2"

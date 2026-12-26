@@ -548,6 +548,130 @@ if ($directivesRoot) {
 }
 
 # ---------------------------------------------------------------------------
+# Layer 5 policy compilation: x-adlc-policy clauses -> policies/memory-guard.yml
+# (Contract 3: compiled only — never hand-edited; deterministic output.)
+# ---------------------------------------------------------------------------
+
+if ($Family -eq 'all' -and $bundleRoot) {
+    function Convert-PolicyFlowMatch {
+        param([string]$Flow, [System.Collections.Generic.List[string]]$Acc)
+        $body = $Flow.Trim()
+        if ($body.StartsWith('{')) { $body = $body.Substring(1) }
+        if ($body.EndsWith('}')) { $body = $body.Substring(0, $body.Length - 1) }
+        foreach ($pair in ($body -split ',')) {
+            $kv = $pair.Trim()
+            if (-not $kv) { continue }
+            $cpos = $kv.IndexOf(':')
+            if ($cpos -lt 1) { continue }
+            $k = $kv.Substring(0, $cpos).Trim().Trim('"').Trim("'")
+            $v = $kv.Substring($cpos + 1).Trim()
+            # Match bash unquote_scalar: strip ONE matched outer quote pair.
+            if ($v.Length -ge 2) {
+                $q0 = $v.Substring(0, 1)
+                if (($q0 -eq '"') -and $v.EndsWith('"')) { $v = $v.Substring(1, $v.Length - 2) }
+                elseif (($q0 -eq "'") -and $v.EndsWith("'")) { $v = $v.Substring(1, $v.Length - 2) }
+            }
+            if ($k -in @('path_glob', 'command_glob', 'tool', 'attended')) {
+                $Acc.Add("$k=$v")
+            }
+        }
+    }
+
+    function Format-PolicyClause {
+        param([string]$Id, [string[]]$Match, [string]$Action, [string]$Reason, [string]$Record)
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $lines.Add("  - id: $Id")
+        if ($Match.Count -gt 0) {
+            $lines.Add('    match:')
+            foreach ($m in $Match) {
+                $eq = $m.IndexOf('=')
+                $mk = $m.Substring(0, $eq)
+                $mv = $m.Substring($eq + 1)
+                if ($mk -eq 'attended') { $lines.Add("      ${mk}: $mv") }
+                else { $lines.Add("      ${mk}: `"$mv`"") }
+            }
+        }
+        $lines.Add("    action: $Action")
+        if ($Reason) { $lines.Add("    reason: `"$Reason`"") }
+        if ($Record) { $lines.Add("    record: $Record") }
+        return $lines
+    }
+
+    $clauseRows = [System.Collections.Generic.List[object]]::new()
+    $skipNotes = [System.Collections.Generic.List[string]]::new()
+
+    $carrierFams = @('adr', 'pdr', 'chdr', 'cdr')
+    foreach ($fam in $carrierFams) {
+        if (-not $familyStats.Contains($fam)) { continue }
+        foreach ($rec in $familyStats[$fam].Records) {
+            if ($rec.IsArchived) { continue }
+            $rawText = [System.IO.File]::ReadAllText($rec.FullPath, [System.Text.Encoding]::UTF8)
+            $parsed = ConvertFrom-OkfFrontmatter -Text $rawText
+            $fm = $parsed.Frontmatter
+            if (-not ($fm -is [System.Collections.IDictionary]) -or -not $fm.Contains('x-adlc-policy')) { continue }
+            $policies = $fm['x-adlc-policy']
+            if ($policies -is [string] -or -not ($policies -is [System.Collections.IEnumerable])) {
+                $policies = @($policies)
+            }
+            foreach ($clause in $policies) {
+                if (-not ($clause -is [System.Collections.IDictionary])) { continue }
+                $cid = ''
+                if ($clause.Contains('id')) { $cid = ([string]$clause['id']).Trim() }
+                if ($cid) { $cid = ($cid -replace '[^A-Za-z0-9._-]', '-') }
+                $matchFields = [System.Collections.Generic.List[string]]::new()
+                if ($clause.Contains('match')) {
+                    $mv = $clause['match']
+                    if ($mv -is [System.Collections.IDictionary]) {
+                        # Canonical emission order — lockstep with the bash twin.
+                        foreach ($mk in @('path_glob', 'command_glob', 'tool', 'attended')) {
+                            if ($mv.Contains($mk)) {
+                                $matchFields.Add("$mk=$([string]$mv[$mk])")
+                            }
+                        }
+                    } elseif ($mv -is [string] -and $mv.Trim()) {
+                        Convert-PolicyFlowMatch -Flow $mv -Acc $matchFields
+                    }
+                }
+                $action = if ($clause.Contains('action')) { ([string]$clause['action']).Trim() } else { '' }
+                $reason = if ($clause.Contains('reason')) { ([string]$clause['reason']).Trim() } else { '' }
+                $recOverride = if ($clause.Contains('record')) { ([string]$clause['record']).Trim() } else { '' }
+                if (-not $cid) {
+                    if ($action) { $skipNotes.Add("$fam/$([System.IO.Path]::GetFileName($rec.FullPath))`tunnamed-prose-clause") }
+                    continue
+                }
+                if ($matchFields.Count -eq 0) {
+                    $skipNotes.Add("$fam/$([System.IO.Path]::GetFileName($rec.FullPath))`t$cid")
+                    continue
+                }
+                $clauseRows.Add([pscustomobject]@{
+                    Id = $cid; Match = $matchFields.ToArray(); Action = $action; Reason = $reason
+                    Record = if ($recOverride) { $recOverride } else { "$fam/$([System.IO.Path]::GetFileName($rec.FullPath))" }
+                })
+            }
+        }
+    }
+
+    $pl = [System.Collections.Generic.List[string]]::new()
+    $pl.Add('# Compiled policy bundle — do not hand-edit (source of truth: x-adlc-policy frontmatter).')
+    $pl.Add('# Compiled by memory-index. mode lives in .hooks.json, never here (Contract 3).')
+    foreach ($note in $skipNotes) {
+        if ($note) { $pl.Add("# skipped (judgment-heavy, not mechanical): $note") }
+    }
+    $pl.Add('version: 1')
+    if ($clauseRows.Count -gt 0) {
+        $pl.Add('clauses:')
+        foreach ($row in ($clauseRows | Sort-Object -Property Id)) {
+            foreach ($line in (Format-PolicyClause -Id $row.Id -Match $row.Match -Action $row.Action -Reason $row.Reason -Record $row.Record)) {
+                $pl.Add([string]$line)
+            }
+        }
+    } else {
+        $pl.Add('clauses: []')
+    }
+    $planned[(Join-Path $bundleRoot 'policies/memory-guard.yml')] = ($pl -join "`n") + "`n"
+}
+
+# ---------------------------------------------------------------------------
 # Apply or --check planned outputs
 # ---------------------------------------------------------------------------
 

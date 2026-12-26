@@ -63,6 +63,32 @@ disable-model-invocation: true
 - **Behavior**:
   - Emits a single JSON object on stdout with `memory_root`, `layout` (`canonical|transition|legacy|none`), `org_cdrs`, `project_cdrs`, `adrs`, `pdrs`, `chdrs`, `evals`, and `pending_drafts` (`{adr, pdr, chdr, cdr, evals}`), skipping family index files in `.adlc/drafts/<family>/`.
 
+### 4. `memory-guard` — Layer 5 Pre-Tool-Use Policy Evaluator
+
+- **Bash**: `scripts/bash/memory-guard.sh`
+- **PowerShell**: `scripts/powershell/memory-guard.ps1`
+- **CLI contract**:
+  ```
+  memory-guard.{sh,ps1} --check [-Bundle <yml>] [-Audit <jsonl>]   (stdin: call JSON)
+  ```
+- **Behavior**:
+  - Reads one tool call (`{"tool":"write|edit|bash","path":"...","command":"...","attended":bool}`) from stdin, evaluates it against the compiled bundle `docs/memory/policies/memory-guard.yml` (produced by `memory-index`), and prints exactly one verdict line: `{"decision":"deny|allow|warn","reason":"...","record":"..."}`.
+  - Precedence across matching clauses: allow > warn > deny. Brace globs (`docs/memory/{adr,pdr}/**`) expand, never match literally. `**` crosses `/`, `*` and `?` do not.
+  - The CLI layer is authoritative for attendance: `ADLC_RUN_ID` set ⇒ unattended. Unattended infra failure (missing/corrupt bundle, guard crash) fails **closed** (deny, exit 1); attended fails **open** (warn + loud stderr, exit 0).
+  - Appends one audit entry per deny/warn/infra verdict to `.adlc/policy-audit.jsonl`.
+  - Exit codes: 0 allow/warn, 1 deny, 2 usage error. `mode` (`log-only|enforce`) lives in `.hooks.json`, never in the bundle.
+
+### 5. `memory-guard-replay` — Pre-Activation Trace Simulation
+
+- **Bash**: `scripts/bash/memory-guard-replay.sh`
+- **PowerShell**: `scripts/powershell/memory-guard-replay.ps1`
+- **CLI contract**:
+  ```
+  memory-guard-replay.{sh,ps1} --trace <calls.jsonl> --bundle <memory-guard.yml>   (-TracePath / -BundleFile in PowerShell)
+  ```
+- **Behavior**:
+  - Replays a recorded pre-tool-use call trace (JSONL) against a compiled bundle and reports, as a single line: `{"total":N,"would_deny":n,"denied":[{"index":i,"call":{...},"reason":"...","id":"..."}]}`. Malformed/blank trace lines are skipped (not counted).
+  - Sources the live guard's matcher (`memory-guard.sh` / `memory-guard.ps1 -SourceOnly`) so replay and live evaluation can never diverge. Use before flipping `.hooks.json` from `log-only` to `enforce`.
 ### 4. `memory-graph-sync` — Layer 4 Record Scanner + Deterministic Decision Overlay
 
 - **Bash**: `scripts/bash/memory-graph-sync.sh`

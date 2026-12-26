@@ -990,6 +990,72 @@ if [ -n "$DIRECTIVES_ROOT" ] && [ -d "$DIRECTIVES_ROOT/context_modules" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Layer 5 policy compilation: x-adlc-policy clauses -> policies/memory-guard.yml
+# (Contract 3: compiled only — never hand-edited; deterministic output.)
+# ---------------------------------------------------------------------------
+
+if [ "$FAMILY" = "all" ] && [ -n "$BUNDLE_ROOT" ]; then
+  POLICY_TMP="$TMP_WORK/policy_clauses.tsv"
+  : > "$POLICY_TMP"
+  POLICY_NOTES="$TMP_WORK/policy_notes.txt"
+  : > "$POLICY_NOTES"
+
+  for fam in adr pdr chdr cdr; do
+    recs_tsv="$TMP_WORK/recs_${fam}.tsv"
+    [ -s "$recs_tsv" ] || continue
+    # Scan each ACTIVE record file for x-adlc-policy ($13 = is_archived flag).
+    while IFS= read -r rel; do
+      [ -n "$rel" ] || continue
+      src="$BUNDLE_ROOT/$fam/$rel"
+      [ -f "$src" ] || continue
+      mc_extract_policy_clauses "$src" "$POLICY_TMP" "$POLICY_NOTES" "$fam/$(basename -- "$src")"
+    done < <(awk -F'\t' '$13 == 0 { print $5 }' "$recs_tsv")
+  done
+
+  POLICY_OUT="$TMP_WORK/memory-guard.yml"
+  : > "$POLICY_OUT"
+  printf '# Compiled policy bundle — do not hand-edit (source of truth: x-adlc-policy frontmatter).\n' >> "$POLICY_OUT"
+  printf '# Compiled by memory-index. mode lives in .hooks.json, never here (Contract 3).\n' >> "$POLICY_OUT"
+  while IFS= read -r note; do
+    [ -n "$note" ] || continue
+    printf '# skipped (judgment-heavy, not mechanical): %s\n' "$note" >> "$POLICY_OUT"
+  done < "$POLICY_NOTES"
+  printf 'version: 1\n' >> "$POLICY_OUT"
+  if [ -s "$POLICY_TMP" ]; then
+    printf 'clauses:\n' >> "$POLICY_OUT"
+    # Deterministic: clauses sorted by id. Field 5 = explicit record override,
+    # field 6 = default source attribution (written when field 5 empty).
+    # Emission happens in awk so empty fields are never collapsed by IFS.
+    LC_ALL=C sort -t $'\t' -k1,1 "$POLICY_TMP" | awk -F'\t' -v OUT="$POLICY_OUT" '
+      function jqesc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+      function emit(cid, cmap, cact, creason, crec) {
+        print "  - id: " cid >> OUT
+        print "    match:" >> OUT
+        n = split(cmap, fields, "\037")
+        for (i = 1; i <= n; i++) {
+          eq = index(fields[i], "=")
+          mk = substr(fields[i], 1, eq - 1)
+          mv = substr(fields[i], eq + 1)
+          if (mk == "attended") print "      " mk ": " mv >> OUT
+          else printf "      %s: \"%s\"\n", mk, jqesc(mv) >> OUT
+        }
+        print "    action: " cact >> OUT
+        if (creason != "") printf "    reason: \"%s\"\n", jqesc(creason) >> OUT
+        if (crec != "") print "    record: " crec >> OUT
+      }
+      {
+        crec = $5
+        if (crec == "") crec = $6
+        emit($1, $2, $3, $4, crec)
+      }
+    '
+  else
+    printf 'clauses: []\n' >> "$POLICY_OUT"
+  fi
+  _plan_file "$BUNDLE_ROOT/policies/memory-guard.yml" "$POLICY_OUT"
+fi
+
+# ---------------------------------------------------------------------------
 # Apply or --check planned outputs in deterministic sorted order
 # ---------------------------------------------------------------------------
 

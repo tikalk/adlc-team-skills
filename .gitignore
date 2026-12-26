@@ -55,3 +55,6 @@ __pycache__/
 # PromptFoo eval results (generated)
 evals/results/
 .adlc/drafts-archive/
+
+# Graphify per-repo graph caches (Layer 4): raw graph.json + wiki caches stay uncommitted
+.adlc/graphify-cache/

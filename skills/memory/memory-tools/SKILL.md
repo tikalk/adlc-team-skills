@@ -74,7 +74,7 @@ disable-model-invocation: true
     [--sync-graph] [--budget <bytes>] [--json] [query]
   ```
 - **Behavior**:
-  - Fuses three keyless streams via RRF (`k=60`) + authority weights (accepted ADR/CDR ×1.2, ChDR ×1.0, wiki ×0.8): stream 1 = `use_when` lines from `<sub-system>/index.md`, stream 2 = `docs/memory/graph/memory-graph.json` records filtered by `--repo`/`--path-prefix` (absent graph ⇒ empty stream, never an error), stream 3 = BM25 (`k1=1.5, b=0.75`) over the whole store.
+  - Fuses three keyless streams via RRF (`k=60`) + authority weights (decision records ADR/CDR/PDR ×1.2, ChDR ×1.0, wiki ×0.8): stream 1 = `use_when` lines from `<sub-system>/index.md`, stream 2 = `docs/memory/graph/memory-graph.json` records filtered by `--repo`/`--path-prefix` (absent graph ⇒ empty stream, never an error), stream 3 = two-field BM25 (`k1=1.5, b=0.75`) over the whole store — body field plus the record-id slug as a title field fused with `MC_S3_TITLE_BOOST` (default 2.0, spec §6.3.2 title boost), so slug-exact matches outrank longer shared-vocabulary bodies.
   - Packs coverage-first into a fenced brief (`<!-- adlc:untrusted-memory:start/end -->`): L0 `use_when` ≤256 B covering all matches → L1 prose ≤500 B → L2 whole bodies only when they fit entirely; omitted-pointer reserve at the end.
   - `--json` emits `{"matches":[{id, family, sub_system, score}...], "brief": "..."}` via `jq -n` (Bash) / `ConvertTo-Json` (PowerShell); default emits the fenced brief.
   - `--sync-graph` copies `graphify-out/` into `docs/memory/graph/` when present (Layer 4 fills the content later).
@@ -93,6 +93,21 @@ disable-model-invocation: true
   - Regenerates the gitignored `.adlc/handoff.md` from authoritative state only: `## Task` (branch + last commit subject), `## Touched Files` (git status porcelain, `.adlc/` excluded except `.adlc/drafts/`), `## Open Decisions` (touched `docs/memory/` files + pending drafts), `## HEAD` (full SHA), `## Links` (`[[record]]` pointers for touched memory records).
   - Never summarizes a prior handoff — every run is a full regeneration (prevents compaction error compounding, spec §6.3.3). Deterministic: no timestamps; identical state ⇒ byte-identical output.
   - Exits 2 outside a git work tree or without `--regen`.
+
+### 6. `memory-eval` — Retrieval Golden-Set Evaluation
+
+- **Bash**: `scripts/bash/memory-eval.sh`
+- **PowerShell**: `scripts/powershell/memory-eval.ps1`
+- **CLI contract**:
+  ```
+  memory-eval.{sh,ps1} --queries <golden.yml> [--cwd <dir>] [--k <n>]
+    [--threshold <0..1>] [--json] [--context <memory-context-path>]
+  ```
+- **Behavior**:
+  - Runs each labeled golden query through `memory-context --json` and scores recall@k per query (`expect` ids present in the top-k matches); prints a `query / expect / recall@k / hits` table plus a `recall@k >= <threshold> for <p>/<total> queries` summary line.
+  - Exit 1 when any recall@k falls below the threshold (default 0.5); exit 2 on invalid arguments or a missing queries file (relative `--queries` resolves against `--cwd` first).
+  - Golden set lives at `docs/memory/evals/retrieval-golden-set.yml` (`- q: "..."` + `expect: [ID, ...]` blocks); measures retrieval **before** tuning RRF weights or L0/L1/L2 budgets (spec §6.3.4).
+  - `--json` emits `{k, threshold, total, passing, queries: [{q, expect, hit_ids, recall}...]}`.
 
 ---
 

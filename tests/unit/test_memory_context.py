@@ -478,3 +478,38 @@ def test_sync_graph_copies_memory_graph(tmp_path, twin):
     dst = store / "docs/memory/graph"
     assert (dst / "graph.json").exists()
     assert (dst / "wiki/index.md").exists()
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_s3_slug_boost_lets_long_body_record_win(tmp_path, twin):
+    """BM25F-style slug boost: the S3 index builder repeats the record id at
+    the head of the indexed text, so a long-body PDR whose slug matches the
+    query outranks a short competitor sharing only body vocabulary (spec
+    §6.3.4 baseline fix — raw `bm25` subcommand stays untouched)."""
+    store = tmp_path / "project"
+    (store / "docs/memory").mkdir(parents=True)
+    (store / "docs/memory/index.md").write_text(
+        '---\nokf_version: "0.3"\ntitle: Memory\n---\n', encoding="utf-8")
+    adr_dir = store / "docs/memory/adr/core"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "ADR-short-note.md").write_text(
+        "---\nstatus: accepted\n---\n\n# ADR-short-note\n\nmetrics dashboard\n",
+        encoding="utf-8")
+    pdr_dir = store / "docs/memory/pdr/core"
+    pdr_dir.mkdir(parents=True)
+    padding = " ".join(["filler"] * 40) + " metrics dashboard once here"
+    (pdr_dir / "PDR-long-metrics-dashboard-spec.md").write_text(
+        f"---\nstatus: accepted\n---\n\n# PDR-long-metrics-dashboard-spec\n\n{padding}\n",
+        encoding="utf-8")
+    # filler records: keep corpus IDF positive for the query terms (a 2-doc
+    # corpus gives terms in both docs a negative IDF, masking the boost)
+    other_dir = store / "docs/memory/adr/other"
+    other_dir.mkdir(parents=True)
+    for i in range(10):
+        (other_dir / f"ADR-filler-{i:02d}.md").write_text(
+            f"---\nstatus: accepted\n---\n\n# ADR-filler-{i:02d}\n\nunrelated topic number {i}\n",
+            encoding="utf-8")
+    r = _run_twin(twin, "--cwd", str(store), "--json", "metrics dashboard spec")
+    assert r.returncode == 0, r.stderr
+    top1 = json.loads(r.stdout)["matches"][0]["id"]
+    assert top1 == "PDR-long-metrics-dashboard-spec", f"top1={top1}"

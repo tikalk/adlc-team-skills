@@ -16,6 +16,8 @@
 . (Join-Path $PSScriptRoot 'memory-core.ps1')
 
 $McRrfK = 60
+# BM25F-style title-field weight (eval-driven, spec §6.3.4):
+$McTitleBoost = 2.0
 $McL0Budget = 256
 $McL1Budget = 500
 $McFenceStart = '<!-- adlc:untrusted-memory:start -->'
@@ -133,7 +135,7 @@ function Invoke-McRrf {
             if (-not $id) { continue }
             $w = 0.8
             $lid = $id.ToLowerInvariant()
-            if ($lid.StartsWith('adr-') -or $lid.StartsWith('cdr-')) { $w = 1.2 }
+            if ($lid.StartsWith('adr-') -or $lid.StartsWith('cdr-') -or $lid.StartsWith('pdr-')) { $w = 1.2 }
             elseif ($lid.StartsWith('chdr-')) { $w = 1.0 }
             $contrib = (1.0 / ($k + $rank)) * $w
             if ($fused.Contains($id)) { $fused[$id] += $contrib } else { $fused[$id] = $contrib; $order.Add($id) }
@@ -235,10 +237,16 @@ function Read-McStream2 {
 }
 
 function Read-McStream3 {
-    # BM25 over the whole store (id<TAB>body index)
+    # Two-field BM25F (spec §6.3.2 title boost, eval-driven): field 1 = the
+    # flattened body, field 2 = the id slug scored on its own. Repeating the
+    # id inside the body index self-cancels (every doc carries its own slug),
+    # so the slug is a separate field fused with $McTitleBoost — slug-exact
+    # matches can then outrank longer shared-vocabulary bodies that win on
+    # BM25 length normalization alone (twin of mc_stream3 in bash).
     param([string]$MemRoot, [string]$Query, [string]$OutFile, [string]$IndexFile)
     if (-not $MemRoot) { return }
     $pairs = [System.Collections.Generic.List[string]]::new()
+    $titlePairs = [System.Collections.Generic.List[string]]::new()
     foreach ($fam in @('adr', 'pdr', 'chdr', 'cdr')) {
         $famDir = Join-Path $MemRoot $fam
         if (-not (Test-Path -LiteralPath $famDir -PathType Container)) { continue }
@@ -252,17 +260,43 @@ function Read-McStream3 {
             if ($skipNames.Contains($id)) { continue }
             $body = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8).Replace("`r`n", "`n")
             $pairs.Add("$id`t$body".Replace("`n", ' '))
+            $titlePairs.Add("$id`t$id")
         }
     }
     if ($pairs.Count -eq 0) { return }
     [System.IO.File]::WriteAllLines($IndexFile, $pairs)
+    $titleFile = "$IndexFile.title"
+    [System.IO.File]::WriteAllLines($titleFile, $titlePairs)
+    $bodyScores = Invoke-McBm25Capture -Query $Query -IndexFile $IndexFile
+    $titleScores = Invoke-McBm25Capture -Query $Query -IndexFile $titleFile
+    # Fuse: score = body + $McTitleBoost * title. Ties break by id (ordinal
+    # asc) so output is deterministic and emission-order independent.
+    $scored = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($ln in $bodyScores) {
+        if (-not $ln) { continue }
+        $parts = $ln -split "`t"
+        if ($parts.Count -lt 2) { continue }
+        $seen[$parts[0]] = $scored.Count
+        $scored.Add([pscustomobject]@{ id = $parts[0]; body = [double]$parts[1]; title = 0.0 })
+    }
+    foreach ($ln in $titleScores) {
+        if (-not $ln) { continue }
+        $parts = $ln -split "`t"
+        if ($parts.Count -lt 2) { continue }
+        if ($seen.ContainsKey($parts[0])) {
+            $scored[$seen[$parts[0]]].title = [double]$parts[1]
+        }
+    }
+    $ranked = $scored |
+        ForEach-Object { [pscustomobject]@{ id = $_.id; fused = $_.body + ($McTitleBoost * $_.title) } } |
+        Where-Object { $_.fused -gt 0 } |
+        Sort-Object -Property @{ Expression = { $_.fused }; Descending = $true }, @{ Expression = { $_.id } } -Stable
     $rank = 0
     $lines = [System.Collections.Generic.List[string]]::new()
-    foreach ($ln in (Invoke-McBm25Capture -Query $Query -IndexFile $IndexFile)) {
-        if (-not $ln) { continue }
+    foreach ($r in $ranked) {
         $rank++
-        $id = ($ln -split "`t")[0]
-        $lines.Add("$rank`t$id")
+        $lines.Add("$rank`t$($r.id)")
     }
     if ($lines.Count -gt 0) { [System.IO.File]::WriteAllLines($OutFile, $lines) }
 }

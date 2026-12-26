@@ -22,6 +22,9 @@ source "$_SCRIPT_DIR/memory-core.sh"
 MC_RRF_K=60
 MC_L0_BUDGET=256
 MC_L1_BUDGET=500
+# BM25F-style title-field weight: the record id slug is indexed as its own
+# field and fused into the stream-3 score (eval-driven, spec §6.3.4).
+MC_S3_TITLE_BOOST=2.0
 MC_FENCE_START='<!-- adlc:untrusted-memory:start -->'
 MC_FENCE_END='<!-- adlc:untrusted-memory:end -->'
 
@@ -29,9 +32,12 @@ MC_S1_INDEX="$(mktemp "${TMPDIR:-/tmp}/mc-s1-index.XXXXXX")"
 MC_S1_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-s1.XXXXXX")"
 MC_S2_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-s2.XXXXXX")"
 MC_S3_INDEX="$(mktemp "${TMPDIR:-/tmp}/mc-s3-index.XXXXXX")"
+MC_S3_TITLE_INDEX="$(mktemp "${TMPDIR:-/tmp}/mc-s3-title.XXXXXX")"
+MC_S3_BODY_SCORES="$(mktemp "${TMPDIR:-/tmp}/mc-s3-body.XXXXXX")"
+MC_S3_TITLE_SCORES="$(mktemp "${TMPDIR:-/tmp}/mc-s3-title-scores.XXXXXX")"
 MC_S3_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-s3.XXXXXX")"
 MC_FUSED_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-fused.XXXXXX")"
-trap 'rm -f "$MC_S1_INDEX" "$MC_S1_FILE" "$MC_S2_FILE" "$MC_S3_INDEX" "$MC_S3_FILE" "$MC_FUSED_FILE"' EXIT
+trap 'rm -f "$MC_S1_INDEX" "$MC_S1_FILE" "$MC_S2_FILE" "$MC_S3_INDEX" "$MC_S3_TITLE_INDEX" "$MC_S3_BODY_SCORES" "$MC_S3_TITLE_SCORES" "$MC_S3_FILE" "$MC_FUSED_FILE"' EXIT
 
 # ---------------------------------------------------------------------------
 # Task 1 — mc_bm25: BM25 (k1=1.5, b=0.75) over a prebuilt id<TAB>text TSV.
@@ -130,25 +136,19 @@ mc_bm25() {
 # ---------------------------------------------------------------------------
 mc_rrf() {
   local s1="$1" s2="$2" s3="${3:-}"
+  # Emit score<TAB>seq<TAB>id, then sort deterministically (score desc,
+  # first-seen asc) with LC_ALL=C so ties never shuffle. No awk-side sort.
   awk -v k="$MC_RRF_K" -v s1="$s1" -v s2="$s2" -v s3="$s3" '
-    function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
-    function rtrim(s) { sub(/[ \t]+$/, "", s); return s }
-    function trim(s)  { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function weight(id) {
-      if (tolower(id) ~ /^adr-/ || tolower(id) ~ /^cdr-/) return 1.2
+      if (tolower(id) ~ /^adr-/ || tolower(id) ~ /^cdr-/ || tolower(id) ~ /^pdr-/) return 1.2
       if (tolower(id) ~ /^chdr-/) return 1.0
       return 0.8  # wiki and everything else
     }
-    # fused[id]: accumulate; best[id] keeps max contribution
     function add(id, rank,    contrib) {
-      if (rank <= 0) return
+      if (rank <= 0 || id == "") return
       contrib = 1.0 / (k + rank) * weight(id)
+      if (!(id in fused)) { order[++M] = id; fused[id] = 0 }
       fused[id] += contrib
-      if (!(id in seen)) { seen[id] = 1; order[++M] = id }
-    }
-    BEGIN { nstreams = 3 }
-    {
-      # read one stream file line by line via getline loop
     }
     function read_stream(path) {
       if (path == "" || path == "/dev/null") return
@@ -165,29 +165,13 @@ mc_rrf() {
     }
     END {
       read_stream(s1); read_stream(s2); read_stream(s3)
-      # emit descending by fused score, ties by first-seen order (stable)
       for (m = 1; m <= M; m++) {
         id = order[m]
-        pos = m
-        for (i = m - 1; i >= 1; i--) {
-          if (fscore[order[i]] + 0 > fused[id] + 0) { pos = i + 1; break }
-          if (fscore[order[i]] + 0 == fused[id] + 0) { pos = i + 1; break }
-          order[i + 1] = order[i]
-          fscore[order[i + 1]] = fscore[order[i]]
-          pos = i
-        }
-        if (pos != m) {
-          tmp = order[m]
-          for (i = m; i > pos; i--) { order[i] = order[i - 1] }
-          order[pos] = tmp
-          fscore[order[pos]] = fused[tmp]
-        } else {
-          fscore[id] = fused[id]
-        }
+        printf "%.6f\t%06d\t%s\n", fused[id], m, id
       }
-      for (i = 1; i <= M; i++) printf "%s\t%.6f\n", order[i], fscore[order[i]]
     }
-  ' /dev/null
+  ' /dev/null | LC_ALL=C sort -t "$(printf '\t')" -k1,1gr -k2,2n \
+  | awk -F'\t' '{ printf "%s\t%s\n", $3, $1 }'
 }
 
 # ---------------------------------------------------------------------------
@@ -259,10 +243,9 @@ mc_stream2() {
 # ---------------------------------------------------------------------------
 mc_stream3() {
   local mem_root="$1" query="$2"
-  : > "$MC_S3_INDEX"
-  : > "$MC_S3_FILE"
+  : > "$MC_S3_INDEX"; : > "$MC_S3_TITLE_INDEX"; : > "$MC_S3_FILE"
   [ -d "$mem_root" ] || return 0
-  local f id fam
+  local f id
   while IFS= read -r -d '' f; do
     id="$(basename -- "$f")"
     id="${id%.md}"
@@ -270,13 +253,45 @@ mc_stream3() {
     case "$id" in
       adr|pdr|chdr|cdr|index|log|MEMORY|memory|migration|README|readme) continue ;;
     esac
-    # flatten the body to one line so the TSV index stays line-per-record
+    # Two-field BM25F index (spec §6.3.2 title boost, eval-driven): field 1 =
+    # the flattened body, field 2 = the id slug scored on its own. Repeating
+    # the id inside the body index self-cancels (every doc carries its own
+    # slug), so the slug is a separate field fused with MC_S3_TITLE_BOOST —
+    # slug-exact matches can then outrank longer shared-vocabulary bodies
+    # that win on BM25 length normalization alone.
     printf '%s\t' "$id"
     tr '\n\r' '  ' < "$f"
     printf '\n'
-  done > "$MC_S3_INDEX" < <(find "$mem_root/adr" "$mem_root/pdr" "$mem_root/chdr" "$mem_root/cdr" -type f -name '*.md' -print0 2>/dev/null)
+    printf '%s\t%s\n' "$id" "$id" >&3
+  done > "$MC_S3_INDEX" 3> "$MC_S3_TITLE_INDEX"        < <(find "$mem_root/adr" "$mem_root/pdr" "$mem_root/chdr" "$mem_root/cdr" -type f -name '*.md' -print0 2>/dev/null)
   if [ -s "$MC_S3_INDEX" ]; then
-    mc_bm25 "$query" "$MC_S3_INDEX" | awk -F'\t' '{ print NR "\t" $1 }' > "$MC_S3_FILE"
+    : > "$MC_S3_BODY_SCORES"; : > "$MC_S3_TITLE_SCORES"
+    mc_bm25 "$query" "$MC_S3_INDEX" > "$MC_S3_BODY_SCORES" || true
+    mc_bm25 "$query" "$MC_S3_TITLE_INDEX" > "$MC_S3_TITLE_SCORES" || true
+    # Fuse: score = body + MC_S3_TITLE_BOOST * title. Ties break by id (asc,
+    # LC_ALL=C) so output is deterministic and emission-order independent.
+    awk -v wt="$MC_S3_TITLE_BOOST" -v bf="$MC_S3_BODY_SCORES" -v tf="$MC_S3_TITLE_SCORES" '
+      function read_scores(path, is_title,   line, pos, id, s) {
+        if (path == "" || path == "/dev/null") return
+        while ((getline line < path) > 0) {
+          sub(/\r$/, "", line)
+          if (line == "") continue
+          pos = index(line, "\t"); if (pos == 0) continue
+          id = substr(line, 1, pos - 1); s = substr(line, pos + 1) + 0
+          if (!(id in seen)) { order[++M] = id; seen[id] = 1; bs[id] = 0; ts[id] = 0 }
+          if (is_title) ts[id] += s; else bs[id] += s
+        }
+        close(path)
+      }
+      END {
+        read_scores(bf, 0); read_scores(tf, 1)
+        for (m = 1; m <= M; m++) {
+          id = order[m]
+          f = bs[id] + wt * ts[id]
+          if (f > 0) printf "%s\t%.6f\n", id, f
+        }
+      }
+    ' /dev/null | LC_ALL=C sort -t "$(printf '\t')" -k2,2gr -k1,1     | awk -F'\t' '{ print NR "\t" $1 }' > "$MC_S3_FILE"
   fi
   return 0
 }

@@ -96,10 +96,28 @@ $passing = 0
 $results = [System.Collections.Generic.List[object]]::new()
 $ctxScript = $Context
 
+# Enumerate the store's record slugs once, so golden expectations that name
+# records which do not exist at all get an explicit warning instead of a
+# silent recall 0 (legacy-slug drift guard; cf. docs/memory/MIGRATION.md).
+$storeIds = @()
+$memDir = Join-Path $resolvedCwd "docs/memory"
+if (Test-Path $memDir) {
+    $storeIds = @(Get-ChildItem -Path $memDir -Recurse -Filter "*.md" -File |
+        Where-Object { $_.FullName -notmatch '\\evals\\' -and $_.Name -ne 'index.md' } |
+        ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) } |
+        Sort-Object -Unique)
+}
+
 foreach ($block in $blocks) {
     $q = $block.q
     if (-not $q) { continue }
     $total++
+    $expected = @($block.expect | Where-Object { $_ })
+    foreach ($cid in $expected) {
+        if ($storeIds -notcontains $cid) {
+            [Console]::Error.WriteLine("warning: expected ID '$cid' not in store — golden label references a missing record (rename? removal?); retrieval can never match it")
+        }
+    }
     $ctxOut = & pwsh -NoProfile -File $ctxScript --cwd $resolvedCwd --json $q 2>$null
     $ctxText = ($ctxOut -join "`n")
     $hitIds = @()

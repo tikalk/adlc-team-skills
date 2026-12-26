@@ -9,7 +9,8 @@
 # label in the same call, re-reads the labels and fails unless exactly the
 # target remains. It never touches `resume` (the gate runtime owns it).
 #
-# Usage: set-lifecycle.ps1 --to <state> [--issue <group>/<project>#<iid>]
+# Usage: set-lifecycle.ps1 --to <state> [--from <state>] [--issue <group>/<project>#<iid>]
+#   --from: see the bash twin.
 #   states: intent spec-gated executing parked validation done cancelled
 #   --issue defaults to the run's issue (ADLC_ISSUE_REF, else the lane's
 #   WORKFLOW_INPUTS.issue_ref through run-context.ps1).
@@ -38,16 +39,18 @@ function json([string]$Script, [string[]]$JArgs = @()) {
 
 $States = @('intent', 'spec-gated', 'executing', 'parked', 'validation', 'done', 'cancelled')
 
-$issue = ''; $to = ''
+$issue = ''; $to = ''; $from = ''
 for ($i = 0; $i -lt $args.Count; $i++) {
     switch -Regex ($args[$i]) {
         '^--issue$' { $i++; if ($i -ge $args.Count) { Die 'missing --issue value' }; $issue = [string]$args[$i]; continue }
         '^--to$'    { $i++; if ($i -ge $args.Count) { Die 'missing --to value' }; $to = [string]$args[$i]; continue }
+        '^--from$'  { $i++; if ($i -ge $args.Count) { Die 'missing --from value' }; $from = [string]$args[$i]; continue }
         default     { Die "unknown argument '$($args[$i])'" }
     }
 }
 if (-not $to) { Die '--to <state> is required' }
 if ($States -cnotcontains $to) { Die "--to must be one of: $($States -join ' ')" }
+if ($from -and $States -cnotcontains $from) { Die "--from must be one of: $($States -join ' ')" }
 if (-not $issue) {
     if (-not $env:ADLC_ISSUE_REF) { . (Join-Path $PSScriptRoot 'run-context.ps1') }
     $issue = [string]$env:ADLC_ISSUE_REF
@@ -122,6 +125,17 @@ if ($others.Count -eq 0 -and $hasTarget) {
 }
 
 $othersCsv = $others -join ','
+if ($from -and $othersCsv -cne $from) {
+    if ($others -ccontains $from) {
+        [Console]::Error.WriteLine("set-lifecycle: FAIL — $issue carries '$othersCsv', not '$from' alone, so it was not moved")
+        Remove-ErrFile
+        exit 1
+    }
+    $shownOthers = if ($othersCsv) { $othersCsv } else { 'none' }
+    Write-Output "set-lifecycle: OK — $issue is not on '$from' (lifecycle: $shownOthers), left as is"
+    Remove-ErrFile
+    exit 0
+}
 if ($provider -eq 'gitlab') {
     # One call: add the target and remove every other lifecycle label.
     $body = json 'const [a, r] = process.argv.slice(1); const o = {add_labels: a}; if (r) o.remove_labels = r; console.log(JSON.stringify(o))' @($to, $othersCsv)

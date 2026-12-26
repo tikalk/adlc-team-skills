@@ -60,7 +60,9 @@ _mg_record_json() {
       return s
     }
     function jesc(s) {
-      gsub(/\\/, "\\\\", s)
+      # NB: gsub replacement "\\x" collapses escapes in this awk build.
+      # Use the ampersand form to double every backslash (see fix below).
+      gsub(/\\/, "\\\\&", s)
       gsub(/"/, "\\\"", s)
       gsub(/\t/, "\\t", s)
       gsub(/\r/, "\\r", s)
@@ -164,8 +166,14 @@ _mg_record_json() {
       } else if (fm_list_key != "") {
         fm_list_key = ""
       }
-      # body: collect backticked refs as symbols (odd segments are inside backticks)
-      n = split(line, bt, "`")
+      # body: collect backticked refs as symbols (odd segments are inside
+      # backticks). An escaped backtick (\`) is literal text, not a delimiter:
+      # temporarily mask it before splitting.
+      masked = line
+      while (match(masked, /\\`/)) {
+        masked = substr(masked, 1, RSTART - 1) "\001" substr(masked, RSTART + 2)
+      }
+      n = split(masked, bt, "`")
       for (i = 2; i <= n; i += 2) add_sym(bt[i])
       # body: collect [[wikilink]] targets as symbols
       rest = line

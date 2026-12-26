@@ -377,7 +377,8 @@ _mg_audit_append() {
     --argjson un "$unattended" --arg call "$call" --arg stage "$stage" \
     '{ts:$ts, decision:$d, reason:$r, record:$rec, unattended:($un == 1), call:($call | fromjson? // {}),
       stage:$stage}' >> "$audit" 2>/dev/null \
-    || printf '{"ts":"%s","decision":"%s","stage":"audit-write-failed"}\n' "$ts" "$decision" >> "$audit"
+    || jq -nc --arg ts "$ts" --arg d "$decision" \
+      '{ts:$ts, decision:$d, stage:"audit-write-failed"}' >> "$audit"
 }
 
 # CLI entry (Task 3 wires --check; sourcable for tests until then)

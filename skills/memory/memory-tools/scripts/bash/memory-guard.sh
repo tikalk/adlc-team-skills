@@ -408,7 +408,16 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     exit 2
   fi
   if [ -z "$BUNDLE_ARG" ]; then
-    BUNDLE_ARG="$PWD/docs/memory/policies/memory-guard.yml"
+    # Resolve the bundle from the detected memory root (canonical
+    # docs/memory → transition docs/adlc/memory → legacy .adlc/memory),
+    # not a hardcoded path — the root location is a layout-ADR decision.
+    _mem_root="$(mc_resolve_memory_root "$PWD" | head -1)"
+    _mem_root="${_mem_root%%$'\t'*}"
+    if [ -n "$_mem_root" ] && [ -f "$_mem_root/policies/memory-guard.yml" ]; then
+      BUNDLE_ARG="$_mem_root/policies/memory-guard.yml"
+    else
+      BUNDLE_ARG="$PWD/docs/memory/policies/memory-guard.yml"
+    fi
   fi
   if [ -z "$AUDIT_ARG" ]; then
     AUDIT_ARG="$PWD/.adlc/policy-audit.jsonl"

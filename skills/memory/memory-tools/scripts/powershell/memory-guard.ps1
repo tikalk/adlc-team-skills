@@ -342,7 +342,17 @@ if (-not $SourceOnly) {
         [Console]::Error.WriteLine('usage: memory-guard.ps1 -Check [-Bundle <yml>] [-Audit <jsonl>] (stdin: call JSON)')
         exit 2
     }
-    if (-not $Bundle) { $Bundle = (Join-Path (Get-Location) 'docs/memory/policies/memory-guard.yml') }
+    if (-not $Bundle) {
+        # Resolve the bundle from the detected memory root (canonical
+        # docs/memory → transition docs/adlc/memory → legacy .adlc/memory),
+        # parity with memory-guard.sh's resolver-based default.
+        $memRoot = $null
+        foreach ($cand in @('docs/memory', 'docs/adlc/memory', '.adlc/memory')) {
+            $p = Join-Path (Get-Location) (Join-Path $cand 'policies/memory-guard.yml')
+            if (Test-Path $p) { $memRoot = $p; break }
+        }
+        if ($memRoot) { $Bundle = $memRoot } else { $Bundle = (Join-Path (Get-Location) 'docs/memory/policies/memory-guard.yml') }
+    }
     if (-not $Audit) { $Audit = (Join-Path (Get-Location) '.adlc/policy-audit.jsonl') }
     Invoke-MgCheck -BundlePath $Bundle -AuditPath $Audit
 }

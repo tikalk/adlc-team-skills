@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The PDR index generator writes the `File` column** (adlc-workspace#464). `generate_pdr_index`
+  (`pdr-lib.sh`) and `Generate-PdrIndex` (`pdr-lib.ps1`) wrote 7 columns while the published
+  `pdr.md` has 8, so every planning run that regenerated the indexes rewrote the whole list and
+  dropped the link from each row. Each row now ends with `[<file>.md](<file>.md)`, as in the ADR
+  index. Regenerating an unchanged tree gives no difference, and adding one record changes only its
+  row. Tests: `tests/unit/test_pdr_index_file_column.py` (the PowerShell twin is pinned by text only).
+
 - **`workspace.sh --link` no longer refuses a child checked out at another commit**
   (adlc-workspace#351). The review of a workspace child's MR/PR runs `adlc-cli workspace sync-mr`,
   which moves the child to the MR head; the clean-tree check then counted that unstaged gitlink as a

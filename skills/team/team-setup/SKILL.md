@@ -172,7 +172,7 @@ never leave a wholesale `.adlc/` ignore in place (it would hide the tracked
 2. Also verify the agent-install surface rules are ignored (`.agents/`,
    `.opencode/`, `.claude/`, `.cursor/`, `.codex/`, `.gemini/`, `.qwen/`,
    `.devin/`, `.tabnine/`, `skills-lock.json`, `.skills.json`,
-   `.events.json`, `.pytest_cache/`, `.ruff_cache/`). Note that `.mcp.json`
+   `.hooks.json`, `.pytest_cache/`, `.ruff_cache/`). Note that `.mcp.json`
    is deliberately **not** in this list: it is committed project source —
    human-edited, never generated — so a `.gitignore` entry for it is a defect
    to report, not a missing rule to add; its guardrail is variable *names*

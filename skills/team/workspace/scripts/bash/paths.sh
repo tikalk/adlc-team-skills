@@ -40,6 +40,9 @@ GITIGNORE_RULES_ALLOWLIST=(
   ".skills.json"
   # .mcp.json is deliberately ABSENT: it is committed project source (human-edited,
   # never generated), so it must not be gitignored. Only the agent dirs above are derived.
+  ".hooks.json"
+  # .events.json is the pre-adlc-cli#112 name of the same manifest — older
+  # installs may still carry it; ignore it until v3 removes the alias.
   ".events.json"
   ".pytest_cache/"
   ".ruff_cache/"

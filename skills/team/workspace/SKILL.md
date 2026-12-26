@@ -186,7 +186,7 @@ skills-lock.json
 .skills.json
 # .mcp.json is deliberately ABSENT: it is committed project source
 # (human-edited, never generated), not a derived artifact.
-.events.json
+.hooks.json
 .pytest_cache/
 .ruff_cache/
 

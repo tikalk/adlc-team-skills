@@ -10,13 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **factory-orchestrator session-start notice** (adlc-workspace#305, record #303). The skill owns a
-  `session_start` handler (`scripts/bash/notice.sh` + `.ps1` twin, `.events.json`) that tells the
+  `session_start` handler (`scripts/bash/notice.sh` + `.ps1` twin, declared in `.hooks.json`) that tells the
   agent the factory front door exists. It prints only in a factory-wired repo
   (`.adlc/issues-provider.yml` in the repo or its workspace root) and never when `ADLC_RUN_ID` is set.
   `ADLC_ORCHESTRATOR_MODE`: unset/`auto` (default) invokes the skill for factory work, never for
   plain questions; `suggest` suggests it once; `off` is silent. Script test
   `tests/unit/test_factory_orchestrator_notice.py`; eval criterion EVAL-FACTORY-024
   (factory work invokes the skill; a plain question does not).
+
+- **The two-sided report posts its advisory comment** (adlc-workspace#393). `two-sided-report.yml`
+  only printed to the job log. It now creates one comment per PR, marked
+  `factory-review:two-sided-report`, and updates it on later runs. The job's only write scope is
+  `pull-requests: write`. Fork PRs and read-only tokens are skipped with a line in the log, and
+  runs started by a comment never post, because they check out the default branch.
 
 - **Layered review policy for workspace code repos** (adlc-workspace#345). New
   `factory-review/scripts/bash/resolve-review-policy.sh` (+ `.ps1` twin, one embedded node script)
@@ -41,6 +47,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.github/workflows/two-sided-report.yml` posts one consolidated comment per policy PR
   (one-comment rule).
 
+### Changed
+
+- **The hook manifest is `.hooks.json`** (adlc-cli#112 canonical name). The repo's
+  `.events.json` (top-level `events`) is renamed to `.hooks.json` (top-level `hooks`) — the
+  same file and entries, including the new `factory-orchestrator` session-start handler.
+  adlc-cli reads both and `.hooks.json` wins; a legacy `.events.json` keeps working as a
+  deprecated alias until v3, so installed projects are unaffected. Docs naming the manifest
+  (`README`, `CONTRIBUTING`, `docs/event-hook-contract.md`, `docs/spec-kit-integration.md`,
+  the team SKILL.mds) and the workspace gitignore-list scripts now say `.hooks.json`;
+  the manifest tests pin the new path.
+
 ### Fixed
 
 - **`workspace.sh --link` no longer refuses a child checked out at another commit**
@@ -51,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files still stop `--link`.
 
 - **`team-setup` no longer commits a machine-local path** (adlc-workspace#262, mirror of #76). `team_ai_directives` is always a path relative to the project root in `.adlc/init-options.json`, so the committed file works on every clone. `--wire` (bash and PowerShell) rejects a directives folder outside the project; use `--scaffold` or clone into the project. Readers (bash and PowerShell) resolve `TEAM_AI_DIRECTIVES` > the file's value > `<root>/team-ai-directives` (team-boot has no default). The injected `AGENTS.md` section names no machine path. Existing absolute values keep working.
+
+- **A run-end reconcile for the `executing` to `validation` edge** (adlc-workspace#254, with #248; reviews of PR 231). New `factory-runbook/scripts/bash/settle-run.sh` (+ PowerShell twin) decides edge 8 once, at the end of a run, from the agent's result, the checks' result (`--checks passed|failed|none`, required) and the open code MR/PR; it decides the label and posts one note about it. A failed run or failed checks take edge 12 (`executing` to `spec-gated`, with a `factory-run:ended` note), only while the issue is still `executing`. `post-completion.sh` is unchanged and still writes records only. `set-lifecycle.sh` gains `--from <state>` (move only from that state). **Nothing calls `settle-run.sh` yet:** each runner (lane workflow, `adlc-cli run`, CI, local mission) must call it after the run and its checks, and until then the existing step 3 in `factory-mission` still moves the label, before the checks, so the `--checks failed` guard only holds an issue back once that step is removed. It does not see code on another host than the issue.
 
 - **`commit-step.ps1` enforces its path allowlist case-sensitively** (adlc-team-skills#157, X2). The PowerShell twin used `-like`/`-eq`, which are case-insensitive, so `.adlc/Drafts/PDR/x.md` or `Docs/ADLC/Product/PRD.md` was staged and committed where the bash twin's `case` refuses it. The allowlist and run-state guard now use `-clike`/`-ceq`, matching the bash twin on every platform. Pinned by `test_commit_step_allowlist_is_case_sensitive` in `tests/unit/test_intent_run_helpers_pwsh.py`.
 

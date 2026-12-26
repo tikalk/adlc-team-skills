@@ -66,7 +66,7 @@ project-root/
 │   │   └── speckit-events.ts          ← agent-context refresh (spec-kit)
 │   └── skills/                        ← spec-kit skills (none from preinstalled extensions)
 ├── .specify/                          ← spec-kit config, extensions, presets, scripts
-├── .events.json                       ← adlc event manifest
+├── .hooks.json                        ← adlc event manifest
 ├── opencode.json                      ← spec-kit plugin registration (auto-discovery still works)
 ├── AGENTS.md                          ← managed by both via separate marker sections:
 │   <!-- TEAM_AI_DIRECTIVES START -->  ← adlc team context
@@ -127,7 +127,7 @@ rm -rf .opencode/skills/team-boot .opencode/skills/team-discover .opencode/skill
 ```
 
 **`team-boot` does not fire at session start.**
-Verify `.events.json` exists at the project root and that
+Verify `.hooks.json` exists at the project root and that
 `.opencode/plugin/adlc-skills-events.ts` is present. Re-run
 `npx adlc-cli skill add tikalk/adlc-team-skills -a opencode` if either is
 missing.

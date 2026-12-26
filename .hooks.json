@@ -1,5 +1,5 @@
 {
-  "events": {
+  "hooks": {
     "session_start": [
       {
         "skill": "team-boot",

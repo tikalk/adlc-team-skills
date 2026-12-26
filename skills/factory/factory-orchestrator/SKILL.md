@@ -30,7 +30,7 @@ It keeps work in motion until it is actually closed: nothing else in the factory
 
 ### Session-start notice
 
-The skill owns a `session_start` notice (`scripts/bash/notice.sh`, `scripts/powershell/notice.ps1`, declared in `.events.json`). It prints only in a factory-wired repo (`.adlc/issues-provider.yml` in the repo or its workspace root, the nearest ancestor with `.gitmodules`), and never in unattended factory runs (`ADLC_RUN_ID` set). `ADLC_ORCHESTRATOR_MODE` sets its behaviour:
+The skill owns a `session_start` notice (`scripts/bash/notice.sh`, `scripts/powershell/notice.ps1`, declared in `.hooks.json`). It prints only in a factory-wired repo (`.adlc/issues-provider.yml` in the repo or its workspace root, the nearest ancestor with `.gitmodules`), and never in unattended factory runs (`ADLC_RUN_ID` set). `ADLC_ORCHESTRATOR_MODE` sets its behaviour:
 
 - unset or `auto` (default): for factory work the assistant invokes this skill itself and says so in one line; plain questions and chat are answered directly.
 - `suggest`: the assistant suggests the skill once.

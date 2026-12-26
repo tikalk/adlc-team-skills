@@ -150,3 +150,28 @@ def test_operation_9_names_the_command():
     text = TRACKER.read_text(encoding="utf-8")
     op9 = text[text.index("### Operation 9"):text.index("### Operation 10")]
     assert "scripts/bash/set-lifecycle.sh --issue <group>/<project>#<iid> --to <state>" in op9
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+@pytest.mark.parametrize("current", ["done", "parked", "spec-gated", None])
+def test_from_leaves_an_issue_on_another_state(cmd, tmp_path, current):
+    """`--from executing` must never pull a finished or parked issue to `validation`."""
+    before = ["Backlog"] + ([current] if current else [])
+    r, labels = run(cmd, tmp_path, before, "--issue", ISSUE, "--from", "executing", "--to", "validation")
+    assert r.returncode == 0, r.stderr
+    assert "left as is" in r.stdout and labels == before
+    assert calls(tmp_path, "PUT") == []
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_from_reports_a_stray_pair_instead_of_leaving_it_silently(cmd, tmp_path):
+    r, labels = run(cmd, tmp_path, ["intent", "executing"], "--issue", ISSUE, "--from", "executing", "--to", "validation")
+    assert r.returncode == 1 and "not moved" in r.stderr
+    assert labels == ["intent", "executing"]
+
+
+@pytest.mark.parametrize("cmd", TWINS)
+def test_from_must_be_a_lifecycle_state(cmd, tmp_path):
+    r, labels = run(cmd, tmp_path, ["executing"], "--issue", ISSUE, "--from", "maybe", "--to", "validation")
+    assert r.returncode == 2 and "--from must be one of" in r.stderr
+    assert labels == ["executing"]

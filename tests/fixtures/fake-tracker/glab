@@ -3,7 +3,8 @@
 # The `gh` file next to this one runs it as a fake `gh api` (FAKE_GH=1): the
 # same state, but comments are listed oldest first, as GitHub lists them.
 # State lives in $FAKE_TRACKER_DIR: notes.json (MR or issue notes, newest
-# first), labels.json (issue labels), calls.log (one line per call).
+# first), labels.json (issue labels), mrs.json (the issue's related MRs, or the
+# branch's pulls), calls.log (one line per call).
 # Knobs: FAKE_DROP=1 accept posts but never store them (the silent-loss case);
 # FAKE_REFUSE=1 refuse posts; FAKE_READ_FAIL=1 fail every GET;
 # FAKE_READ_FAIL_AFTER_POST=1 fail every GET once something was posted;
@@ -43,6 +44,7 @@ if [ "$method" = GET ]; then
         else if (all !== "1") console.log(JSON.stringify(a.slice(0, n)));
         else { let out = ""; for (let i = 0; i === 0 || i < a.length; i += n) out += JSON.stringify(a.slice(i, i + n)); console.log(out); }
       ' "$d/notes.json" "$paginate" ;;
+    */related_merge_requests*|*/pulls\?*) cat "$d/mrs.json" 2>/dev/null || echo '[]' ;;
     */issues/[0-9]*) node -e 'console.log(JSON.stringify({labels: JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))}))' "$d/labels.json" ;;
     *) echo '{}' ;;
   esac
@@ -51,13 +53,20 @@ fi
 [ "${FAKE_REFUSE:-0}" = 1 ] && { echo "fake glab: 403" >&2; exit 1; }
 body=""; [ "$input" = 1 ] && body="$(cat)"
 case "$path" in
+  */issues/[0-9]*/labels*)  # GitHub: POST adds, DELETE .../labels/<name> removes
+    node -e '
+      const fs = require("fs"); const [f, method, path, raw] = process.argv.slice(1);
+      let l = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (method === "DELETE") { if (process.env.FAKE_IGNORE_REMOVE !== "1") l = l.filter(x => x !== path.split("/").pop()); }
+      else for (const a of JSON.parse(raw).labels) if (!l.includes(a)) l.push(a);
+      fs.writeFileSync(f, JSON.stringify(l)); console.log("[]");' "$d/labels.json" "$method" "$path" "$body" ;;
   */discussions|*/notes|*/comments)
     [ "${FAKE_DROP:-0}" = 1 ] && { echo '{}'; exit 0; }
     node -e '
       const fs = require("fs"); const [f, raw] = process.argv.slice(1);
       const notes = JSON.parse(fs.readFileSync(f, "utf8"));
       const b = JSON.parse(raw).body;
-      notes.unshift({id: 1000 + notes.length, body: b});
+      notes.unshift({id: 1000 + notes.length, body: b, created_at: new Date().toISOString()});
       fs.writeFileSync(f, JSON.stringify(notes));
       console.log("{}");' "$d/notes.json" "$body" ;;
   */issues/[0-9]*)

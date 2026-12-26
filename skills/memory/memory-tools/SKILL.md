@@ -89,6 +89,33 @@ disable-model-invocation: true
 - **Behavior**:
   - Replays a recorded pre-tool-use call trace (JSONL) against a compiled bundle and reports, as a single line: `{"total":N,"would_deny":n,"denied":[{"index":i,"call":{...},"reason":"...","id":"..."}]}`. Malformed/blank trace lines are skipped (not counted).
   - Sources the live guard's matcher (`memory-guard.sh` / `memory-guard.ps1 -SourceOnly`) so replay and live evaluation can never diverge. Use before flipping `.hooks.json` from `log-only` to `enforce`.
+### 4. `memory-graph-sync` — Layer 4 Record Scanner + Deterministic Decision Overlay
+
+- **Bash**: `scripts/bash/memory-graph-sync.sh`
+- **PowerShell**: `scripts/powershell/memory-graph-sync.ps1`
+- **CLI contract**:
+  ```
+  memory-graph-sync.{sh,ps1} scan-records --repo <dir>
+  memory-graph-sync.{sh,ps1} compile-overlay <graph.json> <records.json> --repo <name> --out <path>
+  memory-graph-sync.{sh,ps1} --repo <dir>
+  ```
+- **Behavior**:
+  - `scan-records` emits `{okf_version, repo, records[]}` from OKF frontmatter (`status`, `x-adlc-sub-system`, `repos`, `paths`) plus body backticked refs and `[[wikilinks]]` as `symbols`; `superseded`/archived records are excluded entirely.
+  - `compile-overlay` joins records to `graphify` `graph.json` node ids (paths glob vs `source_file`, then symbol vs label/id, then symbol vs `source_file`), maps communities, and writes a byte-deterministic Contract 1 `memory-graph.json` (sorted keys, no timestamps). Malformed graph input fails loudly before any output write; `graph.json` is never mutated.
+  - `--repo <dir>` end-to-end: refreshes the graphify cache incrementally (`MG_NO_GRAPHIFY=1` forces cache reuse with a loud note), compiles the overlay to `docs/memory/graph/memory-graph.json`; caches live in gitignored `.adlc/graphify-cache/`.
+
+### 5. `memory-workspace-index` — Layer 4 Federated Workspace Index
+
+- **Bash**: `scripts/bash/memory-workspace-index.sh`
+- **PowerShell**: `scripts/powershell/memory-workspace-index.ps1`
+- **CLI contract**:
+  ```
+  memory-workspace-index.{sh,ps1} --workspace <dir>
+  ```
+- **Behavior**:
+  - Discovers child repos (`.gitmodules` paths or child dirs with `.git`/`docs/memory/graph`), merges per-repo `docs/memory/graph/memory-graph.json` files into `.adlc/workspace-graph.json` (node ids prefixed `<repo>__`, community ids offset by `1000 * repo_index`, original kept as `local_community`; reuses `graphify merge-graphs` when available, else deterministic merge).
+  - Overlay: cross-repo decision bridges (records governing ≥2 repos; `repos: []` attaches workspace-wide), polyglot seam note, and advisory drift alerts (record symbols matching no workspace node) — alerts never affect exit code.
+  - Compiles `docs/memory/workspace-index.md`: Repo Catalog, Decision-to-Repo Routing Matrix, Cross-Repo Findings. Byte-deterministic output.
 ### 4. `memory-context` — Layer 3 Retrieval Engine (RRF + BM25 + L0/L1/L2 Packer)
 
 - **Bash**: `scripts/bash/memory-context.sh`

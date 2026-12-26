@@ -1,0 +1,144 @@
+"""Unit tests for memory-workspace-index.{sh,ps1} — Layer 4 federated workspace index."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[2]
+SCRIPT = ROOT / "skills/memory/memory-tools/scripts/bash/memory-workspace-index.sh"
+SCRIPT_PS1 = ROOT / "skills/memory/memory-tools/scripts/powershell/memory-workspace-index.ps1"
+
+REC_SHARED = {
+    "id": "ADR-shared", "family": "adr", "sub_system": "platform",
+    "status": "accepted", "repos": [], "paths": [], "symbols": [],
+}
+REC_A = {
+    "id": "ADR-only-a", "family": "adr", "sub_system": "a",
+    "status": "accepted", "repos": ["repoA"], "paths": [], "symbols": [],
+}
+REC_B = {
+    "id": "ADR-only-b", "family": "adr", "sub_system": "b",
+    "status": "accepted", "repos": ["repoB"], "paths": [], "symbols": [],
+}
+
+
+def _repo_graph(tmp_path: Path, name: str, recs, nodes) -> Path:
+    repo = tmp_path / name
+    (repo / "docs/memory/graph").mkdir(parents=True)
+    mg = {
+        "okf_version": "0.3", "repo": name,
+        "records": [dict(r) for r in recs],
+        "communities": [{"id": 0, "label": name, "node_ids": [n["id"] for n in nodes]}],
+    }
+    (repo / "docs/memory/graph/memory-graph.json").write_text(json.dumps(mg))
+    graph = {"nodes": nodes, "edges": []}
+    (repo / "docs/memory/graph/graph.json").write_text(json.dumps(graph))
+    return repo
+
+
+def _fixture_workspace(tmp_path: Path, with_drift: bool = True) -> Path:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".gitmodules").write_text("")
+    _repo_graph(ws, "repoA", [REC_SHARED, REC_A], [
+        {"id": "repoA_n1", "label": "N1", "community": 0, "source_file": "src/a.py"},
+    ])
+    b_nodes = [
+        {"id": "repoB_n1", "label": "N1", "community": 0, "source_file": "src/b.py"},
+    ]
+    if with_drift:
+        # repoA's record references a symbol no node provides: drift alert
+        rec_drift = {
+            "id": "CDR-skill-flow", "family": "cdr", "sub_system": "flow",
+            "status": "accepted", "repos": ["repoA"], "paths": [], "symbols": ["skills/gone/runner.sh"],
+        }
+        a_mg = ws / "repoA/docs/memory/graph/memory-graph.json"
+        d = json.loads(a_mg.read_text())
+        d["records"].append(rec_drift)
+        a_mg.write_text(json.dumps(d))
+    _repo_graph(ws, "repoB", [REC_SHARED, REC_B], b_nodes)
+    return ws
+
+
+def test_workspace_index_bridge_row(tmp_path):
+    _fixture_workspace(tmp_path, with_drift=False)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(tmp_path / "ws")],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    md = (tmp_path / "ws/docs/memory/workspace-index.md").read_text()
+    assert "ADR-shared" in md  # bridge: governs both repos
+    assert "repoA" in md and "repoB" in md
+    assert (tmp_path / "ws/.adlc/workspace-graph.json").exists()
+    wg = json.loads((tmp_path / "ws/.adlc/workspace-graph.json").read_text())
+    ids = [n["id"] for n in wg["nodes"]]
+    assert "repoA__repoA_n1" in ids or any("repoA" in i and "n1" in i for i in ids)
+    # offset community ids: repoB community 0 must not collide with repoA's
+    comms = wg["communities"]
+    assert len({c["id"] for c in comms}) == len(comms)
+
+
+def test_workspace_index_drift_alert(tmp_path):
+    _fixture_workspace(tmp_path, with_drift=True)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(tmp_path / "ws")],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    md = (tmp_path / "ws/docs/memory/workspace-index.md").read_text()
+    assert "drift" in md.lower()
+    assert "skills/gone/runner.sh" in md
+
+
+def test_workspace_index_workspace_wide_record_attached_to_all(tmp_path):
+    _fixture_workspace(tmp_path, with_drift=False)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(tmp_path / "ws")],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    wg = json.loads((tmp_path / "ws/.adlc/workspace-graph.json").read_text())
+    recs = {x["id"]: x for x in wg["records"]}
+    assert set(recs["ADR-shared"]["repos"]) == {"repoA", "repoB"}
+
+
+def test_workspace_index_deterministic(tmp_path):
+    _fixture_workspace(tmp_path, with_drift=True)
+    outs = []
+    for _ in range(2):
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "--workspace", str(tmp_path / "ws")],
+            capture_output=True, text=True, timeout=30,
+        )
+        assert r.returncode == 0, r.stderr
+        outs.append((tmp_path / "ws/docs/memory/workspace-index.md").read_bytes())
+    assert outs[0] == outs[1]
+
+
+def test_workspace_index_ps1_parity(tmp_path):
+    if shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    _fixture_workspace(tmp_path, with_drift=True)
+    env = dict(os.environ)
+    r_sh = subprocess.run(["bash", str(SCRIPT), "--workspace", str(tmp_path / "ws")],
+                          capture_output=True, text=True, timeout=30, env=env)
+    md_sh = (tmp_path / "ws/docs/memory/workspace-index.md").read_bytes()
+    wg_sh = (tmp_path / "ws/.adlc/workspace-graph.json").read_bytes()
+    # reset outputs
+    (tmp_path / "ws/docs/memory/workspace-index.md").unlink()
+    (tmp_path / "ws/.adlc/workspace-graph.json").unlink()
+    r_ps = subprocess.run(["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(tmp_path / "ws")],
+                          capture_output=True, text=True, timeout=60, env=env)
+    md_ps = (tmp_path / "ws/docs/memory/workspace-index.md").read_bytes()
+    wg_ps = (tmp_path / "ws/.adlc/workspace-graph.json").read_bytes()
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert wg_sh == wg_ps
+    assert md_sh == md_ps

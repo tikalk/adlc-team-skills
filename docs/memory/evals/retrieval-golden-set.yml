@@ -2,7 +2,9 @@
 #
 # Labeled queries for memory-eval: each query lists the record IDs that a
 # correct top-k retrieval must surface. 34 queries sampled across all record
-# families and sub-systems of the docs/adlc/memory store.
+# families and sub-systems of the docs/memory store. Expected IDs are
+# filename slugs of the canonical store (see docs/memory/MIGRATION.md for
+# legacy docs/adlc/memory slug renames).
 #
 # Format: `- q: "<free-text query>"` + `expect: [ID, ...]` (comma list).
 # Run: skills/memory/memory-tools/scripts/bash/memory-eval.sh \
@@ -48,7 +50,7 @@
 - q: intent records only clarify owns promotion
   expect: [ADR-402-intent-records-only-clarify-owns-promotion]
 - q: end of plan record check drafts proposal records
-  expect: [ADR-amendment-1-end-of-plan-record-check-adlc-drafts-adr-amendment-1]
+  expect: [ADR-amendment-1-end-of-plan-record-check-adlc-drafts-adr-pdr]
 - q: gates park in git resume from slack thread
   expect: [ADR-amendment-3-gates-park-in-git-and-resume-from-slack]
 - q: mission brief restored as lane carrying core format contract

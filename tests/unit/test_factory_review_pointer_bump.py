@@ -54,7 +54,7 @@ def git(cwd, *args):
     env = dict(os.environ, **GIT_ENV)
     r = subprocess.run(["git", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always",
                         *args], cwd=cwd, capture_output=True, text=True, env=env)
-    assert r.returncode == 0, r.stderr
+    assert r.returncode == 0, f"git {' '.join(args)} exited {r.returncode}\nstdout: {r.stdout}\nstderr: {r.stderr}"
     return r.stdout.strip()
 
 
@@ -353,7 +353,12 @@ def test_ignore_all_submodule_is_still_seen(cmd, tmp_path):
     base = ws.commit("base")
     git(ws.dir, "config", "diff.ignoreSubmodules", "all")
     ws.point("a", a["c1"]); ws.point("b", b["c1"])
-    head = ws.commit("bump a, sneak b")
+    # Under diff.ignoreSubmodules=all some git versions count the staged gitlink moves
+    # as ignored, so `git commit` exits 1 with "nothing to commit" (message on stdout,
+    # stderr empty). Commit with a one-shot override; the hostile repo config stays in
+    # place for the script run below, and diff-tree --ignore-submodules=none still sees b.
+    git(ws.dir, "-c", "diff.ignoreSubmodules=none", "commit", "-qm", "bump a, sneak b")
+    head = git(ws.dir, "rev-parse", "HEAD")
     out = run(cmd, payload(ws, base, head, [entry("a", a["c1"], a["pr"], [marker(a["pr"])], repo_dir=a["dir"])]), tmp_path)
     assert out["outcome"] == "not-merge-ready"
     assert any(f["check"] == 2 and f["path"] == "b" for f in out["findings"])

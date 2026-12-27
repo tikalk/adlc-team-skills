@@ -70,10 +70,10 @@ _mgws_build() {
         then reduce (.[0].nodes[] | select((type == "object") and (.id | type == "string") and (.source_file | type == "string") and (.source_file != ""))) as $n ({}; .[$n.id] = $n.source_file)
         else {} end
       ' "$gf" > "$tmpd/sf.json" 2>/dev/null; then
-        printf '{}' > "$tmpd/sf.json"
+        jq -n '{}' > "$tmpd/sf.json"
       fi
     else
-      printf '{}' > "$tmpd/sf.json"
+      jq -n '{}' > "$tmpd/sf.json"
     fi
     jq -c --arg repo "$name" --argjson idx "$i" --slurpfile sf "$tmpd/sf.json" \
       '{repo: $repo, idx: $idx, mg: ., source_files: ($sf[0] // {})}' "$f" >> "$tmpd/stream.ndjson"

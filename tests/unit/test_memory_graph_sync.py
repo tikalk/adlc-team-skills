@@ -438,3 +438,22 @@ def test_sync_ps1_parity_end_to_end(tmp_path):
     assert r_sh.returncode == 0, r_sh.stderr
     assert r_ps.returncode == 0, r_ps.stderr
     assert out_sh == out_ps
+
+
+def test_scan_records_unmasks_escaped_backtick_inside_span(tmp_path):
+    """Escaped backticks (\\`) inside a backticked span must not leak raw U+0001 into JSON."""
+    repo = _setup_repo(tmp_path)
+    adr = repo / "docs/adlc/memory/adr/ADR-escaped.md"
+    adr.write_text(
+        "---\nid: ADR-escaped\nstatus: accepted\n---\n"
+        "Use `Invoke the \\`factory-runbook\\` skill` here.\n"
+    )
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    rec = {r["id"]: r for r in data["records"]}["ADR-escaped"]
+    assert "Invoke the `factory-runbook` skill" in rec["symbols"]
+    assert "\x01" not in res.stdout

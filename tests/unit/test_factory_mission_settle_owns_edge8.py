@@ -84,6 +84,34 @@ def test_run_end_settle_paragraph_stays_in_the_local_session():
     assert "the last tracker write before the completion record" in section
 
 
+def test_factory_run_step_3_points_at_the_runner_not_an_agent_settle_call():
+    step3 = next(
+        (ln for ln in _factory_run(_text()).splitlines() if ln.strip().startswith("3.")),
+        "",
+    )
+    assert step3, "factory-run step 3 must exist"
+    assert "Run the run-end check" not in step3, (
+        "step 3 must not tell the mission agent to run the run-end check: "
+        "in a factory run the runner calls settle-run.sh after the run and "
+        "its checks (#468 review I1)"
+    )
+    assert "settle-run.sh" not in step3, (
+        "step 3 must not name settle-run.sh as a mission action: the runner "
+        "owns it after the run and its checks (#468 review I1)"
+    )
+    assert "not yours to move" in step3
+    assert "adlc-workspace#248" in step3
+    assert "never leave the issue on `executing`" in step3
+
+
+def test_local_session_run_end_settle_still_instructs_the_call():
+    section = _local_session(_text())
+    assert "call the `factory-runbook` skill's `bash scripts/bash/settle-run.sh" in section, (
+        "the local-session run-end settle is the one place the agent calls "
+        "settle-run.sh"
+    )
+
+
 # ── kept halves, pinned so the removal cannot eat them ─────────────────────
 
 

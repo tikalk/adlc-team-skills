@@ -25,9 +25,59 @@
 # origin/<target>. A target that is invalid or missing on origin stops the
 # helper (exit 2): it never falls back to the default branch. Without a
 # target nothing changes.
+#
+# Origin that does not answer (factory-sandbox#20): a runner pod can lose DNS
+# or the network for a few seconds, and one unanswered call used to end the
+# run ("target branch ... was not found on origin"). A call that asks origin
+# whether a branch exists, and each fetch, is tried again after 5, 15 and 30
+# seconds before the helper gives up (ADLC_ORIGIN_RETRY_DELAYS: the waits in
+# seconds, space separated; "" = one try only). Only origin's own "no such
+# branch" answer (git ls-remote exit 2) is taken as "not there" at once.
+# After the last try the helper does what it did before: a missing target
+# stops it, a run branch it cannot see is treated as new.
 set -euo pipefail
 
 die() { echo "run-branch: $*" >&2; exit 2; }
+
+origin_delays="${ADLC_ORIGIN_RETRY_DELAYS-5 15 30}"
+for d in $origin_delays; do
+  case "$d" in
+    ''|*[!0-9]*) echo "run-branch: ignoring ADLC_ORIGIN_RETRY_DELAYS ($origin_delays): not whole seconds" >&2
+                 origin_delays="5 15 30"; break ;;
+  esac
+done
+
+# Does origin have refs/heads/<name>? 0 yes; 1 no (origin answered); 3 origin
+# did not answer, after every try.
+origin_has_head() {
+  local d rc=0
+  for d in "" $origin_delays; do
+    if [ -n "$d" ]; then
+      echo "run-branch: origin did not answer (git exit $rc) — trying again in ${d}s" >&2
+      sleep "$d"
+    fi
+    rc=0
+    git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1 || rc=$?
+    case "$rc" in
+      0) return 0 ;;
+      2) return 1 ;;
+    esac
+  done
+  return 3
+}
+
+# git fetch -q origin <args>, tried again after each wait.
+origin_fetch() {
+  local d
+  for d in "" $origin_delays; do
+    if [ -n "$d" ]; then
+      echo "run-branch: fetch from origin failed — trying again in ${d}s" >&2
+      sleep "$d"
+    fi
+    git fetch -q origin "$@" && return 0
+  done
+  return 1
+}
 
 # origin's default branch name, as origin reports it (empty when it does not,
 # e.g. origin is unreachable — never an error under pipefail).
@@ -100,16 +150,25 @@ git check-ref-format "refs/heads/$branch" || die "invalid branch name: $branch"
 # A target branch must be on origin before anything is switched or created:
 # the run is cut from it and its merge request goes into it.
 if [ -n "$target" ]; then
-  git ls-remote --exit-code --heads origin "refs/heads/$target" >/dev/null 2>&1 \
-    || die "target branch '$target' was not found on origin (it does not exist, or origin did not answer) — refusing to fall back to the default branch"
-  git fetch -q origin "+refs/heads/$target:refs/remotes/origin/$target" \
+  rc=0
+  origin_has_head "refs/heads/$target" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) die "target branch '$target' was not found on origin (it does not exist) — refusing to fall back to the default branch" ;;
+    *) die "target branch '$target' was not found on origin (origin did not answer after every try) — refusing to fall back to the default branch" ;;
+  esac
+  origin_fetch "+refs/heads/$target:refs/remotes/origin/$target" \
     || die "fetch of target branch origin/$target failed — refusing to fall back to the default branch"
 fi
 
 on_origin=0
-if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-  git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+rc=0
+origin_has_head "$branch" || rc=$?
+if [ "$rc" = 0 ]; then
+  origin_fetch "+refs/heads/$branch:refs/remotes/origin/$branch" || die "fetch of origin/$branch failed"
   on_origin=1
+elif [ "$rc" = 3 ]; then
+  echo "run-branch: origin did not answer — going on as if $branch were not on origin" >&2
 fi
 
 existed="$on_origin"
@@ -148,7 +207,7 @@ elif [ "$kind" = code ]; then
   if [ -n "$start" ]; then
     :
   elif [ -n "$default" ] && git check-ref-format "refs/heads/$default" \
-    && git fetch -q origin "+refs/heads/$default:refs/remotes/origin/$default" 2>/dev/null; then
+    && origin_fetch "+refs/heads/$default:refs/remotes/origin/$default" 2>/dev/null; then
     start="refs/remotes/origin/$default"
   else
     # origin did not answer: the default branch this clone already knows
@@ -183,7 +242,7 @@ if [ "$existed" = 1 ] && [ "$kind" = intent ]; then
     default="$(origin_default)"
     default="${default:-main}"
     git check-ref-format "refs/heads/$default" || die "invalid default branch name: $default"
-    git fetch -q origin "+refs/heads/$default:refs/remotes/origin/$default" || die "fetch of origin/$default failed"
+    origin_fetch "+refs/heads/$default:refs/remotes/origin/$default" || die "fetch of origin/$default failed"
   fi
   if ! git merge-base --is-ancestor "refs/remotes/origin/$default" HEAD; then
     if ! git merge -q --no-edit "refs/remotes/origin/$default" >/dev/null 2>&1; then

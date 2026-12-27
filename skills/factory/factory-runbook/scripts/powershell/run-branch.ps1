@@ -26,6 +26,16 @@
 # origin/<target>. A target that is invalid or missing on origin stops the
 # helper (exit 2): it never falls back to the default branch. Without a
 # target nothing changes.
+#
+# Origin that does not answer (factory-sandbox#20): a runner pod can lose DNS
+# or the network for a few seconds, and one unanswered call used to end the
+# run ("target branch ... was not found on origin"). A call that asks origin
+# whether a branch exists, and each fetch, is tried again after 5, 15 and 30
+# seconds before the helper gives up (ADLC_ORIGIN_RETRY_DELAYS: the waits in
+# seconds, space separated; "" = one try only). Only origin's own "no such
+# branch" answer (git ls-remote exit 2) is taken as "not there" at once.
+# After the last try the helper does what it did before: a missing target
+# stops it, a run branch it cannot see is treated as new.
 
 $ErrorActionPreference = 'Stop'
 $script:ErrorView = 'ConciseView'
@@ -33,6 +43,47 @@ $script:ErrorView = 'ConciseView'
 function Die([string]$Message) {
     [Console]::Error.WriteLine("run-branch: $Message")
     exit 2
+}
+
+$originDelays = @(5, 15, 30)
+if ($null -ne $env:ADLC_ORIGIN_RETRY_DELAYS) {
+    $tokens = @($env:ADLC_ORIGIN_RETRY_DELAYS -split '\s+' | Where-Object { $_ -ne '' })
+    if (@($tokens | Where-Object { $_ -notmatch '^[0-9]+$' }).Count -gt 0) {
+        [Console]::Error.WriteLine("run-branch: ignoring ADLC_ORIGIN_RETRY_DELAYS ($($env:ADLC_ORIGIN_RETRY_DELAYS)): not whole seconds")
+    } else {
+        $originDelays = @($tokens | ForEach-Object { [int]$_ })
+    }
+}
+
+# Does origin have refs/heads/<name>? 0 yes; 1 no (origin answered); 3 origin
+# did not answer, after every try.
+function Test-OriginHead([string]$Ref) {
+    $rc = 0
+    foreach ($d in @($null) + $originDelays) {
+        if ($null -ne $d) {
+            [Console]::Error.WriteLine("run-branch: origin did not answer (git exit $rc) — trying again in ${d}s")
+            Start-Sleep -Seconds $d
+        }
+        git ls-remote --exit-code --heads origin $Ref *> $null
+        $rc = $LASTEXITCODE
+        if ($rc -eq 0) { return 0 }
+        if ($rc -eq 2) { return 1 }
+    }
+    return 3
+}
+
+# git fetch -q origin <refspec>, tried again after each wait. -Quiet hides
+# git's and the retry's messages (as the callers' 2>$null did).
+function Invoke-OriginFetch([string]$Refspec, [switch]$Quiet) {
+    foreach ($d in @($null) + $originDelays) {
+        if ($null -ne $d) {
+            if (-not $Quiet) { [Console]::Error.WriteLine("run-branch: fetch from origin failed — trying again in ${d}s") }
+            Start-Sleep -Seconds $d
+        }
+        if ($Quiet) { git fetch -q origin $Refspec *> $null } else { git fetch -q origin $Refspec }
+        if ($LASTEXITCODE -eq 0) { return $true }
+    }
+    return $false
 }
 
 # origin's default branch name, as origin reports it (empty when it does not).
@@ -98,18 +149,19 @@ if ($LASTEXITCODE -ne 0) { Die "invalid ref name: $branch" }
 # A target branch must be on origin before anything is switched or created:
 # the run is cut from it and its merge request goes into it.
 if ($target) {
-    git ls-remote --exit-code --heads origin "refs/heads/$target" *> $null
-    if ($LASTEXITCODE -ne 0) { Die "target branch '$target' was not found on origin (it does not exist, or origin did not answer) — refusing to fall back to the default branch" }
-    git fetch -q origin "+refs/heads/${target}:refs/remotes/origin/${target}" *> $null
-    if ($LASTEXITCODE -ne 0) { Die "fetch of target branch origin/$target failed — refusing to fall back to the default branch" }
+    $rc = Test-OriginHead "refs/heads/$target"
+    if ($rc -eq 1) { Die "target branch '$target' was not found on origin (it does not exist) — refusing to fall back to the default branch" }
+    if ($rc -ne 0) { Die "target branch '$target' was not found on origin (origin did not answer after every try) — refusing to fall back to the default branch" }
+    if (-not (Invoke-OriginFetch "+refs/heads/${target}:refs/remotes/origin/${target}" -Quiet)) { Die "fetch of target branch origin/$target failed — refusing to fall back to the default branch" }
 }
 
 $onOrigin = $false
-git ls-remote --exit-code --heads origin $branch *> $null
-if ($LASTEXITCODE -eq 0) {
-    git fetch -q origin "+refs/heads/${branch}:refs/remotes/origin/${branch}"
-    if ($LASTEXITCODE -ne 0) { Die "fetch of origin/$branch failed" }
+$rc = Test-OriginHead $branch
+if ($rc -eq 0) {
+    if (-not (Invoke-OriginFetch "+refs/heads/${branch}:refs/remotes/origin/${branch}")) { Die "fetch of origin/$branch failed" }
     $onOrigin = $true
+} elseif ($rc -eq 3) {
+    [Console]::Error.WriteLine("run-branch: origin did not answer — going on as if $branch were not on origin")
 }
 
 $localExists = $false
@@ -156,8 +208,7 @@ if ($localExists) {
     if ($default) {
         git check-ref-format "refs/heads/$default" 2>$null
         if ($LASTEXITCODE -eq 0) {
-            git fetch -q origin "+refs/heads/${default}:refs/remotes/origin/${default}" 2>$null
-            if ($LASTEXITCODE -eq 0) { $start = "refs/remotes/origin/$default" }
+            if (Invoke-OriginFetch "+refs/heads/${default}:refs/remotes/origin/${default}" -Quiet) { $start = "refs/remotes/origin/$default" }
         }
     }
     if (-not $start) {
@@ -203,8 +254,7 @@ if (($localExists -or $onOrigin) -and $kind -eq 'intent') {
         if (-not $default) { $default = 'main' }
         git check-ref-format "refs/heads/$default" 2>$null
         if ($LASTEXITCODE -ne 0) { Die "invalid default branch name: $default" }
-        git fetch -q origin "+refs/heads/${default}:refs/remotes/origin/${default}"
-        if ($LASTEXITCODE -ne 0) { Die "fetch of origin/$default failed" }
+        if (-not (Invoke-OriginFetch "+refs/heads/${default}:refs/remotes/origin/${default}")) { Die "fetch of origin/$default failed" }
     }
     git merge-base --is-ancestor "refs/remotes/origin/$default" HEAD *> $null
     if ($LASTEXITCODE -ne 0) {

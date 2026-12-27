@@ -1095,8 +1095,11 @@ def test_a_new_code_branch_uses_the_known_default_when_origin_is_silent(repo, tm
     on_intent_branch_with_drafts(repo)
     w = repo["work"]
     git(w, "remote", "set-url", "origin", str(tmp_path / "unreachable.git"))
-    r = run(RUN_BRANCH, w, "--kind", "code", env=RUN_ENV)
+    r = run(RUN_BRANCH, w, "--kind", "code", env=dict(RUN_ENV, ADLC_ORIGIN_RETRY_DELAYS="0 0 0"))
     assert r.returncode == 0, r.stderr
+    # Asked three more times (factory-sandbox#20), then the old behaviour.
+    assert r.stderr.count("origin did not answer (git exit") == 3
+    assert "going on as if" in r.stderr
     assert git(w, "rev-parse", "HEAD") == git(w, "rev-parse", "refs/remotes/origin/main")
     assert not (w / INTENT_DRAFTS[0]).exists()
 
@@ -1107,7 +1110,7 @@ def test_a_new_code_branch_warns_when_no_default_branch_is_known(repo, tmp_path)
     head = git(w, "rev-parse", "HEAD")
     git(w, "remote", "set-url", "origin", str(tmp_path / "unreachable.git"))
     git(w, "update-ref", "-d", "refs/remotes/origin/main")
-    r = run(RUN_BRANCH, w, "--kind", "code", env=RUN_ENV)
+    r = run(RUN_BRANCH, w, "--kind", "code", env=dict(RUN_ENV, ADLC_ORIGIN_RETRY_DELAYS="0 0 0"))
     assert r.returncode == 0, r.stderr
     assert "no origin default branch found" in r.stderr and MISSION in r.stderr
     assert git(w, "rev-parse", "HEAD") == head

@@ -539,10 +539,16 @@ function Invoke-McMain {
 }
 
 function Invoke-McSyncGraph {
-    # Sync graphify-out/ into docs/adlc/memory/graph/ when present (Layer 4 fills it later).
+    # Sync code-graph output into docs/adlc/memory/graph/
+    # (primary: .adlc/code-graph/; legacy fallback: graphify-out/).
     param([string]$Cwd)
-    $src = Join-Path $Cwd 'graphify-out'
-    if (-not (Test-Path -LiteralPath $src -PathType Container)) { return }
+    $primary = Join-Path $Cwd '.adlc/code-graph'
+    $legacy = Join-Path $Cwd 'graphify-out'
+    $hasPrimary = (Test-Path -LiteralPath (Join-Path $primary 'graph.json') -PathType Leaf) -or
+                  (Test-Path -LiteralPath (Join-Path $primary 'wiki/index.md') -PathType Leaf)
+    $src = if ($hasPrimary) { $primary }
+           elseif (Test-Path -LiteralPath $legacy -PathType Container) { $legacy }
+           else { return }
     $dst = Join-Path $Cwd 'docs/adlc/memory/graph'
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
     $gj = Join-Path $src 'graph.json'

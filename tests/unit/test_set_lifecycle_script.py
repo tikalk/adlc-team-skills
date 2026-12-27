@@ -141,7 +141,10 @@ def _factory_run_section():
 
 def test_mission_runs_the_command_for_both_end_states():
     section = _factory_run_section()
-    assert "set-lifecycle.sh --issue <issue ref> --to validation" in section
+    # adlc-workspace#468: the run's `executing` -> `validation` move is the
+    # run-end reconciler's (settle-run.sh); factory-mission keeps only its
+    # no-MR spec-gated move (edge 12, the decision-records/no-MR halt).
+    assert "set-lifecycle.sh --issue <issue ref> --to validation" not in section
     assert "set-lifecycle.sh --issue <issue ref> --to spec-gated" in section
     assert "Exit 0 is the only success" in section
 

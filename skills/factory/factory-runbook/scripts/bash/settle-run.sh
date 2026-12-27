@@ -11,14 +11,16 @@
 # (`executing` -> `spec-gated`) when it failed. It posts one note about the
 # move; post-completion.sh writes the completion record and never labels.
 #
-# NOT CALLED BY ANY RUNNER YET. Each runner (the lane workflow, `adlc-cli run`,
-# a CI job, a local factory-mission) is to call it once, as the last thing it
-# does after the run AND its checks, never after a supervised `--plan` phase or
-# a gate wait: the early draft MR is open by then and it would move the issue
-# too early. Until a runner calls it, factory-mission step 3 still moves the
-# label, before the checks; this script's `--checks failed` guard only holds an
-# issue back once that step is gone. It is plain shell and tracker calls, so it
-# behaves the same everywhere.
+# EVERY RUNNER CALLS IT. Each runner (the lane workflow, adlc-cli's bundled
+# factory-supervised/factory-autonomous, a CI job, a local factory-mission)
+# calls it once, as the last thing it does after the run AND its checks, never
+# after a supervised `--plan` phase or a gate wait: the early draft MR is open
+# by then and it would move the issue too early. factory-mission no longer
+# moves the label itself (adlc-workspace#468): a "validation" said before the
+# checks ran was the #248 window. The DECISION_RECORDS_CAPTURE_NEEDED halt
+# keeps its own direct `executing` -> `spec-gated` move — settle-run's other
+# half, taken before the run end this script covers. It is plain shell and
+# tracker calls, so it behaves the same everywhere.
 #
 # Usage:
 #   settle-run.sh --run-status <succeeded|failed> --checks <passed|failed|none>

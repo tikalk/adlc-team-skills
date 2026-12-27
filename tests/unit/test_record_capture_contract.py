@@ -342,10 +342,10 @@ def test_factory_mission_enforces_early_exits_record_cap_and_spec_gated_bounce()
         assert token in text, f"factory-mission missing {token!r}"
 
     factory_run = section_body(text, "## In a factory run — read this first")
-    step3_pos = factory_run.index("3. **Once the code MR/PR is open,**")
+    step3_pos = factory_run.index("3. **When the run has ended**")
     step2_block = factory_run[:step3_pos]
 
-    # Step 2 must cover both early exits before Step 3 (`validation`).
+    # Step 2 must cover both early exits before Step 3 (the run end).
     for step2_token in (
         "factory-runbook/scripts/bash/<name>.sh",
         "--plan",

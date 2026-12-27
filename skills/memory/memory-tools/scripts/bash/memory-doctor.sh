@@ -249,7 +249,7 @@ REPO_ROOT=""
 if [ -n "$BUNDLE_ROOT" ]; then
   case "$BUNDLE_ROOT" in
     */docs/adlc/memory) REPO_ROOT="${BUNDLE_ROOT%/docs/adlc/memory}" ;;
-    */docs/adlc/memory)      REPO_ROOT="${BUNDLE_ROOT%/docs/memory}" ;;
+    */docs/memory)      REPO_ROOT="${BUNDLE_ROOT%/docs/memory}" ;;
     */.adlc/memory)     REPO_ROOT="${BUNDLE_ROOT%/.adlc/memory}" ;;
     *)                  REPO_ROOT="$(dirname -- "$BUNDLE_ROOT")" ;;
   esac
@@ -1142,7 +1142,7 @@ if [ -n "$BUNDLE_ROOT" ]; then
   if [ -n "$REPO_ROOT" ]; then
     _canon_path="$(mc_abs_dir "$REPO_ROOT/docs/adlc/memory" 2>/dev/null || true)"
     if [ -n "$_canon_path" ] && [ "$BUNDLE_ROOT" = "$_canon_path" ]; then
-      for leg in "docs/adlc/memory" ".adlc/memory"; do
+      for leg in "docs/memory" ".adlc/memory"; do
         if [ -d "$REPO_ROOT/$leg" ]; then
           _add_warning "LEGACY_LAYOUT" "$(_rel_disp "$REPO_ROOT/$leg")" "Legacy memory directory '$leg' still exists alongside docs/adlc/memory/"
         fi

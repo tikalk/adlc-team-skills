@@ -721,7 +721,7 @@ if ($bundleRoot) {
         # #10 Warn-only layout & graph freshness
         $canonMem = Resolve-McRealPath (Join-Path $repoRoot 'docs/adlc/memory')
         if ($canonMem -and $bundleRoot -eq $canonMem) {
-            foreach ($leg in @('docs/adlc/memory', '.adlc/memory')) {
+            foreach ($leg in @('docs/memory', '.adlc/memory')) {
                 $legDir = Join-Path $repoRoot $leg
                 if (Test-Path -LiteralPath $legDir -PathType Container) {
                     Add-MdWarning 'LEGACY_LAYOUT' (Get-MdRelDisplay $legDir $displayBase) "Legacy memory directory '$leg' still exists alongside docs/adlc/memory/"

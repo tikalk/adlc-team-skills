@@ -581,7 +581,7 @@ Write-Output "| team-levelup | CDR module bodies (docs/adlc/memory/cdr/ + team-a
 Write-Output "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |
 | memory-boot | memory-context brief (read-only: Codebase Facts + Governing Policy + Working-State Anchor) | codebase orientation, cross-repo navigation, file-scoped governing rules, cross-harness resume | read-only — no capture; delegates to memory-context |"
 Write-Output ""
-Write-Output "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/memory/ (or docs/adlc/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
+Write-Output "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/adlc/memory/ (or legacy docs/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
 Write-Output ""
 }
 

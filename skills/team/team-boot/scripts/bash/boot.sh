@@ -552,7 +552,7 @@ echo "| team-levelup | CDR module bodies (docs/adlc/memory/cdr/ + team-ai-direct
 echo "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |
 | memory-boot | memory-context brief (read-only: Codebase Facts + Governing Policy + Working-State Anchor) | codebase orientation, cross-repo navigation, file-scoped governing rules, cross-harness resume | read-only — no capture; delegates to memory-context |"
 echo ""
-echo "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/memory/ (or docs/adlc/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
+echo "Invoke a class boot when a task or decision matches its row — invoke it at the START of the matching task, before planning the todo list and before implementation, so the class context informs planning; never defer to session end or post-hoc. When no local memory index exists in the current working directory and the directory sits inside a workspace (detected via a .gitmodules marker in an ancestor), the boot reads the workspace root's docs/adlc/memory/ (or legacy docs/memory/) index instead. Each boot emits its class context section and its own searched line (_Searched N <class> records, K matched._)."
 echo ""
 fi
 
@@ -584,7 +584,8 @@ _count_records_in_dir() { # $1=dir $2=case-insensitive-glob
 
 if [ "$_USE_MEMORY_STATS" != "true" ]; then
   # Inline fallback when memory-tools is absent: canonical docs/adlc/memory/
-  # wins when present with a marker, else legacy docs/memory/ + .adlc/memory/.
+  # (dual-read with legacy .adlc/memory) wins when present with a marker,
+  # else the legacy docs/memory/ root.
   _CANON_MEM="${DOCS_ADLC_MEMORY:-docs/adlc/memory}"
   _HAS_CANON_MEM=false
   if [ -d "$_CANON_MEM" ] && {
@@ -594,16 +595,16 @@ if [ "$_USE_MEMORY_STATS" != "true" ]; then
   }; then
     _HAS_CANON_MEM=true
   fi
-  if [ "$_HAS_CANON_MEM" != "true" ]; then
-    # Legacy docs/memory + .adlc/memory dual-read fallback.
-    ADR_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/adr" 'adr-*.md') + $(_count_records_in_dir ".adlc/memory/adr" 'adr-*.md') ))
-    PDR_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/pdr" 'pdr-*.md') + $(_count_records_in_dir ".adlc/memory/pdr" 'pdr-*.md') ))
-    _CHDR_DIR=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md') + $(_count_records_in_dir ".adlc/memory/chdr" '[Cc][Hh][Dd][Rr]-*.md') ))
+  if [ "$_HAS_CANON_MEM" = "true" ]; then
+    # Canonical docs/adlc/memory + legacy .adlc/memory dual-read.
+    ADR_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/adr" 'adr-*.md') + $(_count_records_in_dir ".adlc/memory/adr" 'adr-*.md') ))
+    PDR_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr" 'pdr-*.md') + $(_count_records_in_dir ".adlc/memory/pdr" 'pdr-*.md') ))
+    _CHDR_DIR=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md') + $(_count_records_in_dir ".adlc/memory/chdr" '[Cc][Hh][Dd][Rr]-*.md') ))
     if [ "$_CHDR_DIR" -gt 0 ]; then
       CHDR_COUNT=$_CHDR_DIR
     else
       _CHDR_ROWS=0
-      for _chdr_index in "${DOCS_MEMORY:-docs/memory}/chdr/chdr.md" "${DOCS_MEMORY:-docs/memory}/chdr.md"; do
+      for _chdr_index in "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr/chdr.md" "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr.md"; do
         if [ -f "$_chdr_index" ]; then
           _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
           case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
@@ -623,14 +624,15 @@ if [ "$_USE_MEMORY_STATS" != "true" ]; then
     fi
     EVAL_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/evals" 'eval-*.md') + $(_count_records_in_dir ".adlc/memory/evals" 'eval-*.md') ))
   else
-    ADR_COUNT=$(_count_records_in_dir "$_CANON_MEM/adr" 'adr-*.md')
-    PDR_COUNT=$(_count_records_in_dir "$_CANON_MEM/pdr" 'pdr-*.md')
-    _CHDR_DIR=$(_count_records_in_dir "$_CANON_MEM/chdr" '[Cc][Hh][Dd][Rr]-*.md')
+    # Legacy docs/memory fallback (no docs/adlc/memory store present).
+    ADR_COUNT=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/adr" 'adr-*.md')
+    PDR_COUNT=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/pdr" 'pdr-*.md')
+    _CHDR_DIR=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md')
     if [ "$_CHDR_DIR" -gt 0 ]; then
       CHDR_COUNT=$_CHDR_DIR
     else
       _CHDR_ROWS=0
-      for _chdr_index in "$_CANON_MEM/chdr/chdr.md" "$_CANON_MEM/chdr.md"; do
+      for _chdr_index in "${DOCS_MEMORY:-docs/memory}/chdr/chdr.md" "${DOCS_MEMORY:-docs/memory}/chdr.md"; do
         if [ -f "$_chdr_index" ]; then
           _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
           case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
@@ -640,7 +642,7 @@ if [ "$_USE_MEMORY_STATS" != "true" ]; then
       done
       CHDR_COUNT=$_CHDR_ROWS
     fi
-    EVAL_COUNT=$(_count_records_in_dir "$_CANON_MEM/evals" 'eval-*.md')
+    EVAL_COUNT=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/evals" 'eval-*.md')
   fi
 else
   ADR_COUNT=$(printf '%s' "$_STATS_JSON" | jq -r '.adrs')

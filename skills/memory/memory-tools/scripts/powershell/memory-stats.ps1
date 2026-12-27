@@ -82,7 +82,7 @@ function Get-MsEvalCount {
     }
     foreach ($cand in @(
         (Join-Path $ResolvedCwd 'docs/adlc/memory/evals'),
-        (Join-Path $ResolvedCwd 'docs/adlc/memory/evals'),
+        (Join-Path $ResolvedCwd 'docs/memory/evals'),
         (Join-Path $ResolvedCwd '.adlc/memory/evals')
     )) {
         if (Test-Path -LiteralPath $cand -PathType Container) {

@@ -46,7 +46,7 @@ should inform the ADR.
 
 From the current working directory (do NOT walk up parent directories):
 
-1. Canonical: `docs/adlc/memory/adr/adr.md`
+1. Primary: `docs/adlc/memory/adr/adr.md`
 2. Fallback: `.adlc/memory/adr/adr.md` (legacy layout)
 
 If neither exists but `docs/adlc/memory/adr/` (including sub-system folders),

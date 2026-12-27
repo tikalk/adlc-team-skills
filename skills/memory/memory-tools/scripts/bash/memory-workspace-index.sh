@@ -33,7 +33,7 @@ _mgws_discover_repos() {
     for d in "$ws"/*/; do
       d="${d%/}"
       [ -d "$d" ] || continue
-      if [ -e "$d/.git" ] || [ -d "$d/docs/memory/graph" ]; then
+      if [ -e "$d/.git" ] || [ -d "$d/docs/adlc/memory/graph" ]; then
         repos="${repos}$(basename -- "$d")"$'\n'
       fi
     done
@@ -49,7 +49,7 @@ _mgws_build() {
   shift
   local repos=("$@")
   local out_json="$ws/.adlc/workspace-graph.json"
-  local out_md="$ws/docs/memory/workspace-index.md"
+  local out_md="$ws/docs/adlc/memory/workspace-index.md"
 
   local tmpd
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mgws.XXXXXX")"
@@ -58,7 +58,7 @@ _mgws_build() {
   : > "$tmpd/stream.ndjson"
   local i=0 name f nrepos=0
   for name in "${repos[@]}"; do
-    f="$ws/$name/docs/memory/graph/memory-graph.json"
+    f="$ws/$name/docs/adlc/memory/graph/memory-graph.json"
     [ -f "$f" ] || continue
     jq -c --arg repo "$name" --argjson idx "$i" \
       '{repo: $repo, idx: $idx, mg: .}' "$f" >> "$tmpd/stream.ndjson"
@@ -67,7 +67,7 @@ _mgws_build() {
   done
 
   if [ "$nrepos" -eq 0 ]; then
-    echo "error: no repo graphs found under $ws (expected <repo>/docs/memory/graph/memory-graph.json)" >&2
+    echo "error: no repo graphs found under $ws (expected <repo>/docs/adlc/memory/graph/memory-graph.json)" >&2
     rm -rf "$tmpd"
     return 1
   fi

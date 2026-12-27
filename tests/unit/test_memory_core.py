@@ -70,9 +70,10 @@ def test_resolve_memory_root_prefers_canonical_over_transition_and_legacy(tmp_pa
     (tmp_path / ".git").mkdir()
     (tmp_path / ".adlc/memory/adr").mkdir(parents=True)
     (tmp_path / "docs/adlc/memory/adr").mkdir(parents=True)
-    assert _resolve_memory_root(twin, tmp_path) == ((tmp_path / "docs/adlc/memory").resolve(), "transition")
+    assert _resolve_memory_root(twin, tmp_path) == ((tmp_path / "docs/adlc/memory").resolve(), "canonical")
     (tmp_path / "docs/memory/adr").mkdir(parents=True)
-    assert _resolve_memory_root(twin, tmp_path) == ((tmp_path / "docs/memory").resolve(), "canonical")
+    # legacy docs/memory loses to the canonical docs/adlc/memory root
+    assert _resolve_memory_root(twin, tmp_path) == ((tmp_path / "docs/adlc/memory").resolve(), "canonical")
 
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
@@ -108,7 +109,7 @@ def test_memory_core_yaml_and_okf03_trust(twin):
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
 def test_resolve_okf_path_v03_and_v02_fallback(tmp_path, twin):
-    bundle = tmp_path / "docs/memory"
+    bundle = tmp_path / "docs/adlc/memory"
     target = bundle / "adr/knowledge-plane/ADR-okf.md"
     target.parent.mkdir(parents=True)
     target.write_text("---\ntype: ADR\n---\n")
@@ -133,30 +134,30 @@ def test_resolve_memory_root_workspace_and_standalone_boundaries(tmp_path, twin)
     ws = tmp_path / "ws"
     (ws / ".git").mkdir(parents=True)
     (ws / ".gitmodules").write_text('[submodule "child"]\n', encoding="utf-8")
-    (ws / "docs/memory").mkdir(parents=True)
-    (ws / "docs/memory/index.md").write_text('---\nokf_version: "0.3"\n---\n', encoding="utf-8")
+    (ws / "docs/adlc/memory").mkdir(parents=True)
+    (ws / "docs/adlc/memory/index.md").write_text('---\nokf_version: "0.3"\n---\n', encoding="utf-8")
     child = ws / "child"
     (child / ".git").mkdir(parents=True)
     (child / ".adlc/memory/evals").mkdir(parents=True)  # non-decision content, not a marker
     (child / "src").mkdir()
-    assert _resolve_memory_root(twin, child / "src") == ((ws / "docs/memory").resolve(), "canonical")
+    assert _resolve_memory_root(twin, child / "src") == ((ws / "docs/adlc/memory").resolve(), "canonical")
 
     # Child opt-in beats workspace
-    (child / "docs/memory/chdr").mkdir(parents=True)
-    assert _resolve_memory_root(twin, child / "src") == ((child / "docs/memory").resolve(), "canonical")
+    (child / "docs/adlc/memory/chdr").mkdir(parents=True)
+    assert _resolve_memory_root(twin, child / "src") == ((child / "docs/adlc/memory").resolve(), "canonical")
 
     # Workspace fallback via .adlc/workspace.yml (no .gitmodules)
     ws2 = tmp_path / "ws2"
     (ws2 / ".adlc").mkdir(parents=True)
     (ws2 / ".adlc/workspace.yml").write_text("name: ws2\n", encoding="utf-8")
-    (ws2 / "docs/memory/adr").mkdir(parents=True)
+    (ws2 / "docs/adlc/memory/adr").mkdir(parents=True)
     child2 = ws2 / "child2"
     (child2 / ".git").mkdir(parents=True)
-    assert _resolve_memory_root(twin, child2) == ((ws2 / "docs/memory").resolve(), "canonical")
+    assert _resolve_memory_root(twin, child2) == ((ws2 / "docs/adlc/memory").resolve(), "canonical")
 
     # Standalone git repo never climbs above its own .git when no workspace root above
     outer = tmp_path / "outer"
-    (outer / "docs/memory/adr").mkdir(parents=True)
+    (outer / "docs/adlc/memory/adr").mkdir(parents=True)
     inner = outer / "inner"
     (inner / ".git").mkdir(parents=True)
     (inner / "pkg").mkdir()
@@ -226,7 +227,7 @@ def test_compute_trust_tier_unverified_and_no_generated(twin):
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
 def test_resolve_okf_path_edge_cases(tmp_path, twin):
-    bundle = tmp_path / "docs/memory"
+    bundle = tmp_path / "docs/adlc/memory"
     target = bundle / "adr/knowledge-plane/ADR-okf.md"
     target.parent.mkdir(parents=True)
     target.write_text("---\ntype: ADR\n---\n")
@@ -259,7 +260,7 @@ def test_resolve_okf_path_edge_cases(tmp_path, twin):
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
 def test_load_subsystems_formats(tmp_path, twin):
-    bundle = tmp_path / "docs/memory"
+    bundle = tmp_path / "docs/adlc/memory"
     bundle.mkdir(parents=True)
     assert _load_subsystems(twin, bundle) == []
 

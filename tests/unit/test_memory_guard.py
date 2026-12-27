@@ -32,7 +32,7 @@ clauses:
     action: allow
   - id: deny-accepted-record-writes-unattended
     match:
-      path_glob: "docs/memory/{adr,pdr,chdr,cdr}/**"
+      path_glob: "docs/adlc/memory/{adr,pdr,chdr,cdr}/**"
       tool: "write|edit"
       attended: false
     action: deny
@@ -47,7 +47,7 @@ clauses:
     record: adr/ADR-policy-carrier.md
   - id: deny-policy-self-edit
     match:
-      path_glob: "docs/memory/policies/**"
+      path_glob: "docs/adlc/memory/policies/**"
       tool: "write|edit|bash"
     action: deny
     reason: "The compiled bundle is machine-only"
@@ -79,7 +79,7 @@ def test_mg_globmatch_brace_expansion():
     r = subprocess.run(
         ["bash", "-c",
          f'source "{SCRIPT}" >/dev/null 2>&1; '
-         'mg_globmatch "docs/memory/adr/core/ADR-1.md" "docs/memory/{adr,pdr,chdr,cdr}/**" && echo HIT'],
+         'mg_globmatch "docs/adlc/memory/adr/core/ADR-1.md" "docs/adlc/memory/{adr,pdr,chdr,cdr}/**" && echo HIT'],
         capture_output=True, text=True,
     )
     assert r.returncode == 0
@@ -90,7 +90,7 @@ def test_mg_globmatch_literal_and_star():
     r = subprocess.run(
         ["bash", "-c",
          f'source "{SCRIPT}" >/dev/null 2>&1; '
-         'mg_globmatch "docs/memory/policies/memory-guard.yml" "docs/memory/policies/**" && echo HIT1; '
+         'mg_globmatch "docs/adlc/memory/policies/memory-guard.yml" "docs/adlc/memory/policies/**" && echo HIT1; '
          'mg_globmatch "a/b/c.yml" "a/*/*.yml" && echo HIT2; '
          'mg_globmatch "a/b.yml" "a/*/*.yml" && echo HIT3'],
         capture_output=True, text=True,
@@ -163,7 +163,7 @@ def test_mg_match_attended_field_gates_clause(tmp_path):
     bundle.write_text(BUNDLE)
     # attended:true call: deny-accepted-record-writes-unattended must not fire.
     out = mg_sh(
-        '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md","attended":true}',
+        '{"tool":"write","path":"docs/adlc/memory/adr/core/ADR-1.md","attended":true}',
         bundle,
     )
     data = __import__("json").loads(out)
@@ -212,7 +212,7 @@ version: 1
 clauses:
   - id: deny-accepted-record-writes-unattended
     match:
-      path_glob: "docs/memory/{adr,pdr,chdr,cdr}/**"
+      path_glob: "docs/adlc/memory/{adr,pdr,chdr,cdr}/**"
       tool: "write|edit"
       attended: false
     action: deny
@@ -245,7 +245,7 @@ def _run_cli(call: str, bundle: Path, attended: bool, audit: Path):
 def test_cli_unattended_write_to_accepted_record_denies(tmp_path):
     bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
     audit = tmp_path / "audit.jsonl"
-    call = '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md"}'
+    call = '{"tool":"write","path":"docs/adlc/memory/adr/core/ADR-1.md"}'
     r = _run_cli(call, bundle, attended=False, audit=audit)
     assert r.returncode == 1, (r.stdout, r.stderr)
     data = json_loads(r.stdout.strip())
@@ -262,7 +262,7 @@ def test_cli_unattended_write_to_accepted_record_denies(tmp_path):
 def test_cli_attended_same_call_warns_not_blocks(tmp_path):
     bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
     audit = tmp_path / "audit.jsonl"
-    call = '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md"}'
+    call = '{"tool":"write","path":"docs/adlc/memory/adr/core/ADR-1.md"}'
     r = _run_cli(call, bundle, attended=True, audit=audit)
     assert r.returncode == 0, (r.stdout, r.stderr)
     data = json_loads(r.stdout.strip())
@@ -333,7 +333,7 @@ def test_cli_warn_clause_audits_and_warns_stderr(tmp_path):
 def test_cli_verdict_is_exactly_one_line(tmp_path):
     bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
     audit = tmp_path / "audit.jsonl"
-    r = _run_cli('{"tool":"write","path":"docs/memory/adr/x.md"}', bundle, attended=False, audit=audit)
+    r = _run_cli('{"tool":"write","path":"docs/adlc/memory/adr/x.md"}', bundle, attended=False, audit=audit)
     lines = r.stdout.strip().splitlines()
     assert len(lines) == 1
     json_loads(lines[0])
@@ -350,7 +350,7 @@ def test_cli_powershell_parity_unattended_deny(tmp_path):
     bundle = tmp_path / "b.yml"; bundle.write_text(CLI_BUNDLE)
     audit_sh = tmp_path / "audit-sh.jsonl"
     audit_ps = tmp_path / "audit-ps.jsonl"
-    call = '{"tool":"write","path":"docs/memory/adr/core/ADR-1.md"}'
+    call = '{"tool":"write","path":"docs/adlc/memory/adr/core/ADR-1.md"}'
 
     r_sh = _run_cli(call, bundle, attended=False, audit=audit_sh)
 
@@ -390,10 +390,10 @@ TRACE = "\n".join([
     '{"ts":"2026-12-25T10:00:00Z","tool":"write","path":"src/main.py"}',
     '{"ts":"2026-12-25T10:01:00Z","tool":"write","path":"services/api/.env"}',
     '{"ts":"2026-12-25T10:02:00Z","tool":"bash","command":"run memory-doctor"}',
-    '{"ts":"2026-12-25T10:03:00Z","tool":"write","path":"docs/memory/adr/core/ADR-1.md"}',
+    '{"ts":"2026-12-25T10:03:00Z","tool":"write","path":"docs/adlc/memory/adr/core/ADR-1.md"}',
     '{"ts":"2026-12-25T10:04:00Z","tool":"bash","command":"memory-index --family all"}',
     '{"ts":"2026-12-25T10:05:00Z","tool":"write","path":".adlc/drafts/adr/ADR-2.md"}',
-    '{"ts":"2026-12-25T10:06:00Z","tool":"edit","path":"docs/memory/policies/memory-guard.yml"}',
+    '{"ts":"2026-12-25T10:06:00Z","tool":"edit","path":"docs/adlc/memory/policies/memory-guard.yml"}',
     '{"ts":"2026-12-25T10:07:00Z","tool":"write","path":"docs/superpowers/plans/x.md"}',
     '{"ts":"2026-12-25T10:08:00Z","tool":"bash","command":"git status"}',
     '{"ts":"2026-12-25T10:09:00Z","tool":"write","path":"README.md"}',

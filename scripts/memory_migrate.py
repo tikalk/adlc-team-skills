@@ -1,11 +1,11 @@
-"""Idempotent One-Time Workspace Migration & Repair Tool (docs/adlc/memory -> docs/memory OKF v0.3).
+"""Idempotent One-Time Workspace Migration & Repair Tool (legacy docs/memory -> docs/adlc/memory OKF v0.3).
 
 Zero third-party dependencies: Python 3.10+ standard library only.
 Zero skills -> adlc-cli coupling.
 
 Capabilities:
   - Maps all drifted `sub-system:` / `feature-area:` values into the 8 canonical
-    `docs/memory/subsystems.yml` folders (preserving specifics in `tags:`).
+    `docs/adlc/memory/subsystems.yml` folders (preserving specifics in `tags:`).
   - Renames boilerplate slugs (`lightweight-*-draft*`, `promoted-from-*`,
     `placeholder-*`, double `-amendment`, >60-char slugs) from H1/title and fixes
     prefix casing (`ADR-`, `PDR-`, `ChDR-`, `CDR-`).
@@ -15,10 +15,10 @@ Capabilities:
     (and `/constitution.md`), and converts out-of-bundle relative file links to
     inline repo-path code spans so OKF v0.3 bundle link checks pass without altering
     decision prose.
-  - Appends every moved/renamed path to `docs/memory/MIGRATION.md`.
-  - Creates `docs/memory/subsystems.yml`, `docs/memory/index.md` (`okf_version: "0.3"`),
-    and `docs/memory/MEMORY.md` (if absent), migrates `constitution.md`, and removes
-    stale `docs/adlc/memory/` and `.adlc/memory/` remnants via `git mv` / `git rm`
+  - Appends every moved/renamed path to `docs/adlc/memory/MIGRATION.md`.
+  - Creates `docs/adlc/memory/subsystems.yml`, `docs/adlc/memory/index.md` (`okf_version: "0.3"`),
+    and `docs/adlc/memory/MEMORY.md` (if absent), migrates `constitution.md`, and removes
+    stale `docs/memory/` and `.adlc/memory/` remnants via `git mv` / `git rm`
     when inside a git repository.
 """
 
@@ -561,7 +561,7 @@ _KEYWORD_SUBSYSTEM_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 class PlannedMove:
     family: str
     old_rel: str  # relative to repo root, e.g. docs/adlc/memory/adr/ADR-foo.md
-    new_rel: str  # relative to docs/memory, e.g. adr/control-plane/ADR-foo.md
+    new_rel: str  # relative to docs/adlc/memory, e.g. adr/control-plane/ADR-foo.md
     old_name: str
     new_name: str
     sub_system: str
@@ -1138,8 +1138,8 @@ def _rewrite_links_in_body(
 def plan_migration(repo_root: Path) -> dict[str, Any]:
     """Compute a complete, deterministic migration plan without modifying disk."""
     repo = Path(repo_root).resolve()
-    old_root = repo / "docs" / "adlc" / "memory"
-    new_root = repo / "docs" / "memory"
+    old_root = repo / "docs" / "memory"
+    new_root = repo / "docs" / "adlc" / "memory"
 
     moves: list[PlannedMove] = []
     renames: dict[str, str] = {}
@@ -1329,7 +1329,7 @@ def _ensure_bundle_root_files(new_root: Path, *, has_constitution: bool = False)
             memory_md,
             (
                 "# Workspace Memory\n\n"
-                "Canonical OKF v0.3 decision memory store (`docs/memory/`).\n"
+                "Canonical OKF v0.3 decision memory store (`docs/adlc/memory/`).\n"
                 "See [subsystems.yml](subsystems.yml) for the 8 canonical sub-system folders,\n"
                 "[MIGRATION.md](MIGRATION.md) for the historical ID/path mapping"
                 + const_note
@@ -1345,7 +1345,7 @@ def _append_migration_log(
     mig_path = new_root / "MIGRATION.md"
     existing = mig_path.read_text(encoding="utf-8") if mig_path.is_file() else "# Migration Map\n"
 
-    section_header = "## OKF v0.3 Consolidation (`docs/adlc/memory/` -> `docs/memory/`)"
+    section_header = "## OKF v0.3 Consolidation (legacy `docs/memory/` -> `docs/adlc/memory/`)"
     if section_header in existing:
         # Idempotent: avoid duplicating section
         return
@@ -1361,7 +1361,7 @@ def _append_migration_log(
     for m in moves:
         note = f"renamed ({m.renamed_reason})" if m.renamed_reason else "moved"
         lines.append(
-            f"| {m.family.upper()} | `{m.old_rel}` | `docs/memory/{m.new_rel}` | {note} |"
+            f"| {m.family.upper()} | `{m.old_rel}` | `docs/adlc/memory/{m.new_rel}` | {note} |"
         )
     _atomic_write_text(mig_path, "\n".join(lines) + "\n")
 
@@ -1372,8 +1372,8 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
     if plan is None:
         plan = plan_migration(repo)
 
-    old_root = repo / "docs" / "adlc" / "memory"
-    new_root = repo / "docs" / "memory"
+    old_root = repo / "docs" / "memory"
+    new_root = repo / "docs" / "adlc" / "memory"
     moves: list[PlannedMove] = plan["moves"]
 
     has_const = (old_root / "constitution.md").is_file() or (new_root / "constitution.md").is_file()
@@ -1395,7 +1395,7 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
         const_text = const_path.read_text(encoding="utf-8")
         updated_const = const_text.replace(
             "resource: ./docs/adlc/memory/constitution.md",
-            "resource: ./docs/memory/constitution.md",
+            "resource: ./docs/adlc/memory/constitution.md",
         )
         if updated_const != const_text:
             _atomic_write_text(const_path, updated_const)
@@ -1445,21 +1445,21 @@ def apply_migration(repo_root: Path, plan: dict[str, Any] | None = None) -> dict
     if moves:
         _append_migration_log(new_root, moves)
 
-    # Remove stale legacy index files & empty docs/adlc/memory/ + .adlc/memory/ remnants
+    # Remove stale legacy index files & empty docs/memory/ + .adlc/memory/ remnants
     for stale_rel in (
-        "docs/adlc/memory/adr.md",
-        "docs/adlc/memory/pdr.md",
-        "docs/adlc/memory/chdr.md",
-        "docs/adlc/memory/adr/adr.md",
-        "docs/adlc/memory/pdr/pdr.md",
-        "docs/adlc/memory/chdr/chdr.md",
+        "docs/memory/adr.md",
+        "docs/memory/pdr.md",
+        "docs/memory/chdr.md",
+        "docs/memory/adr/adr.md",
+        "docs/memory/pdr/pdr.md",
+        "docs/memory/chdr/chdr.md",
     ):
         stale_path = repo / stale_rel
         if stale_path.is_file():
             _git_rm_or_unlink(repo, stale_path)
 
-    # Clean up empty directories under docs/adlc/memory/ and .adlc/memory/
-    for legacy_dir in (repo / "docs" / "adlc" / "memory", repo / ".adlc" / "memory"):
+    # Clean up empty directories under docs/memory/ and .adlc/memory/
+    for legacy_dir in (repo / "docs" / "memory", repo / ".adlc" / "memory"):
         if legacy_dir.is_dir():
             for d in sorted(legacy_dir.rglob("*"), key=lambda p: len(p.parts), reverse=True):
                 if d.is_dir():
@@ -1513,7 +1513,7 @@ def _print_dry_run_report(plan: dict[str, Any]) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="memory-migrate",
-        description="One-time idempotent migrator from docs/adlc/memory/ to OKF v0.3 docs/memory/.",
+        description="One-time idempotent migrator from docs/adlc/memory/ to OKF v0.3 docs/adlc/memory/.",
     )
     parser.add_argument(
         "--repo",
@@ -1523,7 +1523,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="Print migration plan without modifying files.")
-    mode.add_argument("--apply", action="store_true", help="Execute migration and write docs/memory/.")
+    mode.add_argument("--apply", action="store_true", help="Execute migration and write docs/adlc/memory/.")
     return parser
 
 

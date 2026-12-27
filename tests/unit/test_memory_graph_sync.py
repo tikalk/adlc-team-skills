@@ -18,8 +18,8 @@ SCRIPT_PS1 = ROOT / "skills/memory/memory-tools/scripts/powershell/memory-graph-
 def _setup_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    (repo / "docs/memory/adr/knowledge-plane").mkdir(parents=True)
-    (repo / "docs/memory/adr/knowledge-plane/ADR-gateway.md").write_text(
+    (repo / "docs/adlc/memory/adr/knowledge-plane").mkdir(parents=True)
+    (repo / "docs/adlc/memory/adr/knowledge-plane/ADR-gateway.md").write_text(
         "---\n"
         "type: ADR\n"
         "status: accepted\n"
@@ -34,7 +34,7 @@ def _setup_repo(tmp_path: Path) -> Path:
         "The `src/gateway/server.py` entrypoint uses `GatewayHandler`.\n"
         "See [[ADR-other]].\n"
     )
-    (repo / "docs/memory/adr/knowledge-plane/ADR-old.md").write_text(
+    (repo / "docs/adlc/memory/adr/knowledge-plane/ADR-old.md").write_text(
         "---\n"
         "type: ADR\n"
         "status: superseded\n"
@@ -71,8 +71,8 @@ def test_scan_records_contract(tmp_path):
 def test_scan_records_workspace_wide(tmp_path):
     repo = tmp_path / "ws"
     (repo / ".git").mkdir(parents=True)
-    (repo / "docs/memory/pdr/platform").mkdir(parents=True)
-    (repo / "docs/memory/pdr/platform/PDR-wide.md").write_text(
+    (repo / "docs/adlc/memory/pdr/platform").mkdir(parents=True)
+    (repo / "docs/adlc/memory/pdr/platform/PDR-wide.md").write_text(
         "---\ntype: PDR\nstatus: accepted\nrepos: []\n---\n# Wide\n`anywhere/file.ts`\n"
     )
     r = subprocess.run(
@@ -245,7 +245,7 @@ def test_sync_end_to_end_uses_pregenerated_graph(tmp_path):
         ],
         "edges": [],
     }))
-    out = repo / "docs/memory/graph/memory-graph.json"
+    out = repo / "docs/adlc/memory/graph/memory-graph.json"
     env = dict(os.environ, MG_NO_GRAPHIFY="1")
     res = subprocess.run(
         ["bash", str(SCRIPT), "--repo", str(repo)], env=env,
@@ -298,11 +298,11 @@ def test_sync_ps1_parity_end_to_end(tmp_path):
     env = dict(os.environ, MG_NO_GRAPHIFY="1")
     r_sh = subprocess.run(["bash", str(SCRIPT), "--repo", str(repo)],
                           capture_output=True, text=True, timeout=30, env=env)
-    out_sh = (repo / "docs/memory/graph/memory-graph.json").read_bytes()
-    (repo / "docs/memory/graph/memory-graph.json").unlink()
+    out_sh = (repo / "docs/adlc/memory/graph/memory-graph.json").read_bytes()
+    (repo / "docs/adlc/memory/graph/memory-graph.json").unlink()
     r_ps = subprocess.run(["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--repo", str(repo)],
                           capture_output=True, text=True, timeout=60, env=env)
-    out_ps = (repo / "docs/memory/graph/memory-graph.json").read_bytes()
+    out_ps = (repo / "docs/adlc/memory/graph/memory-graph.json").read_bytes()
     assert r_sh.returncode == 0, r_sh.stderr
     assert r_ps.returncode == 0, r_ps.stderr
     assert out_sh == out_ps

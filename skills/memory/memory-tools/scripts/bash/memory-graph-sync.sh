@@ -317,7 +317,7 @@ mg_compile_overlay() {
 mg_sync_repo() {
   local repo_dir="$1"
   local cache="$repo_dir/.adlc/graphify-cache/graph.json"
-  local out_dir="$repo_dir/docs/memory/graph"
+  local out_dir="$repo_dir/docs/adlc/memory/graph"
   local out="$out_dir/memory-graph.json"
 
   # Refresh the cache when graphify is available (incremental, zero LLM).

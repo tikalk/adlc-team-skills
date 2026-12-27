@@ -7,7 +7,7 @@
 
 .DESCRIPTION
     Evaluates a mutating tool call against the compiled policy bundle
-    (docs/memory/policies/memory-guard.yml, Contract 3) BEFORE execution.
+    (docs/adlc/memory/policies/memory-guard.yml, Contract 3) BEFORE execution.
 
     Matcher core (dot-sourcable; -SourceOnly suppresses CLI dispatch):
       Mg-GlobMatch <value> <glob>      -> $true/$false; braces {a,b} expand
@@ -351,7 +351,7 @@ if (-not $SourceOnly) {
             $p = Join-Path (Get-Location) (Join-Path $cand 'policies/memory-guard.yml')
             if (Test-Path $p) { $memRoot = $p; break }
         }
-        if ($memRoot) { $Bundle = $memRoot } else { $Bundle = (Join-Path (Get-Location) 'docs/memory/policies/memory-guard.yml') }
+        if ($memRoot) { $Bundle = $memRoot } else { $Bundle = (Join-Path (Get-Location) 'docs/adlc/memory/policies/memory-guard.yml') }
     }
     if (-not $Audit) { $Audit = (Join-Path (Get-Location) '.adlc/policy-audit.jsonl') }
     Invoke-MgCheck -BundlePath $Bundle -AuditPath $Audit

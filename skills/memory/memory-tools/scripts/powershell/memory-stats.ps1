@@ -81,7 +81,7 @@ function Get-MsEvalCount {
         return (Get-MsFamilyFileCount -FamilyDir (Join-Path $MemRoot 'evals') -Prefix 'eval-')
     }
     foreach ($cand in @(
-        (Join-Path $ResolvedCwd 'docs/memory/evals'),
+        (Join-Path $ResolvedCwd 'docs/adlc/memory/evals'),
         (Join-Path $ResolvedCwd 'docs/adlc/memory/evals'),
         (Join-Path $ResolvedCwd '.adlc/memory/evals')
     )) {

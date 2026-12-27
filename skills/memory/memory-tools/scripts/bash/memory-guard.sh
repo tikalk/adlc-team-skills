@@ -416,7 +416,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     if [ -n "$_mem_root" ] && [ -f "$_mem_root/policies/memory-guard.yml" ]; then
       BUNDLE_ARG="$_mem_root/policies/memory-guard.yml"
     else
-      BUNDLE_ARG="$PWD/docs/memory/policies/memory-guard.yml"
+      BUNDLE_ARG="$PWD/docs/adlc/memory/policies/memory-guard.yml"
     fi
   fi
   if [ -z "$AUDIT_ARG" ]; then

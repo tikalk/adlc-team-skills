@@ -3,7 +3,7 @@
 # Pure shell (grep/sed), no runtime dependencies.
 set -euo pipefail
 
-# Layout roots (.adlc/ machine pipeline; docs/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
+# Layout roots (.adlc/ machine pipeline; docs/adlc/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
 ADLC_DIR="${ADLC_DIR:-.adlc}"
 DOCS_MEMORY="${DOCS_MEMORY:-docs/memory}"
 DOCS_ADLC_DIR="${DOCS_ADLC_DIR:-docs/adlc}"
@@ -115,8 +115,8 @@ if [ -f "$AGENTS_FILE" ] && awk -v s="$CONTRACT_SENTINEL" '
   CONTRACT_IN_AGENTS=true
 fi
 
-# Unified memory-stats discovery (OKF v0.3 canonical docs/memory/ ->
-# docs/adlc/memory/ -> .adlc/memory/, case-insensitive ChDR prefixes,
+# Unified memory-stats discovery (OKF v0.3 canonical docs/adlc/memory/ ->
+# legacy .adlc/memory/, case-insensitive ChDR prefixes,
 # sub-system folders, project CDRs, open-only pending drafts). Run early so
 # both Project CDR injection and Scope/Pending counts share one resolved root.
 _REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
@@ -143,8 +143,8 @@ if [ "$DOCS_MEMORY" = "docs/memory" ] && [ "$DOCS_ADLC_MEMORY" = "docs/adlc/memo
   fi
 fi
 
-# Project memory root resolution for Project CDRs (docs/memory/ ->
-# docs/adlc/memory/ -> .adlc/memory/, with bounded workspace walk-up).
+# Project memory root resolution for Project CDRs (canonical docs/adlc/memory/ ->
+# legacy docs/memory/ + .adlc/memory/, with bounded workspace walk-up).
 _boot_dir_has_mem_marker() {
   local mem_dir="$1"
   local kind="$2"
@@ -203,12 +203,12 @@ _boot_resolve_project_memory_root() {
     printf '%s\n' "$_STATS_MEM_ROOT"
     return 0
   fi
-  if _boot_dir_has_mem_marker "$DOCS_MEMORY" "canonical"; then
-    printf '%s\n' "$DOCS_MEMORY"
+  if _boot_dir_has_mem_marker "$DOCS_ADLC_MEMORY" "canonical"; then
+    printf '%s\n' "$DOCS_ADLC_MEMORY"
     return 0
   fi
-  if _boot_dir_has_mem_marker "$DOCS_ADLC_MEMORY" "transition"; then
-    printf '%s\n' "$DOCS_ADLC_MEMORY"
+  if _boot_dir_has_mem_marker "$DOCS_MEMORY" "legacy"; then
+    printf '%s\n' "$DOCS_MEMORY"
     return 0
   fi
   if _boot_dir_has_mem_marker ".adlc/memory" "legacy"; then
@@ -219,12 +219,12 @@ _boot_resolve_project_memory_root() {
   cur="$(cd -P . 2>/dev/null && pwd -P || pwd)"
   toplevel="$(_boot_find_git_toplevel "$cur" || true)"
   while true; do
-    if _boot_dir_has_mem_marker "$cur/docs/memory" "canonical"; then
-      printf '%s\n' "$cur/docs/memory"
+    if _boot_dir_has_mem_marker "$cur/docs/adlc/memory" "canonical"; then
+      printf '%s\n' "$cur/docs/adlc/memory"
       return 0
     fi
-    if _boot_dir_has_mem_marker "$cur/docs/adlc/memory" "transition"; then
-      printf '%s\n' "$cur/docs/adlc/memory"
+    if _boot_dir_has_mem_marker "$cur/docs/memory" "legacy"; then
+      printf '%s\n' "$cur/docs/memory"
       return 0
     fi
     if _boot_dir_has_mem_marker "$cur/.adlc/memory" "legacy"; then
@@ -546,9 +546,9 @@ echo ""
 echo "| Boot | Injects | Invoke When | Capture Via |"
 echo "|--|--|--|--|"
 echo "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
-echo "| product-boot | PDR index (docs/memory/pdr/ + docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
-echo "| change-boot | ChDR index (docs/memory/chdr/ + docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
-echo "| team-levelup | CDR module bodies (docs/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
+echo "| product-boot | PDR index (docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
+echo "| change-boot | ChDR index (docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
+echo "| team-levelup | CDR module bodies (docs/adlc/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
 echo "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |
 | memory-boot | memory-context brief (read-only: Codebase Facts + Governing Policy + Working-State Anchor) | codebase orientation, cross-repo navigation, file-scoped governing rules, cross-harness resume | read-only — no capture; delegates to memory-context |"
 echo ""
@@ -583,9 +583,9 @@ _count_records_in_dir() { # $1=dir $2=case-insensitive-glob
 }
 
 if [ "$_USE_MEMORY_STATS" != "true" ]; then
-  # Inline fallback when memory-tools is absent: canonical docs/memory/ wins
-  # when present with a marker, else transition docs/adlc/memory/ + legacy .adlc/memory/.
-  _CANON_MEM="${DOCS_MEMORY:-docs/memory}"
+  # Inline fallback when memory-tools is absent: canonical docs/adlc/memory/
+  # wins when present with a marker, else legacy docs/memory/ + .adlc/memory/.
+  _CANON_MEM="${DOCS_ADLC_MEMORY:-docs/adlc/memory}"
   _HAS_CANON_MEM=false
   if [ -d "$_CANON_MEM" ] && {
     [ -f "$_CANON_MEM/index.md" ] || [ -f "$_CANON_MEM/subsystems.yml" ] \
@@ -595,15 +595,15 @@ if [ "$_USE_MEMORY_STATS" != "true" ]; then
     _HAS_CANON_MEM=true
   fi
   if [ "$_HAS_CANON_MEM" != "true" ]; then
-    # Transition docs/adlc/memory + legacy .adlc/memory dual-read fallback.
-    ADR_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/adr" 'adr-*.md') + $(_count_records_in_dir ".adlc/memory/adr" 'adr-*.md') ))
-    PDR_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/pdr" 'pdr-*.md') + $(_count_records_in_dir ".adlc/memory/pdr" 'pdr-*.md') ))
-    _CHDR_DIR=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md') + $(_count_records_in_dir ".adlc/memory/chdr" '[Cc][Hh][Dd][Rr]-*.md') ))
+    # Legacy docs/memory + .adlc/memory dual-read fallback.
+    ADR_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/adr" 'adr-*.md') + $(_count_records_in_dir ".adlc/memory/adr" 'adr-*.md') ))
+    PDR_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/pdr" 'pdr-*.md') + $(_count_records_in_dir ".adlc/memory/pdr" 'pdr-*.md') ))
+    _CHDR_DIR=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md') + $(_count_records_in_dir ".adlc/memory/chdr" '[Cc][Hh][Dd][Rr]-*.md') ))
     if [ "$_CHDR_DIR" -gt 0 ]; then
       CHDR_COUNT=$_CHDR_DIR
     else
       _CHDR_ROWS=0
-      for _chdr_index in "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr/chdr.md" "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/chdr.md"; do
+      for _chdr_index in "${DOCS_MEMORY:-docs/memory}/chdr/chdr.md" "${DOCS_MEMORY:-docs/memory}/chdr.md"; do
         if [ -f "$_chdr_index" ]; then
           _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
           case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac

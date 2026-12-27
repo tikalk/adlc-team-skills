@@ -2,7 +2,7 @@
 # PowerShell native (ConvertFrom-Json).
 $ErrorActionPreference = "Stop"
 
-# Layout roots (.adlc/ machine pipeline; docs/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
+# Layout roots (.adlc/ machine pipeline; docs/adlc/memory/ canonical OKF v0.3; docs/adlc/ human-facing deliverables)
 $ADLC_DIR = if ($env:ADLC_DIR) { $env:ADLC_DIR } else { ".adlc" }
 $DOCS_MEMORY = if ($env:DOCS_MEMORY) { $env:DOCS_MEMORY } else { "docs/memory" }
 $DOCS_ADLC_DIR = if ($env:DOCS_ADLC_DIR) { $env:DOCS_ADLC_DIR } else { "docs/adlc" }
@@ -123,7 +123,7 @@ if (Test-Path $AgentsFile -PathType Leaf) {
     }
 }
 
-# Unified memory-stats discovery (OKF v0.3 canonical docs/memory/ ->
+# Unified memory-stats discovery (OKF v0.3 canonical docs/adlc/memory/ ->
 # docs/adlc/memory/ -> .adlc/memory/, case-insensitive ChDR prefixes,
 # sub-system folders, project CDRs, open-only pending drafts). Run early so
 # both Project CDR injection and Scope/Pending counts share one resolved root.
@@ -166,7 +166,7 @@ if ($DOCS_MEMORY -eq "docs/memory" -and $DOCS_ADLC_MEMORY -eq "docs/adlc/memory"
     } catch { $UseMemoryStats = $false }
 }
 
-# Project memory root resolution for Project CDRs (docs/memory/ ->
+# Project memory root resolution for Project CDRs (canonical docs/adlc/memory/ ->
 # docs/adlc/memory/ -> .adlc/memory/, with bounded workspace walk-up).
 function Test-BootDirHasMemMarker {
     param([string]$MemDir, [string]$Kind)
@@ -223,16 +223,16 @@ function Find-BootGitToplevel {
 
 function Resolve-BootProjectMemoryRoot {
     if ($UseMemoryStats -and $StatsMemRoot) { return $StatsMemRoot }
-    if (Test-BootDirHasMemMarker -MemDir $DOCS_MEMORY -Kind 'canonical') { return $DOCS_MEMORY }
-    if (Test-BootDirHasMemMarker -MemDir $DOCS_ADLC_MEMORY -Kind 'transition') { return $DOCS_ADLC_MEMORY }
+    if (Test-BootDirHasMemMarker -MemDir $DOCS_ADLC_MEMORY -Kind 'canonical') { return $DOCS_ADLC_MEMORY }
+    if (Test-BootDirHasMemMarker -MemDir $DOCS_MEMORY -Kind 'legacy') { return $DOCS_MEMORY }
     if (Test-BootDirHasMemMarker -MemDir '.adlc/memory' -Kind 'legacy') { return '.adlc/memory' }
     $cur = (Get-Location).Path.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
     $toplevel = Find-BootGitToplevel -StartDir $cur
     while ($true) {
-        $c1 = Join-Path $cur 'docs/memory'
+        $c1 = Join-Path $cur 'docs/adlc/memory'
         if (Test-BootDirHasMemMarker -MemDir $c1 -Kind 'canonical') { return $c1 }
-        $c2 = Join-Path $cur 'docs/adlc/memory'
-        if (Test-BootDirHasMemMarker -MemDir $c2 -Kind 'transition') { return $c2 }
+        $c2 = Join-Path $cur 'docs/memory'
+        if (Test-BootDirHasMemMarker -MemDir $c2 -Kind 'legacy') { return $c2 }
         $c3 = Join-Path $cur '.adlc/memory'
         if (Test-BootDirHasMemMarker -MemDir $c3 -Kind 'legacy') { return $c3 }
         if (Test-BootIsWorkspaceRoot -Dir $cur) { return "" }
@@ -575,9 +575,9 @@ Write-Output ""
 Write-Output "| Boot | Injects | Invoke When | Capture Via |"
 Write-Output "|--|--|--|--|"
 Write-Output "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
-Write-Output "| product-boot | PDR index (docs/memory/pdr/ + docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
-Write-Output "| change-boot | ChDR index (docs/memory/chdr/ + docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
-Write-Output "| team-levelup | CDR module bodies (docs/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
+Write-Output "| product-boot | PDR index (docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
+Write-Output "| change-boot | ChDR index (docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
+Write-Output "| team-levelup | CDR module bodies (docs/adlc/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
 Write-Output "| tech-radar-boot | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest /architect-specify |
 | memory-boot | memory-context brief (read-only: Codebase Facts + Governing Policy + Working-State Anchor) | codebase orientation, cross-repo navigation, file-scoped governing rules, cross-harness resume | read-only — no capture; delegates to memory-context |"
 Write-Output ""
@@ -615,40 +615,40 @@ function Count-RecordsInDir {
 }
 
 if (-not $UseMemoryStats) {
-    $hasCanonMem = (Test-Path $DOCS_MEMORY -PathType Container) -and (
-        (Test-Path (Join-Path $DOCS_MEMORY "index.md") -PathType Leaf) -or
-        (Test-Path (Join-Path $DOCS_MEMORY "subsystems.yml") -PathType Leaf) -or
-        (Test-Path (Join-Path $DOCS_MEMORY "adr") -PathType Container) -or
-        (Test-Path (Join-Path $DOCS_MEMORY "pdr") -PathType Container) -or
-        (Test-Path (Join-Path $DOCS_MEMORY "chdr") -PathType Container) -or
-        (Test-Path (Join-Path $DOCS_MEMORY "cdr") -PathType Container)
+    $hasCanonMem = (Test-Path $DOCS_ADLC_MEMORY -PathType Container) -and (
+        (Test-Path (Join-Path $DOCS_ADLC_MEMORY "index.md") -PathType Leaf) -or
+        (Test-Path (Join-Path $DOCS_ADLC_MEMORY "subsystems.yml") -PathType Leaf) -or
+        (Test-Path (Join-Path $DOCS_ADLC_MEMORY "adr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_ADLC_MEMORY "pdr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_ADLC_MEMORY "chdr") -PathType Container) -or
+        (Test-Path (Join-Path $DOCS_ADLC_MEMORY "cdr") -PathType Container)
     )
     if ($hasCanonMem) {
-        $AdrCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "adr") '^adr-.*\.md$'
-        $PdrCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "pdr") '^pdr-.*\.md$'
-        $ChdrFileCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "chdr") '^chdr-.*\.md$'
+        $AdrCount = Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "adr") '^adr-.*\.md$'
+        $PdrCount = Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "pdr") '^pdr-.*\.md$'
+        $ChdrFileCount = Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "chdr") '^chdr-.*\.md$'
         if ($ChdrFileCount -gt 0) {
             $ChdrCount = $ChdrFileCount
         } else {
             $ChdrCount = 0
-            foreach ($chdrIndex in @((Join-Path $DOCS_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_MEMORY "chdr.md"))) {
+            foreach ($chdrIndex in @((Join-Path $DOCS_ADLC_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_ADLC_MEMORY "chdr.md"))) {
                 if (Test-Path $chdrIndex -PathType Leaf) {
                     $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
                     break
                 }
             }
         }
-        $EvalCount = Count-RecordsInDir (Join-Path $DOCS_MEMORY "evals") '^eval-.*\.md$'
+        $EvalCount = Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "evals") '^eval-.*\.md$'
     } else {
-        # Transition docs/adlc/memory + legacy .adlc/memory dual-read fallback.
-        $AdrCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "adr") '^adr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/adr" '^adr-.*\.md$')
-        $PdrCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "pdr") '^pdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/pdr" '^pdr-.*\.md$')
-        $ChdrFileCount = (Count-RecordsInDir (Join-Path $DOCS_ADLC_MEMORY "chdr") '^chdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/chdr" '^chdr-.*\.md$')
+        # Legacy docs/memory + .adlc/memory dual-read fallback.
+        $AdrCount = (Count-RecordsInDir (Join-Path $DOCS_MEMORY "adr") '^adr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/adr" '^adr-.*\.md$')
+        $PdrCount = (Count-RecordsInDir (Join-Path $DOCS_MEMORY "pdr") '^pdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/pdr" '^pdr-.*\.md$')
+        $ChdrFileCount = (Count-RecordsInDir (Join-Path $DOCS_MEMORY "chdr") '^chdr-.*\.md$') + (Count-RecordsInDir ".adlc/memory/chdr" '^chdr-.*\.md$')
         if ($ChdrFileCount -gt 0) {
             $ChdrCount = $ChdrFileCount
         } else {
             $ChdrCount = 0
-            foreach ($chdrIndex in @((Join-Path $DOCS_ADLC_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_ADLC_MEMORY "chdr.md"))) {
+            foreach ($chdrIndex in @((Join-Path $DOCS_MEMORY "chdr/chdr.md"), (Join-Path $DOCS_MEMORY "chdr.md"))) {
                 if (Test-Path $chdrIndex -PathType Leaf) {
                     $ChdrCount += @(Select-String -Path $chdrIndex -Pattern '^\| *chdr' -ErrorAction SilentlyContinue).Count
                     break

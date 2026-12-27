@@ -18,7 +18,7 @@ BOOT_PS1 = ROOT / "skills/team/team-boot/scripts/powershell/boot.ps1"
 
 def test_memory_stats_and_boot_chdr_counts(tmp_path):
     (tmp_path / ".git").mkdir()
-    # Transition layout with uppercase CHDR- filename
+    # Single canonical root: flat legacy-case ChDR filename still counts
     (tmp_path / "docs/adlc/memory/chdr").mkdir(parents=True)
     (tmp_path / "docs/adlc/memory/chdr/CHDR-legacy-case.md").write_text(
         "---\ntype: ChDR\nstatus: accepted\n---\n"
@@ -29,13 +29,13 @@ def test_memory_stats_and_boot_chdr_counts(tmp_path):
     assert r1.returncode == 0
     assert json.loads(r1.stdout)["chdrs"] == 1
 
-    # Canonical layout with sub-system folder
-    (tmp_path / "docs/memory/chdr/system").mkdir(parents=True)
-    (tmp_path / "docs/memory/chdr/system/ChDR-new-okf.md").write_text(
+    # Sub-system folder record added — both counted under the one root
+    (tmp_path / "docs/adlc/memory/chdr/system").mkdir(parents=True)
+    (tmp_path / "docs/adlc/memory/chdr/system/ChDR-new-okf.md").write_text(
         "---\ntype: ChDR\nstatus: stable\nx-adlc-sub-system: system\n---\n"
     )
-    (tmp_path / "docs/memory/adr/knowledge-plane").mkdir(parents=True)
-    (tmp_path / "docs/memory/adr/knowledge-plane/ADR-one.md").write_text(
+    (tmp_path / "docs/adlc/memory/adr/knowledge-plane").mkdir(parents=True)
+    (tmp_path / "docs/adlc/memory/adr/knowledge-plane/ADR-one.md").write_text(
         "---\ntype: ADR\nstatus: stable\nx-adlc-sub-system: knowledge-plane\n---\n"
     )
     r2 = subprocess.run(
@@ -43,7 +43,7 @@ def test_memory_stats_and_boot_chdr_counts(tmp_path):
     )
     data = json.loads(r2.stdout)
     assert data["layout"] == "canonical"
-    assert data["chdrs"] == 1 and data["adrs"] == 1
+    assert data["chdrs"] == 2 and data["adrs"] == 1
 
 
 def test_memory_stats_schema_none_and_legacy(tmp_path):
@@ -96,8 +96,8 @@ def test_memory_stats_schema_none_and_legacy(tmp_path):
 def test_memory_stats_directives_project_cdrs_and_pending_drafts(tmp_path):
     project = tmp_path / "project"
     (project / ".git").mkdir(parents=True)
-    (project / "docs/memory/cdr/platform").mkdir(parents=True)
-    (project / "docs/memory/cdr/platform/CDR-local-rule.md").write_text("# Local CDR\n")
+    (project / "docs/adlc/memory/cdr/platform").mkdir(parents=True)
+    (project / "docs/adlc/memory/cdr/platform/CDR-local-rule.md").write_text("# Local CDR\n")
 
     # Pending drafts
     (project / ".adlc/drafts/adr").mkdir(parents=True)
@@ -145,10 +145,10 @@ def test_memory_stats_ps1_parity(tmp_path):
     if shutil.which("pwsh") is None:
         pytest.skip("pwsh not installed")
     (tmp_path / ".git").mkdir()
-    (tmp_path / "docs/memory/chdr/system").mkdir(parents=True)
-    (tmp_path / "docs/memory/chdr/system/CHDR-upper.md").write_text("# CHDR\n")
-    (tmp_path / "docs/memory/adr/core").mkdir(parents=True)
-    (tmp_path / "docs/memory/adr/core/ADR-001.md").write_text("# ADR\n")
+    (tmp_path / "docs/adlc/memory/chdr/system").mkdir(parents=True)
+    (tmp_path / "docs/adlc/memory/chdr/system/CHDR-upper.md").write_text("# CHDR\n")
+    (tmp_path / "docs/adlc/memory/adr/core").mkdir(parents=True)
+    (tmp_path / "docs/adlc/memory/adr/core/ADR-001.md").write_text("# ADR\n")
 
     r_sh = subprocess.run(
         ["bash", str(SCRIPT), "--cwd", str(tmp_path)], capture_output=True, text=True
@@ -180,15 +180,15 @@ def _setup_boot_project(tmp_path: Path) -> Path:
     (project / ".adlc/init-options.json").write_text(
         json.dumps({"team_ai_directives": str(directives)})
     )
-    # Transition CHDR (should be shadowed by canonical docs/memory/)
-    (project / "docs/adlc/memory/chdr").mkdir(parents=True)
-    (project / "docs/adlc/memory/chdr/CHDR-old.md").write_text("# old\n")
-    # Canonical docs/memory/ with sub-system folders + uppercase CHDR
-    (project / "docs/memory/chdr/system").mkdir(parents=True)
-    (project / "docs/memory/chdr/system/CHDR-new-upper.md").write_text("# new upper\n")
-    (project / "docs/memory/chdr/system/ChDR-new-mixed.md").write_text("# new mixed\n")
-    (project / "docs/memory/adr/core").mkdir(parents=True)
-    (project / "docs/memory/adr/core/ADR-001.md").write_text("# adr\n")
+    # Legacy-root CHDR (docs/memory must be shadowed by canonical docs/adlc/memory/)
+    (project / "docs/memory/chdr").mkdir(parents=True)
+    (project / "docs/memory/chdr/CHDR-old.md").write_text("# old\n")
+    # Canonical docs/adlc/memory/ with sub-system folders + uppercase CHDR
+    (project / "docs/adlc/memory/chdr/system").mkdir(parents=True)
+    (project / "docs/adlc/memory/chdr/system/CHDR-new-upper.md").write_text("# new upper\n")
+    (project / "docs/adlc/memory/chdr/system/ChDR-new-mixed.md").write_text("# new mixed\n")
+    (project / "docs/adlc/memory/adr/core").mkdir(parents=True)
+    (project / "docs/adlc/memory/adr/core/ADR-001.md").write_text("# adr\n")
     return project
 
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env pwsh
 # settle-run.ps1 — the run-end check for lifecycle row 8 (PowerShell twin of
-# settle-run.sh; adlc-workspace#254). When it moves, its usage, exit codes and
-# why it is never called from inside a mission: see the bash twin.
+# settle-run.sh; adlc-workspace#254). Every runner calls it once at run end
+# (adlc-workspace#468); when it moves, its usage, exit codes and why it is
+# never called from inside a mission: see the bash twin.
 #
 # Usage: settle-run.ps1 --run-status <succeeded|failed> --checks <passed|failed|none>
 #          --since <ISO time> [--issue <group>/<project>#<iid>]

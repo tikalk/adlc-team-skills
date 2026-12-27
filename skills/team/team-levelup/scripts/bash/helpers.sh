@@ -66,12 +66,12 @@ _tl_dir_has_memory_marker() {
 
 _tl_find_memory_dir() {
   local root="$1"
-  if _tl_dir_has_memory_marker "$root/docs/memory" "canonical"; then
-    printf '%s\n' "$root/docs/memory"
+  if _tl_dir_has_memory_marker "$root/docs/adlc/memory" "canonical"; then
+    printf '%s\n' "$root/docs/adlc/memory"
     return 0
   fi
-  if _tl_dir_has_memory_marker "$root/docs/adlc/memory" "transition"; then
-    printf '%s\n' "$root/docs/adlc/memory"
+  if _tl_dir_has_memory_marker "$root/docs/memory" "legacy"; then
+    printf '%s\n' "$root/docs/memory"
     return 0
   fi
   if _tl_dir_has_memory_marker "$root/.adlc/memory" "legacy"; then
@@ -135,11 +135,11 @@ resolve_project_memory_root() {
   done
 
   if [[ -n "$ws_root" ]]; then
-    printf '%s\n' "$ws_root/docs/memory"
+    printf '%s\n' "$ws_root/docs/adlc/memory"
   elif [[ -n "$toplevel" ]]; then
-    printf '%s\n' "$toplevel/docs/memory"
+    printf '%s\n' "$toplevel/docs/adlc/memory"
   else
-    printf '%s\n' "$start/docs/memory"
+    printf '%s\n' "$start/docs/adlc/memory"
   fi
 }
 

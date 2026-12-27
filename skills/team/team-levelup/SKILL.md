@@ -25,7 +25,7 @@ the searched line only — no table, never a table header.
 
 When no local context-module or project CDR records exist in the current working
 directory and the directory sits inside a workspace (detected via a `.gitmodules`
-marker in an ancestor), read the workspace root's `docs/memory/` (or
+marker in an ancestor), read the workspace root's `docs/adlc/memory/` (or
 `docs/adlc/memory/` transition / `.adlc/memory/` legacy) records instead.
 
 ## When to use
@@ -53,7 +53,7 @@ CDR promotion follows a two-stage OKF v0.3 storage model:
    <repo>/
    ├── .adlc/drafts/cdr/
    │   └── CDR-prefer-pure-shell-twins.md     # Pending slug-only draft
-   └── <memory_root>/cdr/                     # docs/memory/ (canonical) -> docs/adlc/memory/ -> .adlc/memory/
+   └── <memory_root>/cdr/                     # docs/adlc/memory/ (canonical) -> docs/adlc/memory/ -> .adlc/memory/
        ├── cdr.md                             # Compiled family index (memory-index)
        └── <sub-system>/
            ├── index.md                       # Compiled sub-system index (no frontmatter)
@@ -91,7 +91,7 @@ Parse JSON for:
 - `TEAM_AI_DIRECTIVES` — configured org directives path
 - `BRANCH` — active branch
 - `LOCAL_CDR_DRAFTS_DIR` — `<repo>/.adlc/drafts/cdr`
-- `PROJECT_CDR_DIR` — `<memory_root>/cdr` (resolved via `docs/memory/` → `docs/adlc/memory/` → `.adlc/memory/`)
+- `PROJECT_CDR_DIR` — `<memory_root>/cdr` (resolved via `docs/adlc/memory/` → `docs/adlc/memory/` → `.adlc/memory/`)
 - `UPSTREAM_CANDIDATES` — count of `x-adlc-scope: org-candidate` records in `PROJECT_CDR_DIR` lacking `x-adlc-upstreamed:`
 
 Stage 1 (local draft capture and project-memory promotion) works even when `TEAM_AI_DIRECTIVES` is not configured. Stage 2 (`/team-levelup --upstream`) requires `TEAM_AI_DIRECTIVES` — if absent, stop and ask the user to run `/team-setup`.

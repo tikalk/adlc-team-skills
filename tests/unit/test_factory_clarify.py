@@ -833,7 +833,7 @@ def test_inventory_without_drafts_outside_workspace_is_zero(tmp_path, interprete
         assert "total pending: 0" in r.stdout
 
 
-# ── OKF v0.3 alignment: docs/memory root, x-adlc-status, nested sub-systems ──
+# ── OKF v0.3 alignment: docs/adlc/memory root, x-adlc-status, nested sub-systems ──
 
 def write_okf_record(path, *, status="stable", x_status="accepted", superseded_by=""):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -854,11 +854,11 @@ def write_okf_record(path, *, status="stable", x_status="accepted", superseded_b
 
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
 def test_alignment_report_reads_canonical_okf_v03_nested_records(tmp_path, interpreter):
-    """Canonical docs/memory/<class>/<sub-system>/ records count by their
+    """Canonical docs/adlc/memory/<class>/<sub-system>/ records count by their
     x-adlc-status decision status; a deprecated/superseded record carrying a
     legacy `Accepted (merged into …)` x-adlc-status never marks docs stale."""
     compiled_docs(tmp_path, when=1_750_000_000)
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     mem.mkdir(parents=True, exist_ok=True)
     (mem / "index.md").write_text('---\nokf_version: "0.3"\n---\n', encoding="utf-8")
     (mem / "subsystems.yml").write_text("subsystems:\n  - control-plane\n", encoding="utf-8")
@@ -878,15 +878,16 @@ def test_alignment_report_reads_canonical_okf_v03_nested_records(tmp_path, inter
 
 
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
-def test_alignment_report_canonical_root_beats_transition_fallback(tmp_path, interpreter):
-    """Root precedence: docs/memory wins over docs/adlc/memory fallback."""
+def test_alignment_report_canonical_root_beats_legacy_fallback(tmp_path, interpreter):
+    """Root precedence: canonical docs/adlc/memory wins over legacy docs/memory
+    fallback — a newer legacy-root record must not win."""
     compiled_docs(tmp_path, when=1_750_000_000)
-    canonical = tmp_path / "docs/memory/adr/control-plane/ADR-canonical.md"
+    canonical = tmp_path / "docs/adlc/memory/adr/control-plane/ADR-canonical.md"
     write_okf_record(canonical, status="stable", x_status="accepted")
     os.utime(canonical, (1_700_000_000, 1_700_000_000))
-    transition = tmp_path / "docs/adlc/memory/adr/ADR-transition.md"
-    write_draft(transition, "accepted")
-    os.utime(transition, (1_900_000_000, 1_900_000_000))
+    legacy = tmp_path / "docs/memory/adr/ADR-legacy.md"
+    write_draft(legacy, "accepted")
+    os.utime(legacy, (1_900_000_000, 1_900_000_000))
     r = run_twin("alignment-report", interpreter, str(tmp_path))
     assert "adr: AD.md fresh (newest accepted: ADR-canonical.md)" in r.stdout, r.stdout
 

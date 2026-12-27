@@ -30,15 +30,15 @@ REC_B = {
 
 def _repo_graph(tmp_path: Path, name: str, recs, nodes) -> Path:
     repo = tmp_path / name
-    (repo / "docs/memory/graph").mkdir(parents=True)
+    (repo / "docs/adlc/memory/graph").mkdir(parents=True)
     mg = {
         "okf_version": "0.3", "repo": name,
         "records": [dict(r) for r in recs],
         "communities": [{"id": 0, "label": name, "node_ids": [n["id"] for n in nodes]}],
     }
-    (repo / "docs/memory/graph/memory-graph.json").write_text(json.dumps(mg))
+    (repo / "docs/adlc/memory/graph/memory-graph.json").write_text(json.dumps(mg))
     graph = {"nodes": nodes, "edges": []}
-    (repo / "docs/memory/graph/graph.json").write_text(json.dumps(graph))
+    (repo / "docs/adlc/memory/graph/graph.json").write_text(json.dumps(graph))
     return repo
 
 
@@ -58,7 +58,7 @@ def _fixture_workspace(tmp_path: Path, with_drift: bool = True) -> Path:
             "id": "CDR-skill-flow", "family": "cdr", "sub_system": "flow",
             "status": "accepted", "repos": ["repoA"], "paths": [], "symbols": ["skills/gone/runner.sh"],
         }
-        a_mg = ws / "repoA/docs/memory/graph/memory-graph.json"
+        a_mg = ws / "repoA/docs/adlc/memory/graph/memory-graph.json"
         d = json.loads(a_mg.read_text())
         d["records"].append(rec_drift)
         a_mg.write_text(json.dumps(d))
@@ -73,7 +73,7 @@ def test_workspace_index_bridge_row(tmp_path):
         capture_output=True, text=True, timeout=30,
     )
     assert r.returncode == 0, r.stderr
-    md = (tmp_path / "ws/docs/memory/workspace-index.md").read_text()
+    md = (tmp_path / "ws/docs/adlc/memory/workspace-index.md").read_text()
     assert "ADR-shared" in md  # bridge: governs both repos
     assert "repoA" in md and "repoB" in md
     assert (tmp_path / "ws/.adlc/workspace-graph.json").exists()
@@ -92,7 +92,7 @@ def test_workspace_index_drift_alert(tmp_path):
         capture_output=True, text=True, timeout=30,
     )
     assert r.returncode == 0, r.stderr
-    md = (tmp_path / "ws/docs/memory/workspace-index.md").read_text()
+    md = (tmp_path / "ws/docs/adlc/memory/workspace-index.md").read_text()
     assert "drift" in md.lower()
     assert "skills/gone/runner.sh" in md
 
@@ -118,7 +118,7 @@ def test_workspace_index_deterministic(tmp_path):
             capture_output=True, text=True, timeout=30,
         )
         assert r.returncode == 0, r.stderr
-        outs.append((tmp_path / "ws/docs/memory/workspace-index.md").read_bytes())
+        outs.append((tmp_path / "ws/docs/adlc/memory/workspace-index.md").read_bytes())
     assert outs[0] == outs[1]
 
 
@@ -129,14 +129,14 @@ def test_workspace_index_ps1_parity(tmp_path):
     env = dict(os.environ)
     r_sh = subprocess.run(["bash", str(SCRIPT), "--workspace", str(tmp_path / "ws")],
                           capture_output=True, text=True, timeout=30, env=env)
-    md_sh = (tmp_path / "ws/docs/memory/workspace-index.md").read_bytes()
+    md_sh = (tmp_path / "ws/docs/adlc/memory/workspace-index.md").read_bytes()
     wg_sh = (tmp_path / "ws/.adlc/workspace-graph.json").read_bytes()
     # reset outputs
-    (tmp_path / "ws/docs/memory/workspace-index.md").unlink()
+    (tmp_path / "ws/docs/adlc/memory/workspace-index.md").unlink()
     (tmp_path / "ws/.adlc/workspace-graph.json").unlink()
     r_ps = subprocess.run(["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(tmp_path / "ws")],
                           capture_output=True, text=True, timeout=60, env=env)
-    md_ps = (tmp_path / "ws/docs/memory/workspace-index.md").read_bytes()
+    md_ps = (tmp_path / "ws/docs/adlc/memory/workspace-index.md").read_bytes()
     wg_ps = (tmp_path / "ws/.adlc/workspace-graph.json").read_bytes()
     assert r_sh.returncode == 0, r_sh.stderr
     assert r_ps.returncode == 0, r_ps.stderr

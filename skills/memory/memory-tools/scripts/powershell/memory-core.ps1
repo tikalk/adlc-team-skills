@@ -66,8 +66,8 @@ function Test-McMemoryDirHasMarker {
 function Find-McMemoryDir {
     param([string]$RootDir)
     $candidates = @(
-        @{ Dir = (Join-Path $RootDir 'docs/memory'); Kind = 'canonical' },
-        @{ Dir = (Join-Path $RootDir 'docs/adlc/memory'); Kind = 'transition' },
+        @{ Dir = (Join-Path $RootDir 'docs/adlc/memory'); Kind = 'canonical' },
+        @{ Dir = (Join-Path $RootDir 'docs/memory'); Kind = 'legacy' },
         @{ Dir = (Join-Path $RootDir '.adlc/memory'); Kind = 'legacy' }
     )
     foreach ($c in $candidates) {

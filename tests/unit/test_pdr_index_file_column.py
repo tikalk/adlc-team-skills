@@ -72,7 +72,13 @@ def _adr_harness(dest: Path) -> Path:
 def _gen(root: Path) -> dict:
     """Run both generators for the memory scope; return {index name: text}."""
     harness = _adr_harness(root.parent)
-    env = {**os.environ, "REPO_ROOT": str(root)}
+    # Hermetic env: the libs export MEMORY_ROOT (resolved at source time) and
+    # default DOCS_ADLC_MEMORY when sourced, and the memory-scope generators
+    # use base="${MEMORY_ROOT:-$REPO_ROOT}" — an ambient MEMORY_ROOT (e.g. from
+    # a shell that sourced pdr-lib.sh before pytest) silently redirects the
+    # generation to the wrong store root. Pin both to the temp tree, as REPO_ROOT already is.
+    env = {**os.environ, "REPO_ROOT": str(root),
+           "MEMORY_ROOT": str(root), "DOCS_ADLC_MEMORY": "docs/adlc/memory"}
     script = (f'source "{PDR_LIB}"; generate_pdr_index memory; '
               f'source "{harness}"; generate_adr_index memory')
     r = subprocess.run(["bash", "-c", script], cwd=root, capture_output=True,

@@ -1140,16 +1140,16 @@ if [ -n "$BUNDLE_ROOT" ]; then
 
   # #10 Warn-only layout & graph freshness
   if [ -n "$REPO_ROOT" ]; then
-    _canon_path="$(mc_abs_dir "$REPO_ROOT/docs/memory" 2>/dev/null || true)"
+    _canon_path="$(mc_abs_dir "$REPO_ROOT/docs/adlc/memory" 2>/dev/null || true)"
     if [ -n "$_canon_path" ] && [ "$BUNDLE_ROOT" = "$_canon_path" ]; then
-      for leg in "docs/adlc/memory" ".adlc/memory"; do
+      for leg in "docs/memory" ".adlc/memory"; do
         if [ -d "$REPO_ROOT/$leg" ]; then
-          _add_warning "LEGACY_LAYOUT" "$(_rel_disp "$REPO_ROOT/$leg")" "Legacy memory directory '$leg' still exists alongside docs/memory/"
+          _add_warning "LEGACY_LAYOUT" "$(_rel_disp "$REPO_ROOT/$leg")" "Legacy memory directory '$leg' still exists alongside docs/adlc/memory/"
         fi
       done
     fi
     if [ -d "$REPO_ROOT/graphify-out" ]; then
-      _add_warning "LEGACY_LAYOUT" "$(_rel_disp "$REPO_ROOT/graphify-out")" "Monolithic graphify-out/ directory present; prefer per-repo docs/memory/graph/graph.json"
+      _add_warning "LEGACY_LAYOUT" "$(_rel_disp "$REPO_ROOT/graphify-out")" "Monolithic graphify-out/ directory present; prefer per-repo docs/adlc/memory/graph/graph.json"
     fi
     GRAPH_JSON="$BUNDLE_ROOT/graph/graph.json"
     if [ -f "$GRAPH_JSON" ]; then
@@ -1162,7 +1162,7 @@ if [ -n "$BUNDLE_ROOT" ]; then
         [ "$rmt" -gt "$newest_rec" ] && newest_rec="$rmt"
       done < "$ALL_REC_PATHS"
       if [ "$newest_rec" -gt "$g_mtime" ] || [ $((now_ts - g_mtime)) -gt $((7 * 86400)) ]; then
-        _add_warning "STALE_GRAPH" "$(_rel_disp "$GRAPH_JSON")" "Knowledge graph docs/memory/graph/graph.json is older than recent memory records"
+        _add_warning "STALE_GRAPH" "$(_rel_disp "$GRAPH_JSON")" "Knowledge graph docs/adlc/memory/graph/graph.json is older than recent memory records"
       fi
     fi
   fi

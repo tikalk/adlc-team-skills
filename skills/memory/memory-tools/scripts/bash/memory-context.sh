@@ -308,7 +308,7 @@ mc_sync_graph() {
   local cwd="$1" src dst
   src="$cwd/graphify-out"
   [ -d "$src" ] || return 0
-  dst="$cwd/docs/memory/graph"
+  dst="$cwd/docs/adlc/memory/graph"
   mkdir -p "$dst"
   if [ -f "$src/graph.json" ]; then
     cp -f "$src/graph.json" "$dst/graph.json" 2>/dev/null || true
@@ -652,7 +652,7 @@ options:
   --repo <name>        stream 2 pre-filter: memory-graph.json repos[]
   --path-prefix <glob> stream 2 pre-filter: memory-graph.json paths[]
   --tag <t>            pre-filter: record frontmatter tags
-  --sync-graph         sync graphify-out/ into docs/memory/graph/ first
+  --sync-graph         sync graphify-out/ into docs/adlc/memory/graph/ first
   --budget <bytes>     brief byte budget (default 4096)
   --json               emit {"matches":[...],"brief":"..."} instead of the brief
   query                free-text query driving BM25 (stream 3)

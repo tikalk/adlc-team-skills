@@ -10,7 +10,7 @@ PS_SCRIPT = Path(__file__).parents[2] / "skills/memory/memory-tools/scripts/powe
 
 
 def test_memory_index_idempotent_and_preserves_headers(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/knowledge-plane").mkdir(parents=True)
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Test"\n---\nold\n')
     (mem / "MEMORY.md").write_text("# Memory\n\n- Keep this essential bullet\n\n## Index\nold\n")
@@ -36,7 +36,7 @@ def test_memory_index_idempotent_and_preserves_headers(tmp_path):
 
 
 def test_memory_index_check_mode_does_not_write_and_exits_one(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Check Test"\n---\nstale\n')
     (mem / "adr/core/ADR-001.md").write_text(
@@ -82,7 +82,7 @@ def test_memory_index_check_mode_does_not_write_and_exits_one(tmp_path):
 
 
 def test_memory_index_subsystems_order_and_multiple_families(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/zeta").mkdir(parents=True)
     (mem / "adr/alpha").mkdir(parents=True)
     (mem / "pdr/alpha").mkdir(parents=True)
@@ -192,7 +192,7 @@ def test_memory_index_directives_cdr_stale_badge_and_no_age_column(tmp_path):
 
 def test_memory_index_auto_resolves_root_from_cwd(tmp_path):
     (tmp_path / ".git").mkdir()
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "adr/core/ADR-auto.md").write_text(
         '---\ntype: ADR\ntitle: "Auto Resolved"\nstatus: stable\nx-adlc-sub-system: core\n---\n'
@@ -213,8 +213,8 @@ def test_memory_index_auto_resolves_root_from_cwd(tmp_path):
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
 def test_memory_index_powershell_parity(tmp_path):
-    mem_sh = tmp_path / "sh/docs/memory"
-    mem_ps = tmp_path / "ps/docs/memory"
+    mem_sh = tmp_path / "sh/docs/adlc/memory"
+    mem_ps = tmp_path / "ps/docs/adlc/memory"
     for mem in (mem_sh, mem_ps):
         (mem / "adr/knowledge-plane").mkdir(parents=True)
         (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Parity"\n---\nold\n')

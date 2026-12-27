@@ -1,6 +1,6 @@
 """Layer 5 Task 1 — x-adlc-policy clause compiler in memory-index.
 
-Contract 3 (frozen): `docs/memory/policies/memory-guard.yml` is compiled ONLY
+Contract 3 (frozen): `docs/adlc/memory/policies/memory-guard.yml` is compiled ONLY
 by memory-index from `x-adlc-policy` frontmatter clauses on OKF records.
 Deterministic: same inputs -> byte-identical output. Judgment-heavy prose
 clauses are skipped with a compile note, never compiled.
@@ -15,7 +15,7 @@ import pytest
 
 SCRIPT = Path(__file__).parents[2] / "skills/memory/memory-tools/scripts/bash/memory-index.sh"
 PS_SCRIPT = Path(__file__).parents[2] / "skills/memory/memory-tools/scripts/powershell/memory-index.ps1"
-BUNDLE_REL = Path("docs/memory/policies/memory-guard.yml")
+BUNDLE_REL = Path("docs/adlc/memory/policies/memory-guard.yml")
 
 POLICY_CARRIER = (
     "---\n"
@@ -41,7 +41,7 @@ POLICY_CARRIER = (
 
 
 def _write_store(tmp_path: Path) -> Path:
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "adr/core/ADR-policy-carrier.md").write_text(POLICY_CARRIER)
     return mem
@@ -96,7 +96,7 @@ def test_policy_bundle_deterministic_sha256_across_runs(tmp_path):
 
 
 def test_policy_bundle_excludes_archived_records_and_empty_store(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "adr/core/ADR-dead-policy.md").write_text(
         "---\n"
@@ -134,7 +134,7 @@ def test_policy_bundle_excludes_archived_records_and_empty_store(tmp_path):
 
 
 def test_policy_bundle_block_style_match_and_record_override(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "pdr/scope").mkdir(parents=True)
     (mem / "pdr/scope/PDR-guard.md").write_text(
         "---\n"
@@ -144,7 +144,7 @@ def test_policy_bundle_block_style_match_and_record_override(tmp_path):
         "x-adlc-policy:\n"
         "  - id: deny-wiki-writes\n"
         "    match:\n"
-        '      path_glob: "docs/memory/graph/wiki/**"\n'
+        '      path_glob: "docs/adlc/memory/graph/wiki/**"\n'
         "      tool: write\n"
         "    action: deny\n"
         '    reason: "Compiled artifacts are machine-only"\n'
@@ -156,14 +156,14 @@ def test_policy_bundle_block_style_match_and_record_override(tmp_path):
     assert r.returncode == 0, r.stderr
     text = (tmp_path / BUNDLE_REL).read_text()
     assert "- id: deny-wiki-writes" in text
-    assert 'path_glob: "docs/memory/graph/wiki/**"' in text
+    assert 'path_glob: "docs/adlc/memory/graph/wiki/**"' in text
     assert "record: PDR-other-source" in text
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
 def test_policy_bundle_powershell_parity(tmp_path):
-    mem_sh = tmp_path / "sh/docs/memory"
-    mem_ps = tmp_path / "ps/docs/memory"
+    mem_sh = tmp_path / "sh/docs/adlc/memory"
+    mem_ps = tmp_path / "ps/docs/adlc/memory"
     for mem in (mem_sh, mem_ps):
         (mem / "adr/core").mkdir(parents=True)
         (mem / "adr/core/ADR-policy-carrier.md").write_text(POLICY_CARRIER)

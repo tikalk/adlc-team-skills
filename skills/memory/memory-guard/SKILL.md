@@ -1,6 +1,6 @@
 ---
 name: memory-guard
-description: Use when the .hooks.json pre_tool_use policy hook fires — evaluates one mutating tool call against the compiled bundle docs/memory/policies/memory-guard.yml and prints exactly one verdict line; mode (log-only|enforce) lives in .hooks.json, never here.
+description: Use when the .hooks.json pre_tool_use policy hook fires — evaluates one mutating tool call against the compiled bundle docs/adlc/memory/policies/memory-guard.yml and prints exactly one verdict line; mode (log-only|enforce) lives in .hooks.json, never here.
 disable-model-invocation: true
 scripts:
   sh: scripts/bash/guard.sh

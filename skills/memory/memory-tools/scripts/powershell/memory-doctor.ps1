@@ -312,7 +312,7 @@ $repoRoot = $null
 if ($bundleRoot) {
     $bNorm = $bundleRoot.Replace('\', '/')
     if ($bNorm.EndsWith('/docs/adlc/memory')) { $repoRoot = $bundleRoot.Substring(0, $bundleRoot.Length - 17) }
-    elseif ($bNorm.EndsWith('/docs/memory')) { $repoRoot = $bundleRoot.Substring(0, $bundleRoot.Length - 12) }
+    elseif ($bNorm.EndsWith('/docs/adlc/memory')) { $repoRoot = $bundleRoot.Substring(0, $bundleRoot.Length - 17) }
     elseif ($bNorm.EndsWith('/.adlc/memory')) { $repoRoot = $bundleRoot.Substring(0, $bundleRoot.Length - 13) }
     else { $repoRoot = Split-Path -Parent $bundleRoot }
 } elseif ($dirRoot) {
@@ -719,18 +719,18 @@ if ($bundleRoot) {
         }
 
         # #10 Warn-only layout & graph freshness
-        $canonMem = Resolve-McRealPath (Join-Path $repoRoot 'docs/memory')
+        $canonMem = Resolve-McRealPath (Join-Path $repoRoot 'docs/adlc/memory')
         if ($canonMem -and $bundleRoot -eq $canonMem) {
-            foreach ($leg in @('docs/adlc/memory', '.adlc/memory')) {
+            foreach ($leg in @('docs/memory', '.adlc/memory')) {
                 $legDir = Join-Path $repoRoot $leg
                 if (Test-Path -LiteralPath $legDir -PathType Container) {
-                    Add-MdWarning 'LEGACY_LAYOUT' (Get-MdRelDisplay $legDir $displayBase) "Legacy memory directory '$leg' still exists alongside docs/memory/"
+                    Add-MdWarning 'LEGACY_LAYOUT' (Get-MdRelDisplay $legDir $displayBase) "Legacy memory directory '$leg' still exists alongside docs/adlc/memory/"
                 }
             }
         }
         $graphifyDir = Join-Path $repoRoot 'graphify-out'
         if (Test-Path -LiteralPath $graphifyDir -PathType Container) {
-            Add-MdWarning 'LEGACY_LAYOUT' (Get-MdRelDisplay $graphifyDir $displayBase) 'Monolithic graphify-out/ directory present; prefer per-repo docs/memory/graph/graph.json'
+            Add-MdWarning 'LEGACY_LAYOUT' (Get-MdRelDisplay $graphifyDir $displayBase) 'Monolithic graphify-out/ directory present; prefer per-repo docs/adlc/memory/graph/graph.json'
         }
         $graphJson = Join-Path $bundleRoot 'graph/graph.json'
         if (Test-Path -LiteralPath $graphJson -PathType Leaf) {
@@ -741,7 +741,7 @@ if ($bundleRoot) {
                 if ($t -gt $newest) { $newest = $t }
             }
             if ($newest -gt $gTime -or ([DateTime]::UtcNow - $gTime).TotalDays -gt 7) {
-                Add-MdWarning 'STALE_GRAPH' (Get-MdRelDisplay $graphJson $displayBase) 'Knowledge graph docs/memory/graph/graph.json is older than recent memory records'
+                Add-MdWarning 'STALE_GRAPH' (Get-MdRelDisplay $graphJson $displayBase) 'Knowledge graph docs/adlc/memory/graph/graph.json is older than recent memory records'
             }
         }
     }

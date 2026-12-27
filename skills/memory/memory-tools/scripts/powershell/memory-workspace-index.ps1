@@ -3,7 +3,7 @@
 .SYNOPSIS
   Layer 4 federated workspace index (PowerShell twin of memory-workspace-index.sh).
   Merges per-repo memory-graph.json files, applies the seam overlay, compiles
-  docs/memory/workspace-index.md + .adlc/workspace-graph.json. Zero Python.
+  docs/adlc/memory/workspace-index.md + .adlc/workspace-graph.json. Zero Python.
   Drift alerts are advisory; exit code is never affected by findings.
 #>
 
@@ -30,7 +30,7 @@ function Get-MgwsRepos {
         $names.Clear()
         foreach ($d in (Get-ChildItem -LiteralPath $Ws -Directory)) {
             if ((Test-Path -LiteralPath (Join-Path $d.FullName '.git')) -or
-                (Test-Path -LiteralPath (Join-Path $d.FullName 'docs/memory/graph'))) {
+                (Test-Path -LiteralPath (Join-Path $d.FullName 'docs/adlc/memory/graph'))) {
                 $names.Add($d.Name)
             }
         }
@@ -43,14 +43,14 @@ function ConvertTo-MgwsGraph {
     $entries = [System.Collections.Generic.List[object]]::new()
     $idx = 0
     foreach ($name in $RepoNames) {
-        $f = Join-Path $Ws "$name/docs/memory/graph/memory-graph.json"
+        $f = Join-Path $Ws "$name/docs/adlc/memory/graph/memory-graph.json"
         if (-not (Test-Path -LiteralPath $f)) { continue }
         $mg = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
         $entries.Add([PSCustomObject]@{ repo = $name; idx = $idx; mg = $mg })
         $idx++
     }
     if ($entries.Count -eq 0) {
-        [Console]::Error.WriteLine("error: no repo graphs found under $Ws (expected <repo>/docs/memory/graph/memory-graph.json)")
+        [Console]::Error.WriteLine("error: no repo graphs found under $Ws (expected <repo>/docs/adlc/memory/graph/memory-graph.json)")
         exit 1
     }
 
@@ -206,7 +206,7 @@ function ConvertTo-MgwsMarkdown {
 function Invoke-MgwsBuild {
     param([string]$Ws, [string[]]$RepoNames)
     $outJson = Join-Path $Ws '.adlc/workspace-graph.json'
-    $outMd = Join-Path $Ws 'docs/memory/workspace-index.md'
+    $outMd = Join-Path $Ws 'docs/adlc/memory/workspace-index.md'
 
     $g = ConvertTo-MgwsGraph -Ws $Ws -RepoNames $RepoNames
 

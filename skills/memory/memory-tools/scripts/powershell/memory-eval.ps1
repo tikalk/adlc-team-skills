@@ -100,7 +100,7 @@ $ctxScript = $Context
 # records which do not exist at all get an explicit warning instead of a
 # silent recall 0 (legacy-slug drift guard; cf. docs/memory/MIGRATION.md).
 $storeIds = @()
-$memDir = Join-Path $resolvedCwd "docs/memory"
+$memDir = Join-Path $resolvedCwd "docs/adlc/memory"
 if (Test-Path $memDir) {
     $storeIds = @(Get-ChildItem -Path $memDir -Recurse -Filter "*.md" -File |
         Where-Object { $_.FullName -notmatch '\\evals\\' -and $_.Name -ne 'index.md' } |

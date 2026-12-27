@@ -44,12 +44,12 @@ _memory_dir_has_marker() { # dir kind(canonical|transition|legacy)
   return 1
 }
 
-# Canonical docs/memory/ → transition docs/adlc/memory/ → legacy .adlc/memory/.
+# Canonical docs/adlc/memory/ → legacy docs/memory/ → legacy .adlc/memory/.
 mem=""
-if _memory_dir_has_marker "$root/docs/memory" canonical; then
-  mem="$root/docs/memory"
-elif _memory_dir_has_marker "$root/docs/adlc/memory" transition; then
+if _memory_dir_has_marker "$root/docs/adlc/memory" canonical; then
   mem="$root/docs/adlc/memory"
+elif _memory_dir_has_marker "$root/docs/memory" legacy; then
+  mem="$root/docs/memory"
 elif _memory_dir_has_marker "$root/.adlc/memory" legacy; then
   mem="$root/.adlc/memory"
 fi

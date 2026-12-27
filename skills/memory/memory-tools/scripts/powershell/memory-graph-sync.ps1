@@ -353,7 +353,7 @@ function Invoke-MgScanRecords {
 function Invoke-MgSyncRepo {
     param([string]$RepoDir)
     $cache = Join-Path $RepoDir '.adlc/graphify-cache/graph.json'
-    $out = Join-Path $RepoDir 'docs/memory/graph/memory-graph.json'
+    $out = Join-Path $RepoDir 'docs/adlc/memory/graph/memory-graph.json'
 
     if ($env:MG_NO_GRAPHIFY -ne '1' -and (Get-Command graphify -ErrorAction SilentlyContinue)) {
         Push-Location $RepoDir

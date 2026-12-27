@@ -27,9 +27,9 @@ def repo(tmp_path: Path) -> Path:
     _git(r, "config", "user.name", "Test User")
     _git(r, "config", "user.email", "test@example.com")
     _git(r, "config", "commit.gpgsign", "false")
-    (r / "docs/memory").mkdir(parents=True)
-    (r / "docs/memory/adr").mkdir()
-    (r / "docs/memory/adr/ADR-x.md").write_text("---\nstatus: accepted\n---\n# ADR-x\n")
+    (r / "docs/adlc/memory").mkdir(parents=True)
+    (r / "docs/adlc/memory/adr").mkdir()
+    (r / "docs/adlc/memory/adr/ADR-x.md").write_text("---\nstatus: accepted\n---\n# ADR-x\n")
     (r / "src").mkdir()
     (r / "src/a.ts").write_text("a\n")
     (r / "src/b.ts").write_text("b\n")
@@ -38,7 +38,7 @@ def repo(tmp_path: Path) -> Path:
     # modify two files + add a new memory record (untracked)
     (r / "src/a.ts").write_text("modified a\n")
     (r / "src/b.ts").write_text("modified b\n")
-    (r / "docs/memory/adr/ADR-y.md").write_text("---\nstatus: accepted\n---\n# ADR-y\n")
+    (r / "docs/adlc/memory/adr/ADR-y.md").write_text("---\nstatus: accepted\n---\n# ADR-y\n")
     return r
 
 
@@ -121,5 +121,5 @@ def test_ps1_parity_with_bash(twin, repo):
     assert r_sh.returncode == 0 and r_ps.returncode == 0
     # both must contain the same sections and file list; exact parity on the
     # section skeleton + HEAD + touched files
-    for needle in ["src/a.ts", "src/b.ts", "docs/memory/adr/ADR-y.md"]:
+    for needle in ["src/a.ts", "src/b.ts", "docs/adlc/memory/adr/ADR-y.md"]:
         assert needle in text_sh and needle in text_ps

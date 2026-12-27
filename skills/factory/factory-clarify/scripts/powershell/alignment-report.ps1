@@ -4,7 +4,7 @@
 # keep in lockstep.
 #
 # Accepted records come from .adlc/drafts/{adr,pdr}/ (accepted in place) and
-# the promoted memory: canonical docs/memory/ → transition docs/adlc/memory/
+# the promoted memory: canonical docs/adlc/memory/ → legacy docs/memory/
 # → legacy .adlc/memory/ fallback, searched recursively for <class>/<sub-system>/
 # records. Only record files with an accepted decision status (OKF v0.3
 # x-adlc-status or legacy status:) count. File time: last commit time when
@@ -32,9 +32,9 @@ function Test-MemoryDirMarker([string]$Path, [string]$Kind) {
     return $false
 }
 
-# Canonical docs/memory/ → transition docs/adlc/memory/ → legacy .adlc/memory/.
+# Canonical docs/adlc/memory/ → legacy docs/memory/ → legacy .adlc/memory/.
 $Mem = ''
-foreach ($cand in @(@('docs/memory', 'canonical'), @('docs/adlc/memory', 'transition'), @('.adlc/memory', 'legacy'))) {
+foreach ($cand in @(@('docs/adlc/memory', 'canonical'), @('docs/memory', 'legacy'), @('.adlc/memory', 'legacy'))) {
     $p = Join-Path $Root $cand[0]
     if (Test-MemoryDirMarker $p $cand[1]) { $Mem = $p; break }
 }

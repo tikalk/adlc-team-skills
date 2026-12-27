@@ -34,8 +34,8 @@ registry (every skill with its trigger), MCP servers, and pending decisions.
 **Dual Org + Project CDR injection.** Org CDRs load from
 `team-ai-directives/CDR.md` (stopping before `## Archived / Deprecated`, with
 `context_modules/*/index.md` fallback). Project CDRs load from
-`<memory_root>/cdr/cdr.md`, resolved in canonical `docs/memory/cdr/cdr.md` →
-transition `docs/adlc/memory/cdr/cdr.md` → legacy `.adlc/memory/cdr/cdr.md`
+`<memory_root>/cdr/cdr.md`, resolved in canonical `docs/adlc/memory/cdr/cdr.md` →
+legacy `.adlc/memory/cdr/cdr.md`
 order (with bounded workspace-root walk-up when CWD has no local memory). The
 parser reads only the `## Active` table (skipping `## Sub-System Topic Map` and
 stopping before `## Archived / Deprecated` so archived or deprecated project
@@ -86,10 +86,10 @@ the event hook already ran — do nothing.
 
 | Boot | Injects | Invoke When | Capture Via |
 |------|---------|-------------|-------------|
-| `architect-boot` | ADR index (`docs/memory/adr/` + `docs/adlc/memory/adr/` + legacy `.adlc/memory/adr/`) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest `/architect-specify` |
-| `product-boot` | PDR index (`docs/memory/pdr/` + `docs/adlc/memory/pdr/` + legacy `.adlc/memory/pdr/`) | product/feature questions, scope, personas, monetization | suggest `/product-specify` |
-| `change-boot` | ChDR index (`docs/memory/chdr/` + `docs/adlc/memory/chdr/chdr.md` + legacy `.adlc/memory/chdr.md`) | change-history rationale, reverts, issue-linked commits | suggest `/change-specify` (mining: `/change-init`) |
-| `team-levelup` | CDR module bodies (`docs/memory/cdr/` + `team-ai-directives`) | session end; CDR descriptor match; reusable team pattern | suggest `/team-levelup` |
+| `architect-boot` | ADR index (`docs/adlc/memory/adr/` + legacy `.adlc/memory/adr/`) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest `/architect-specify` |
+| `product-boot` | PDR index (`docs/adlc/memory/pdr/` + legacy `.adlc/memory/pdr/`) | product/feature questions, scope, personas, monetization | suggest `/product-specify` |
+| `change-boot` | ChDR index (`docs/adlc/memory/chdr/chdr.md` + legacy `.adlc/memory/chdr/chdr.md`) | change-history rationale, reverts, issue-linked commits | suggest `/change-specify` (mining: `/change-init`) |
+| `team-levelup` | CDR module bodies (`docs/adlc/memory/cdr/` + `team-ai-directives`) | session end; CDR descriptor match; reusable team pattern | suggest `/team-levelup` |
 | `tech-radar-boot` | Tikal Tech Radar context | choosing/evaluating technology | radar context + suggest `/architect-specify` |
 | `memory-boot` | memory-context brief (read-only: Codebase Facts + Governing Policy + Working-State Anchor) | codebase orientation, cross-repo navigation, file-scoped governing rules, cross-harness resume | read-only — no capture; delegates to `memory-context` |
 
@@ -99,7 +99,7 @@ implementation, so the class context informs planning.
 Never defer to session end. When no local memory index exists in the current working
 directory and the directory sits inside a workspace (detected via a
 `.gitmodules` marker in an ancestor), the boot reads the workspace root's
-`docs/memory/` (or `docs/adlc/memory/`) index instead. Each boot
+`docs/adlc/memory/` (or `docs/adlc/memory/`) index instead. Each boot
 emits its class context section and its own searched line
 (`_Searched N <class> records, K matched._`), and carries the full
 detection and capture guidance for its class. 0 rows matched → the boot emits
@@ -113,7 +113,7 @@ The `session_start` and `session_compact` event hooks (declared in
 assembles the context block (constitution, Org CDR count + topic map, Project
 CDR topic map from `<memory_root>/cdr/cdr.md` when active project CDRs exist,
 `.skills.json`, unified scope and open-only pending-draft counts via
-`memory-tools` `memory-stats.{sh,ps1}` with inline `docs/memory/` →
+`memory-tools` `memory-stats.{sh,ps1}` with inline `docs/adlc/memory/` →
 `docs/adlc/memory/` → `.adlc/memory/` fallback when `memory-tools` is absent,
 and — only without the AGENTS.md lean-contract sentinel — the static contract
 blocks), and outputs it to stdout. The plugin caches the result

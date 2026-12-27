@@ -42,7 +42,7 @@ def _run_twin(twin: str, *args: str, cwd: Path | None = None) -> subprocess.Comp
 
 
 def _make_repo(tmp_path: Path, files: dict[str, str]) -> Path:
-    """Git repo with a canonical docs/memory store; keyed by store-relative path."""
+    """Git repo with a canonical docs/adlc/memory store; keyed by store-relative path."""
     project = tmp_path / "project"
     (project / ".git").mkdir(parents=True)
     for rel, body in files.items():
@@ -219,11 +219,11 @@ def test_rrf_authority_weights_boost_accepted_adr(tmp_path, twin="sh"):
 def use_when_store(tmp_path):
     """Store with use_when lines in a sub-system index + record files."""
     return _make_repo(tmp_path, {
-        "docs/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
-        "docs/memory/adr/knowledge-plane/ADR-use-when-target.md":
+        "docs/adlc/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
+        "docs/adlc/memory/adr/knowledge-plane/ADR-use-when-target.md":
             "---\nstatus: accepted\ntitle: Use-When Target\n"
             "x-adlc-sub-system: knowledge-plane\n---\n\n# ADR-use-when-target\n\nBody about promotion gates.\n",
-        "docs/memory/adr/knowledge-plane/index.md":
+        "docs/adlc/memory/adr/knowledge-plane/index.md":
             "# knowledge-plane\n\n## Sub-System Topic Map\n\n"
             "- Use when promoting records through clarify gates: [ADR-use-when-target]\n"
             "- Use when indexing sub-system folders: [ADR-index-helper]\n",
@@ -250,10 +250,10 @@ def test_stream2_absent_graph_degrades_silently(use_when_store, twin="sh"):
 def test_stream2_graph_paths_filter(tmp_path, twin="sh"):
     """memory-graph.json records with matching paths feed stream 2."""
     store = _make_repo(tmp_path, {
-        "docs/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
-        "docs/memory/adr/core/ADR-graph-anchored.md":
+        "docs/adlc/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
+        "docs/adlc/memory/adr/core/ADR-graph-anchored.md":
             "---\nstatus: accepted\nx-adlc-sub-system: core\n---\n\n# ADR-graph-anchored\n",
-        "docs/memory/graph/memory-graph.json": json.dumps({
+        "docs/adlc/memory/graph/memory-graph.json": json.dumps({
             "okf_version": "0.3",
             "repo": "project",
             "records": [
@@ -464,9 +464,9 @@ def test_sync_graph_present_noop_without_graph_dir(use_when_store, twin):
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
 def test_sync_graph_copies_memory_graph(tmp_path, twin):
-    """--sync-graph syncs graphify output into <repo>/docs/memory/graph/."""
+    """--sync-graph syncs graphify output into <repo>/docs/adlc/memory/graph/."""
     store = _make_repo(tmp_path, {
-        "docs/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
+        "docs/adlc/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
     })
     # fake graphify output
     (store / "graphify-out").mkdir()
@@ -475,7 +475,7 @@ def test_sync_graph_copies_memory_graph(tmp_path, twin):
     (store / "graphify-out/wiki/index.md").write_text("# Wiki\n", encoding="utf-8")
     r = _run_twin(twin, "--cwd", str(store), "--sync-graph", "--json", "x")
     assert r.returncode == 0, r.stderr
-    dst = store / "docs/memory/graph"
+    dst = store / "docs/adlc/memory/graph"
     assert (dst / "graph.json").exists()
     assert (dst / "wiki/index.md").exists()
 
@@ -487,15 +487,15 @@ def test_s3_slug_boost_lets_long_body_record_win(tmp_path, twin):
     query outranks a short competitor sharing only body vocabulary (spec
     §6.3.4 baseline fix — raw `bm25` subcommand stays untouched)."""
     store = tmp_path / "project"
-    (store / "docs/memory").mkdir(parents=True)
-    (store / "docs/memory/index.md").write_text(
+    (store / "docs/adlc/memory").mkdir(parents=True)
+    (store / "docs/adlc/memory/index.md").write_text(
         '---\nokf_version: "0.3"\ntitle: Memory\n---\n', encoding="utf-8")
-    adr_dir = store / "docs/memory/adr/core"
+    adr_dir = store / "docs/adlc/memory/adr/core"
     adr_dir.mkdir(parents=True)
     (adr_dir / "ADR-short-note.md").write_text(
         "---\nstatus: accepted\n---\n\n# ADR-short-note\n\nmetrics dashboard\n",
         encoding="utf-8")
-    pdr_dir = store / "docs/memory/pdr/core"
+    pdr_dir = store / "docs/adlc/memory/pdr/core"
     pdr_dir.mkdir(parents=True)
     padding = " ".join(["filler"] * 40) + " metrics dashboard once here"
     (pdr_dir / "PDR-long-metrics-dashboard-spec.md").write_text(
@@ -503,7 +503,7 @@ def test_s3_slug_boost_lets_long_body_record_win(tmp_path, twin):
         encoding="utf-8")
     # filler records: keep corpus IDF positive for the query terms (a 2-doc
     # corpus gives terms in both docs a negative IDF, masking the boost)
-    other_dir = store / "docs/memory/adr/other"
+    other_dir = store / "docs/adlc/memory/adr/other"
     other_dir.mkdir(parents=True)
     for i in range(10):
         (other_dir / f"ADR-filler-{i:02d}.md").write_text(

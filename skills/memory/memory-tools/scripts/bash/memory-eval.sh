@@ -100,7 +100,7 @@ RESULTS_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-eval-results.XXXXXX")"
 # silent recall 0 (legacy-slug drift guard; cf. docs/memory/MIGRATION.md).
 STORE_IDS_FILE="$(mktemp "${TMPDIR:-/tmp}/mc-eval-ids.XXXXXX")"
 trap 'rm -f "$GOLDEN_TSV" "$RESULTS_FILE" "$STORE_IDS_FILE"' EXIT
-find "$RESOLVED_CWD/docs/memory" -name "*.md" -not -path "*/evals/*" -not -name "index.md" 2>/dev/null \
+find "$RESOLVED_CWD/docs/adlc/memory" -name "*.md" -not -path "*/evals/*" -not -name "index.md" 2>/dev/null \
   | while IFS= read -r f; do basename "$f" .md; done | sort -u > "$STORE_IDS_FILE" || true
 
 while IFS=$'\t' read -r q expect; do

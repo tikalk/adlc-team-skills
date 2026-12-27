@@ -26,7 +26,7 @@ usage: memory-handoff.sh [--regen] [--cwd <dir>]
 Regenerates the gitignored .adlc/handoff.md from authoritative git state:
   ## Task            current branch + short subject (authoritative state)
   ## Touched Files   git status porcelain (staged + unstaged + untracked)
-  ## Open Decisions  modified/added files under docs/memory/ + pending drafts
+  ## Open Decisions  modified/added files under docs/adlc/memory/ + pending drafts
   ## HEAD            full commit SHA of HEAD
   ## Links           [[wikilink]] pointers to the touched memory records
 Never summarizes a prior handoff — every run is a full regeneration.

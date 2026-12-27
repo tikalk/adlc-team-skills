@@ -90,7 +90,7 @@ Three steps:
 3. **Alignment report** — `scripts/bash/alignment-report.sh` reads accepted
    records from both places they live: `.adlc/drafts/{adr,pdr}/` (accepted in
    place by the gates, until the post-gate promote step moves them) and the
-   promoted memory root — canonical `docs/memory/` (nested
+   promoted memory root — canonical `docs/adlc/memory/` (nested
    `<class>/<sub-system>/` folders), falling back to `docs/adlc/memory/` and
    legacy `.adlc/memory/`. Only record files with decision status `accepted`
    (or legacy `completed`) count; superseded, deprecated and pending records

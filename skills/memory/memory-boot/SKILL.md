@@ -1,6 +1,6 @@
 ---
 name: memory-boot
-description: Use when codebase orientation, cross-repo navigation, file-scoped governing rules, or cross-harness resume is needed — calls memory-context once to return a bounded, fenced brief (Codebase Facts vs Governing Policy vs Working-State Anchor) from the OKF v0.3 docs/memory store; read-only (no capture — this boot never writes drafts); invoked from team-boot's Class Boots catalog.
+description: Use when codebase orientation, cross-repo navigation, file-scoped governing rules, or cross-harness resume is needed — calls memory-context once to return a bounded, fenced brief (Codebase Facts vs Governing Policy vs Working-State Anchor) from the OKF v0.3 docs/adlc/memory store; read-only (no capture — this boot never writes drafts); invoked from team-boot's Class Boots catalog.
 ---
 
 # memory-boot

@@ -11,7 +11,7 @@ DOCTOR_SH = ROOT / "skills/memory/memory-tools/scripts/bash/memory-doctor.sh"
 
 
 def test_migration_script_dry_run_and_invariants(tmp_path):
-    old = tmp_path / "docs/adlc/memory/adr"
+    old = tmp_path / "docs/memory/adr"
     old.mkdir(parents=True)
     (old / "ADR-lightweight-adr-draft-foo.md").write_text(
         "---\nstatus: Accepted\ndate: 2026-10-01\nsub-system: Factory (review)\n---\n\n"
@@ -28,18 +28,18 @@ def test_migration_script_dry_run_and_invariants(tmp_path):
         "control-plane/ADR-use-strict-review-gates.md"
     )
     mm.apply_migration(tmp_path, plan)
-    migrated = tmp_path / "docs/memory/adr/control-plane/ADR-use-strict-review-gates.md"
+    migrated = tmp_path / "docs/adlc/memory/adr/control-plane/ADR-use-strict-review-gates.md"
     assert migrated.exists()
     assert "Body text stays verbatim." in migrated.read_text(encoding="utf-8")
-    other = (tmp_path / "docs/memory/adr/knowledge-plane/ADR-other.md").read_text(encoding="utf-8")
+    other = (tmp_path / "docs/adlc/memory/adr/knowledge-plane/ADR-other.md").read_text(encoding="utf-8")
     assert "/adr/control-plane/ADR-use-strict-review-gates.md" in other
-    assert "ADR-lightweight-adr-draft-foo.md" in (tmp_path / "docs/memory/MIGRATION.md").read_text(
+    assert "ADR-lightweight-adr-draft-foo.md" in (tmp_path / "docs/adlc/memory/MIGRATION.md").read_text(
         encoding="utf-8"
     )
 
 
 def test_migration_rewrites_links_with_backticks_in_label_but_skips_code_spans(tmp_path):
-    old = tmp_path / "docs/adlc/memory/adr"
+    old = tmp_path / "docs/memory/adr"
     old.mkdir(parents=True)
     (old / "ADR-target.md").write_text(
         "---\nstatus: Accepted\ndate: 2026-10-01\nsub-system: control-plane\n---\n\n"
@@ -54,15 +54,15 @@ def test_migration_rewrites_links_with_backticks_in_label_but_skips_code_spans(t
     )
     plan = mm.plan_migration(tmp_path)
     mm.apply_migration(tmp_path, plan)
-    text = (tmp_path / "docs/memory/adr/knowledge-plane/ADR-source.md").read_text(encoding="utf-8")
+    text = (tmp_path / "docs/adlc/memory/adr/knowledge-plane/ADR-source.md").read_text(encoding="utf-8")
     assert "[`ADR-target` with `code`](/adr/control-plane/ADR-target.md)" in text
     assert "`[x](ADR-target.md)`" in text
 
 
 def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tmp_path):
-    old_adr = tmp_path / "docs/adlc/memory/adr"
-    old_chdr = tmp_path / "docs/adlc/memory/chdr"
-    old_pdr = tmp_path / "docs/adlc/memory/pdr"
+    old_adr = tmp_path / "docs/memory/adr"
+    old_chdr = tmp_path / "docs/memory/chdr"
+    old_pdr = tmp_path / "docs/memory/pdr"
     old_adr.mkdir(parents=True)
     old_chdr.mkdir(parents=True)
     old_pdr.mkdir(parents=True)
@@ -100,9 +100,9 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
         "### Context\n\nBody stays verbatim.\n",
         encoding="utf-8",
     )
-    # Stale root adr.md and existing MIGRATION.md
-    (tmp_path / "docs/adlc/memory/adr.md").write_text("# Old index\n", encoding="utf-8")
-    (tmp_path / "docs/adlc/memory/MIGRATION.md").write_text(
+    # Stale root adr.md and existing MIGRATION.md (source/legacy side)
+    (tmp_path / "docs/memory/adr.md").write_text("# Old index\n", encoding="utf-8")
+    (tmp_path / "docs/memory/MIGRATION.md").write_text(
         "# Migration Map: Numeric IDs to Slugs\n\n| Family | Old ID | New Path |\n|--------|--------|----------|\n",
         encoding="utf-8",
     )
@@ -112,11 +112,11 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
     assert plan["collisions"] == []
     mm.apply_migration(tmp_path, plan)
 
-    # Stale adr.md removed
-    assert not (tmp_path / "docs/adlc/memory/adr.md").exists()
+    # Stale source-side adr.md removed
+    assert not (tmp_path / "docs/memory/adr.md").exists()
 
     # Check OKF v0.3 frontmatter & canonical layout
-    chdr_target = tmp_path / "docs/memory/chdr/execution-harness/ChDR-skill-side-remote-lane-abandoned.md"
+    chdr_target = tmp_path / "docs/adlc/memory/chdr/execution-harness/ChDR-skill-side-remote-lane-abandoned.md"
     assert chdr_target.exists()
     chdr_fm, chdr_body = mm.parse_frontmatter(chdr_target.read_text(encoding="utf-8"))
     assert chdr_fm["type"] == "ChDR"
@@ -126,7 +126,7 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
 
     # Check superseded record normalized to deprecated + superseded_by
     sup_rel = plan["renames"]["ADR-amendment-1-foo-bar-amendment-1.md"]
-    sup_path = tmp_path / "docs/memory" / sup_rel
+    sup_path = tmp_path / "docs/adlc/memory" / sup_rel
     assert sup_path.exists()
     sup_fm, sup_body = mm.parse_frontmatter(sup_path.read_text(encoding="utf-8"))
     assert sup_fm["status"] == "deprecated"
@@ -136,7 +136,7 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
     assert "Original prose must not change." in sup_body
 
     # Check no-frontmatter PDR got OKF v0.3 frontmatter and landed in observability-plane
-    pdr_path = tmp_path / "docs/memory/pdr/observability-plane/PDR-no-fm.md"
+    pdr_path = tmp_path / "docs/adlc/memory/pdr/observability-plane/PDR-no-fm.md"
     assert pdr_path.exists()
     pdr_fm, pdr_body = mm.parse_frontmatter(pdr_path.read_text(encoding="utf-8"))
     assert pdr_fm["type"] == "PDR"
@@ -146,14 +146,14 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
 
     # Compile indexes and run doctor -> must exit 0
     idx_proc = subprocess.run(
-        ["bash", str(INDEX_SH), "--root", str(tmp_path / "docs/memory")],
+        ["bash", str(INDEX_SH), "--root", str(tmp_path / "docs/adlc/memory")],
         capture_output=True,
         text=True,
         check=False,
     )
     assert idx_proc.returncode == 0, idx_proc.stderr
     doc_proc = subprocess.run(
-        ["bash", str(DOCTOR_SH), "--root", str(tmp_path / "docs/memory"), "--json"],
+        ["bash", str(DOCTOR_SH), "--root", str(tmp_path / "docs/adlc/memory"), "--json"],
         capture_output=True,
         text=True,
         check=False,
@@ -166,7 +166,7 @@ def test_migration_normalizes_frontmatter_casing_superseded_and_doctor_passes(tm
 
 
 def test_migration_cli_dry_run_exits_zero(tmp_path):
-    old = tmp_path / "docs/adlc/memory/adr"
+    old = tmp_path / "docs/memory/adr"
     old.mkdir(parents=True)
     (old / "ADR-sample.md").write_text(
         "---\nstatus: accepted\ndate: 2026-10-01\nsub-system: spec-harness\n---\n\n"
@@ -182,5 +182,5 @@ def test_migration_cli_dry_run_exits_zero(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert "spec-harness" in proc.stdout
-    # Dry-run must not create docs/memory/
-    assert not (tmp_path / "docs/memory").exists()
+    # Dry-run must not create the target store docs/adlc/memory/
+    assert not (tmp_path / "docs/adlc/memory").exists()

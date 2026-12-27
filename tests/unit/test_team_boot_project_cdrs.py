@@ -2,7 +2,7 @@
 
 Covers both Bash (boot.sh / memory-stats.sh) and PowerShell (boot.ps1 / memory-stats.ps1):
 - Dual ## CDR Index (Org CDRs) + ## Project CDR Index (Project CDRs)
-- Memory-root fallback order: docs/memory/ -> docs/adlc/memory/ -> .adlc/memory/ + workspace walk-up
+- Memory-root fallback order: docs/adlc/memory/ -> docs/adlc/memory/ -> .adlc/memory/ + workspace walk-up
 - Stopping before ## Archived / Deprecated (and skipping ## Sub-System Topic Map)
 - Stripping leading "Use when " / "use when: " on Project CDR triggers and restoring escaped pipes
 - Project CDR shadowing Org CDR on matching ID/stem without dropping unrelated Org CDRs
@@ -136,8 +136,8 @@ def test_team_boot_project_cdrs_and_pending_filter(tmp_path, twin, use_stats):
         "| CDR-2026-001 | context_modules/rules/process/foo.md | Rule | stable | 2026-12-01 | Use when testing org CDR |\n",
     )
     project = _init_project(tmp_path / "project", td)
-    (project / "docs/memory/cdr/knowledge-plane").mkdir(parents=True)
-    (project / "docs/memory/cdr/cdr.md").write_text(
+    (project / "docs/adlc/memory/cdr/knowledge-plane").mkdir(parents=True)
+    (project / "docs/adlc/memory/cdr/cdr.md").write_text(
         "# CDR\n## Active\n| ID | Sub-System | Title | Status | Trust | Use When |\n"
         "|---|---|---|---|---|---|\n"
         "| [CDR-local-rule](/cdr/knowledge-plane/CDR-local-rule.md) | knowledge-plane | Local Rule | stable | human-reviewed | Use when editing local project memory |\n",
@@ -174,9 +174,9 @@ def test_project_cdrs_stop_before_archived_and_skip_topic_map(tmp_path, twin):
         "| CDR-2026-001 | context_modules/rules/process/foo.md | Rule | Use when testing org CDR |\n",
     )
     project = _init_project(tmp_path / "project", td)
-    (project / "docs/memory/cdr/knowledge-plane").mkdir(parents=True)
-    (project / "docs/memory/cdr/control-plane").mkdir(parents=True)
-    (project / "docs/memory/cdr/cdr.md").write_text(
+    (project / "docs/adlc/memory/cdr/knowledge-plane").mkdir(parents=True)
+    (project / "docs/adlc/memory/cdr/control-plane").mkdir(parents=True)
+    (project / "docs/adlc/memory/cdr/cdr.md").write_text(
         "# Context Directive Records (CDR)\n\n"
         "## Sub-System Topic Map\n\n"
         "| Sub-System | Active | Archived | Index |\n"
@@ -214,7 +214,7 @@ def test_project_cdrs_stop_before_archived_and_skip_topic_map(tmp_path, twin):
     assert stats["project_cdrs"] == 2
 
     # Empty ## Active + populated ## Archived / Deprecated must NOT emit ## Project CDR Index
-    (project / "docs/memory/cdr/cdr.md").write_text(
+    (project / "docs/adlc/memory/cdr/cdr.md").write_text(
         "# Context Directive Records (CDR)\n\n"
         "## Active\n\n"
         "_No active records._\n\n"
@@ -240,9 +240,9 @@ def test_project_cdr_shadows_org_cdr_without_dropping_unrelated_and_twin_parity(
         "| CDR-slug-overlap | context_modules/rules/security/CDR-slug-overlap.md | Rule | stable | 2026-12-01 | Use when old org slug rule |\n",
     )
     project = _init_project(tmp_path / "project", td)
-    (project / "docs/memory/cdr/knowledge-plane").mkdir(parents=True)
-    (project / "docs/memory/cdr/safety").mkdir(parents=True)
-    (project / "docs/memory/cdr/cdr.md").write_text(
+    (project / "docs/adlc/memory/cdr/knowledge-plane").mkdir(parents=True)
+    (project / "docs/adlc/memory/cdr/safety").mkdir(parents=True)
+    (project / "docs/adlc/memory/cdr/cdr.md").write_text(
         "# Context Directive Records (CDR)\n\n"
         "## Active\n\n"
         "| ID | Sub-System | Title | Status | Trust | Use When |\n"
@@ -319,20 +319,20 @@ def test_project_cdr_memory_root_fallback_order_and_workspace_walkup(tmp_path, t
     assert "docs/adlc/memory/cdr/" in out_trans
     assert _run_stats(twin, project, td)["project_cdrs"] == 1
 
-    # 3. Canonical docs/memory/cdr/cdr.md shadows transition and legacy
-    _write_cdr(project / "docs/memory", "CDR-from-canonical", "using canonical cdr store")
+    # 3. Canonical docs/adlc/memory/cdr/cdr.md shadows transition and legacy
+    _write_cdr(project / "docs/adlc/memory", "CDR-from-canonical", "using canonical cdr store")
     out_canon = _run_boot(twin, project)
     assert "CDR-from-canonical: using canonical cdr store" in out_canon
     assert "CDR-from-transition" not in out_canon
     assert "CDR-from-legacy" not in out_canon
-    assert "docs/memory/cdr/" in out_canon
+    assert "docs/adlc/memory/cdr/" in out_canon
     assert _run_stats(twin, project, td)["project_cdrs"] == 1
 
     # 4. Workspace walk-up from a child repo with no local memory
     ws = tmp_path / "workspace"
     (ws / ".git").mkdir(parents=True)
     (ws / ".gitmodules").write_text('[submodule "child"]\n', encoding="utf-8")
-    _write_cdr(ws / "docs/memory", "CDR-from-workspace", "working inside child repo")
+    _write_cdr(ws / "docs/adlc/memory", "CDR-from-workspace", "working inside child repo")
     child = _init_project(ws / "child", td)
     out_ws = _run_boot(twin, child)
     assert "## Project CDR Index" in out_ws
@@ -427,6 +427,6 @@ def test_org_cdr_stops_before_archived_section(tmp_path, twin):
 def test_team_boot_skill_md_documents_dual_cdr_and_open_pending_filter():
     text = SKILL_MD.read_text(encoding="utf-8")
     assert "Project CDR Index" in text
-    assert "docs/memory/cdr/cdr.md" in text
+    assert "docs/adlc/memory/cdr/cdr.md" in text
     assert "Archived / Deprecated" in text
     assert "shadow" in text.lower()

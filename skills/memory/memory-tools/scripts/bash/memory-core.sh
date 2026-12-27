@@ -70,12 +70,12 @@ _mc_dir_has_marker() {
 
 _mc_find_memory_dir() {
   local root="$1"
-  if _mc_dir_has_marker "$root/docs/memory" "canonical"; then
-    printf '%s\t%s\n' "$root/docs/memory" "canonical"
+  if _mc_dir_has_marker "$root/docs/adlc/memory" "canonical"; then
+    printf '%s\t%s\n' "$root/docs/adlc/memory" "canonical"
     return 0
   fi
-  if _mc_dir_has_marker "$root/docs/adlc/memory" "transition"; then
-    printf '%s\t%s\n' "$root/docs/adlc/memory" "transition"
+  if _mc_dir_has_marker "$root/docs/memory" "legacy"; then
+    printf '%s\t%s\n' "$root/docs/memory" "legacy"
     return 0
   fi
   if _mc_dir_has_marker "$root/.adlc/memory" "legacy"; then

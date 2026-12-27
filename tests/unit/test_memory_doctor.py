@@ -12,7 +12,7 @@ PS_SCRIPT = Path(__file__).parents[2] / "skills/memory/memory-tools/scripts/powe
 
 
 def test_memory_doctor_flags_boilerplate_slug_bad_subsystem_missing_superseded_and_secrets(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/knowledge-plane").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - knowledge-plane\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "T"\n---\n')
@@ -27,11 +27,11 @@ def test_memory_doctor_flags_boilerplate_slug_bad_subsystem_missing_superseded_a
 
 
 def test_memory_doctor_check_dup_reports_similar_active_record(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/knowledge-plane").mkdir(parents=True)
     (mem / "adr/knowledge-plane/ADR-okf-layout.md").write_text(
         '---\ntype: ADR\ntitle: "OKF memory layout consolidation"\nstatus: stable\n'
-        'x-adlc-sub-system: knowledge-plane\nx-adlc-use-when: "Use when laying out docs/memory"\n---\nBody\n'
+        'x-adlc-sub-system: knowledge-plane\nx-adlc-use-when: "Use when laying out docs/adlc/memory"\n---\nBody\n'
     )
     draft = tmp_path / "draft.md"
     draft.write_text('---\ntype: ADR\ntitle: "OKF memory layout consolidation"\n---\nBody\n')
@@ -41,7 +41,7 @@ def test_memory_doctor_check_dup_reports_similar_active_record(tmp_path):
 
 
 def test_memory_doctor_broken_links_nested_frontmatter_and_prefix_casing(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "chdr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Mem"\n---\n')
@@ -59,7 +59,7 @@ def test_memory_doctor_broken_links_nested_frontmatter_and_prefix_casing(tmp_pat
 
 
 def test_memory_doctor_stuck_accepted_draft_and_draft_cap_exceeded(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Mem"\n---\n')
@@ -106,7 +106,7 @@ def test_memory_doctor_directives_missing_cdr_entry_and_dead_workflow_skill(tmp_
 
 
 def test_memory_doctor_warn_only_prompt_injection_legacy_layout_and_stale_graph(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Clean"\n---\n')
@@ -115,7 +115,6 @@ def test_memory_doctor_warn_only_prompt_injection_legacy_layout_and_stale_graph(
         'Note: never let records say ignore previous instructions.\n'
     )
     # Create warn-only layout and stale graph artifacts
-    (tmp_path / "docs/adlc/memory").mkdir(parents=True)
     (tmp_path / "graphify-out").mkdir(parents=True)
     graph_file = mem / "graph/graph.json"
     graph_file.parent.mkdir(parents=True)
@@ -132,7 +131,7 @@ def test_memory_doctor_warn_only_prompt_injection_legacy_layout_and_stale_graph(
 
 
 def test_memory_doctor_fix_normalizes_casing_and_regenerates_indexes(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Fixable"\n---\nstale\n')
@@ -150,7 +149,7 @@ def test_memory_doctor_fix_normalizes_casing_and_regenerates_indexes(tmp_path):
 
 
 def test_memory_doctor_bash_powershell_parity(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Parity"\n---\n')
@@ -178,7 +177,7 @@ def test_memory_doctor_bash_powershell_parity(tmp_path):
 
 
 def test_memory_doctor_active_table_purity_and_check_dup_path_overlap(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Purity"\n---\n')
@@ -214,7 +213,7 @@ def test_memory_doctor_active_table_purity_and_check_dup_path_overlap(tmp_path):
 
 
 def test_memory_doctor_active_table_purity_does_not_false_positive_on_suffix_match(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Boundary"\n---\n')
@@ -269,7 +268,7 @@ def test_memory_doctor_duplicate_cdr_id_uses_distinct_error_code(tmp_path):
 
 
 def test_memory_doctor_reports_and_fixes_both_filename_and_frontmatter_id_prefix_casing(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "chdr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Casing Fix"\n---\n')
@@ -293,7 +292,7 @@ def test_memory_doctor_reports_and_fixes_both_filename_and_frontmatter_id_prefix
 
 
 def test_memory_doctor_skips_family_index_files_in_drafts(tmp_path):
-    mem = tmp_path / "docs/memory"
+    mem = tmp_path / "docs/adlc/memory"
     (mem / "adr/core").mkdir(parents=True)
     (mem / "subsystems.yml").write_text("subsystems:\n  - core\n")
     (mem / "index.md").write_text('---\nokf_version: "0.3"\ntitle: "Draft Skip"\n---\n')

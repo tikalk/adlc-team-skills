@@ -95,7 +95,7 @@ _count_evals() {
     return
   fi
   local cand
-  for cand in "$cwd/docs/memory/evals" "$cwd/docs/adlc/memory/evals" "$cwd/.adlc/memory/evals"; do
+  for cand in "$cwd/docs/adlc/memory/evals" "$cwd/docs/memory/evals" "$cwd/.adlc/memory/evals"; do
     if [ -d "$cand" ]; then
       _count_family_files "$cand" "eval-"
       return

@@ -3,7 +3,7 @@
 .SYNOPSIS
     Layer 3 retrieval engine (PowerShell twin of memory-context.sh): BM25
     stream 3, RRF fusion of three keyless streams, coverage-first L0/L1/L2
-    packing into a fenced untrusted-memory brief (OKF v0.3 docs/memory store).
+    packing into a fenced untrusted-memory brief (OKF v0.3 docs/adlc/memory store).
 
 .CONTRACT
     Contract 2 (docs/superpowers/plans/2026-12-24-layers-3-4-5-interface-contracts.md):
@@ -539,11 +539,11 @@ function Invoke-McMain {
 }
 
 function Invoke-McSyncGraph {
-    # Sync graphify-out/ into docs/memory/graph/ when present (Layer 4 fills it later).
+    # Sync graphify-out/ into docs/adlc/memory/graph/ when present (Layer 4 fills it later).
     param([string]$Cwd)
     $src = Join-Path $Cwd 'graphify-out'
     if (-not (Test-Path -LiteralPath $src -PathType Container)) { return }
-    $dst = Join-Path $Cwd 'docs/memory/graph'
+    $dst = Join-Path $Cwd 'docs/adlc/memory/graph'
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
     $gj = Join-Path $src 'graph.json'
     if (Test-Path -LiteralPath $gj -PathType Leaf) {
@@ -569,7 +569,7 @@ function Invoke-McCli {
         '  --repo <name>        stream 2 pre-filter: memory-graph.json repos[]'
         '  --path-prefix <glob> stream 2 pre-filter: memory-graph.json paths[]'
         '  --tag <t>            pre-filter: record frontmatter tags'
-        '  --sync-graph         sync graphify-out/ into docs/memory/graph/ first'
+        '  --sync-graph         sync graphify-out/ into docs/adlc/memory/graph/ first'
         '  --budget <bytes>     brief byte budget (default 4096)'
         '  --json               emit {"matches":[...],"brief":"..."} instead of the brief'
         '  query                free-text query driving BM25 (stream 3)'

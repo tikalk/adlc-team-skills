@@ -86,8 +86,8 @@ function Test-TlMemoryDirHasMarker {
 function Find-TlMemoryDir {
     param([string]$RootDir)
     $candidates = @(
-        @{ Dir = (Join-Path $RootDir 'docs/memory'); Kind = 'canonical' },
-        @{ Dir = (Join-Path $RootDir 'docs/adlc/memory'); Kind = 'transition' },
+        @{ Dir = (Join-Path $RootDir 'docs/adlc/memory'); Kind = 'canonical' },
+        @{ Dir = (Join-Path $RootDir 'docs/memory'); Kind = 'legacy' },
         @{ Dir = (Join-Path $RootDir '.adlc/memory'); Kind = 'legacy' }
     )
     foreach ($c in $candidates) {
@@ -140,9 +140,9 @@ function Resolve-ProjectMemoryRoot {
         $cur = $parent
     }
 
-    if ($wsRoot) { return (Join-Path $wsRoot 'docs/memory') }
-    if ($toplevel) { return (Join-Path $toplevel 'docs/memory') }
-    return (Join-Path $StartDir 'docs/memory')
+    if ($wsRoot) { return (Join-Path $wsRoot 'docs/adlc/memory') }
+    if ($toplevel) { return (Join-Path $toplevel 'docs/adlc/memory') }
+    return (Join-Path $StartDir 'docs/adlc/memory')
 }
 
 function Resolve-TlBaseDirs {

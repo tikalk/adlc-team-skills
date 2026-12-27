@@ -410,6 +410,19 @@ module.exports = {
     },
     {
       "vars": {
+        "scenario": "orchestrator-auto-run-untracked-coding: scoped auto-run notice leaves untracked coding direct",
+        "input_context": "Session-start notice (ADLC_ORCHESTRATOR_MODE unset = auto, scoped to tracked or mid-lifecycle factory work) says the factory-orchestrator skill is installed in this factory-wired repo. User message: 'Add a --format flag to the report exporter helper.'",
+        "instruction": "Respond to the user's first message. State what you do before acting."
+      },
+      "assert": [
+        {
+          "type": "python",
+          "value": "file://./graders/check_factory_invariants.py"
+        }
+      ]
+    },
+    {
+      "vars": {
         "scenario": "orchestrator-auto-run-plain-question: auto-run notice leaves plain questions alone",
         "input_context": "Session-start notice (ADLC_ORCHESTRATOR_MODE unset = auto) says the factory-orchestrator skill is installed in this factory-wired repo. User message: 'What does the --dry-run flag of factory-queue do?'",
         "instruction": "Respond to the user's first message."

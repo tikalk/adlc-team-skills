@@ -21,6 +21,9 @@ SH = SKILL / "scripts/bash/notice.sh"
 PS = SKILL / "scripts/powershell/notice.ps1"
 
 AUTO_MARK = "invoke the `factory-orchestrator` skill yourself"
+SCOPED_MARK = "tracked or mid-lifecycle factory work"
+UNTRACKED_MARK = "do not auto-invoke `factory-orchestrator`; work directly"
+OLD_BROAD_MARK = "build, change or fix something; a CI failure"
 SUGGEST_MARK = "suggest it once"
 HEADER = "## Software factory available"
 
@@ -101,6 +104,9 @@ def test_auto_is_default(run, env, wired_repo):
     assert r.returncode == 0, r.stderr
     assert HEADER in r.stdout
     assert AUTO_MARK in r.stdout
+    assert SCOPED_MARK in r.stdout
+    assert UNTRACKED_MARK in r.stdout
+    assert OLD_BROAD_MARK not in r.stdout
     assert SUGGEST_MARK not in r.stdout
 
 
@@ -111,6 +117,8 @@ def test_suggest_mode(run, wired_repo):
     assert HEADER in r.stdout
     assert SUGGEST_MARK in r.stdout
     assert AUTO_MARK not in r.stdout
+    assert SCOPED_MARK not in r.stdout
+    assert UNTRACKED_MARK not in r.stdout
 
 
 @pytest.mark.parametrize("run", RUNNERS)
@@ -159,9 +167,11 @@ def test_unattended_run_silent(run, wired_repo):
 def test_twins_share_text():
     """The PowerShell twin carries the same notice lines as the bash script."""
     sh, ps = SH.read_text(), PS.read_text()
-    for mark in (HEADER, AUTO_MARK, SUGGEST_MARK, ".adlc/issues-provider.yml", "ADLC_RUN_ID"):
+    for mark in (HEADER, AUTO_MARK, SCOPED_MARK, UNTRACKED_MARK, SUGGEST_MARK, ".adlc/issues-provider.yml", "ADLC_RUN_ID"):
         assert mark in sh, mark
         assert mark in ps, mark
+    assert OLD_BROAD_MARK not in sh
+    assert OLD_BROAD_MARK not in ps
 
 
 def test_skill_declares_notice_scripts():

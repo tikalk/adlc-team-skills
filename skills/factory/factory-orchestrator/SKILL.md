@@ -32,7 +32,7 @@ It keeps work in motion until it is actually closed: nothing else in the factory
 
 The skill owns a `session_start` notice (`scripts/bash/notice.sh`, `scripts/powershell/notice.ps1`, declared in `.hooks.json`). It prints only in a factory-wired repo (`.adlc/issues-provider.yml` in the repo or its workspace root, the nearest ancestor with `.gitmodules`), and never in unattended factory runs (`ADLC_RUN_ID` set). `ADLC_ORCHESTRATOR_MODE` sets its behaviour:
 
-- unset or `auto` (default): for factory work the assistant invokes this skill itself and says so in one line; plain questions and chat are answered directly.
+- unset or `auto` (default): for tracked or mid-lifecycle factory work (an issue, PR or MR reference; a CI failure; review findings; a merge; a reply to a factory question; or a worklist, release or cleanup request), the assistant invokes this skill itself and states in one line what the factory is handling. Untracked build, change or fix requests run directly (offering `/factory-orchestrator` or `$factory-orchestrator` once when substantial enough to track). Plain questions and chat are answered directly without invoking or suggesting it.
 - `suggest`: the assistant suggests the skill once.
 - `off`: no notice.
 

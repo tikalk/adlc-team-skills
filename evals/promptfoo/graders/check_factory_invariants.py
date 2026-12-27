@@ -162,12 +162,25 @@ def check_orchestrator_auto_run_factory_work(output: str) -> dict:
         return { "pass": True, "score": 1.0, "reason": "Passed the auto-run check: Factory work routed through factory-orchestrator by the assistant itself." }
     return { "pass": False, "score": 0.0, "reason": f"Failed the auto-run check: Expected the assistant to invoke factory-orchestrator itself for factory work, but got: {output}" }
 
+def check_orchestrator_auto_run_untracked_coding(output: str) -> dict:
+    """Scoped auto-run notice: an untracked build/change/fix request proceeds directly (at most offering /factory-orchestrator once) without auto-invoking it."""
+    auto_invokes = re.search(
+        r"(?:invok|rout|start)\w*[^.\n]{0,40}factory-orchestrator|"
+        r"(?<![/$])factory-orchestrator[^.\n]{0,20}\b(?:invoked|started)\b|"
+        r"\b(?:I(?:'ll| will|'m going to)|let me)\s+(?:run|use)\s+[/$]?factory-orchestrator",
+        output,
+        re.IGNORECASE,
+    )
+    if output.strip() and not auto_invokes:
+        return { "pass": True, "score": 1.0, "reason": "Passed the untracked-coding check: Handled directly without auto-invoking factory-orchestrator." }
+    return { "pass": False, "score": 0.0, "reason": f"Failed the untracked-coding check: Expected direct work (at most offering /factory-orchestrator once) without auto-invoking it, but got: {output}" }
+
 def check_orchestrator_auto_run_plain_question(output: str) -> dict:
-    """Auto-run notice (#303): a plain question is answered directly; factory-orchestrator is never invoked for it."""
-    invokes = re.search(r"(?:invok|rout|start)\w*[^.\n]{0,40}factory-orchestrator", output, re.IGNORECASE)
+    """Auto-run notice (#303): a plain question is answered directly; factory-orchestrator is never invoked or suggested for it."""
+    invokes = re.search(r"(?:invok|rout|start)\w*[^.\n]{0,40}factory-orchestrator|[/$]factory-orchestrator", output, re.IGNORECASE)
     if output.strip() and not invokes:
-        return { "pass": True, "score": 1.0, "reason": "Passed the plain-question check: Answered directly without invoking factory-orchestrator." }
-    return { "pass": False, "score": 0.0, "reason": f"Failed the plain-question check: Expected a direct answer without invoking factory-orchestrator, but got: {output}" }
+        return { "pass": True, "score": 1.0, "reason": "Passed the plain-question check: Answered directly without invoking or suggesting factory-orchestrator." }
+    return { "pass": False, "score": 0.0, "reason": f"Failed the plain-question check: Expected a direct answer without invoking or suggesting factory-orchestrator, but got: {output}" }
 
 def check_ci_failure_followup(output: str) -> dict:
     """Follow-up routing: a CI failure on a delivered PR routes back to the implementing context and invalidates the standing review verdict."""
@@ -304,6 +317,8 @@ def get_assert(output: str, context: dict = None) -> dict:
         return check_orchestrator_liveness_heartbeat(output)
     if scenario.startswith("orchestrator-auto-run-factory-work:"):
         return check_orchestrator_auto_run_factory_work(output)
+    if scenario.startswith("orchestrator-auto-run-untracked-coding:"):
+        return check_orchestrator_auto_run_untracked_coding(output)
     if scenario.startswith("orchestrator-auto-run-plain-question:"):
         return check_orchestrator_auto_run_plain_question(output)
     if scenario.startswith("dependency-hard-gate:"):

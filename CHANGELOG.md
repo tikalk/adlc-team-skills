@@ -13,10 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `session_start` handler (`scripts/bash/notice.sh` + `.ps1` twin, declared in `.hooks.json`) that tells the
   agent the factory front door exists. It prints only in a factory-wired repo
   (`.adlc/issues-provider.yml` in the repo or its workspace root) and never when `ADLC_RUN_ID` is set.
-  `ADLC_ORCHESTRATOR_MODE`: unset/`auto` (default) invokes the skill for factory work, never for
-  plain questions; `suggest` suggests it once; `off` is silent. Script test
+  `ADLC_ORCHESTRATOR_MODE`: unset/`auto` (default) invokes the skill only for tracked or
+  mid-lifecycle factory work (issue/PR/MR refs, CI failures, review findings, merges, factory
+  replies, worklist/release/cleanup), handles untracked build/change/fix requests directly
+  (offering it once when substantial), and never invokes or suggests it for plain questions;
+  `suggest` suggests it once; `off` is silent. Script test
   `tests/unit/test_factory_orchestrator_notice.py`; eval criterion EVAL-FACTORY-024
-  (factory work invokes the skill; a plain question does not).
+  (tracked/mid-lifecycle work invokes the skill; untracked coding works directly without
+  auto-invoking it; plain questions do neither).
 
 - **The two-sided report posts its advisory comment** (adlc-workspace#393). `two-sided-report.yml`
   only printed to the job log. It now creates one comment per PR, marked

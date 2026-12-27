@@ -1,4 +1,4 @@
-# factory-orchestrator session_start notice — PowerShell twin of scripts/bash/notice.sh.
+﻿# factory-orchestrator session_start notice — PowerShell twin of scripts/bash/notice.sh.
 # Static text, no dependencies, never blocks the session.
 #
 # Prints only in a factory-wired repo: .adlc/issues-provider.yml exists in the
@@ -7,7 +7,8 @@
 #
 # Opt-out: ADLC_ORCHESTRATOR_MODE=suggest  -> only suggest the skill once
 #          ADLC_ORCHESTRATOR_MODE=off      -> print nothing
-#          unset / anything else           -> auto (default)
+#          unset / anything else           -> auto (default; scoped to
+#                                             tracked/mid-lifecycle factory work)
 
 if ($env:ADLC_EVENT -and $env:ADLC_EVENT -ne "session_start") { exit 0 }
 
@@ -47,9 +48,10 @@ if ($mode -eq "suggest") {
 '@
 } else {
 @'
-- When the user's request is factory work (build, change or fix something; a CI failure; review findings; a merge; a reply to a factory question), invoke the `factory-orchestrator` skill yourself before acting, and say so in one line. Do not ask the user to run it.
-- Do not invoke it for plain questions, explanations or chat; answer those directly.
-- If the user says not to use the factory for a request, do not invoke it for that request. To turn auto-routing off, set `ADLC_ORCHESTRATOR_MODE=suggest` (suggest only) or `off` (silent).
+- When the user's request is tracked or mid-lifecycle factory work (an issue, PR or MR reference; a CI failure; review findings; a merge; a reply to a factory question; or a worklist, release or cleanup request), invoke the `factory-orchestrator` skill yourself before acting, and state in one line what the factory is handling. Do not ask the user to run it.
+- For untracked build, change or fix requests (no issue, PR or MR reference), do not auto-invoke `factory-orchestrator`; work directly and, if the change looks substantial enough to track, offer it once in one line: `/factory-orchestrator` (Claude Code, opencode) or `$factory-orchestrator` (Codex).
+- Do not invoke or suggest it for plain questions, explanations or chat; answer those directly.
+- If the user says not to use the factory for a request, do not invoke or suggest it for that request. To switch modes, set `ADLC_ORCHESTRATOR_MODE=suggest` (suggest only) or `off` (silent).
 '@
 }
 exit 0

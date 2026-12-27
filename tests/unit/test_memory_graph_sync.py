@@ -275,11 +275,83 @@ def test_sync_never_mutates_graph_json(tmp_path):
 
 
 def test_gitignore_covers_graphify_cache():
-    # The repo-level .gitignore must cover the graphify cache (this repo's own).
+    # The repo-level .gitignore must cover both neutral and legacy graph caches.
     gi = (ROOT / ".gitignore").read_text()
+    assert ".adlc/code-graph/" in gi
     assert ".adlc/graphify-cache/" in gi
     # and must NOT ignore the committed overlay output
     assert "memory-graph.json" not in gi
+
+
+def test_sync_graph_file_provider_neutral_and_ps1_parity(tmp_path):
+    repo = _setup_repo(tmp_path)
+    ext_graph = tmp_path / "custom-scip-export.json"
+    raw = json.dumps({
+        "nodes": [
+            {"id": "sym_gw", "label": "GatewayHandler", "community": 7,
+             "community_name": "gw", "source_file": "src/gateway/server.py"},
+        ],
+    })
+    ext_graph.write_text(raw)
+    out = repo / "docs/adlc/memory/graph/memory-graph.json"
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "--repo", str(repo), "--graph-file", str(ext_graph)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert ext_graph.read_text() == raw
+    out_sh = out.read_bytes()
+    data = json.loads(out_sh.decode())
+    assert data["records"][0]["node_ids"] == ["sym_gw"]
+    assert data["communities"] == [{"id": 7, "label": "gw", "node_ids": ["sym_gw"]}]
+
+    if shutil.which("pwsh") is not None:
+        out.unlink()
+        r_ps = subprocess.run(
+            ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1),
+             "--repo", str(repo), "--graph-file", str(ext_graph)],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert r_ps.returncode == 0, r_ps.stderr
+        assert out.read_bytes() == out_sh
+
+
+def test_sync_primary_code_graph_cache_wins_over_legacy(tmp_path):
+    repo = _setup_repo(tmp_path)
+    primary = repo / ".adlc/code-graph"
+    legacy = repo / ".adlc/graphify-cache"
+    primary.mkdir(parents=True)
+    legacy.mkdir(parents=True)
+    (primary / "graph.json").write_text(json.dumps({
+        "nodes": [{"id": "n_primary", "label": "GatewayHandler", "community": 1,
+                   "community_name": "p", "source_file": "src/gateway/server.py"}],
+    }))
+    (legacy / "graph.json").write_text(json.dumps({
+        "nodes": [{"id": "n_legacy", "label": "GatewayHandler", "community": 2,
+                   "community_name": "l", "source_file": "src/gateway/server.py"}],
+    }))
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--repo", str(repo), "--provider", "none"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    data = json.loads((repo / "docs/adlc/memory/graph/memory-graph.json").read_text())
+    assert data["records"][0]["node_ids"] == ["n_primary"]
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_sync_invalid_provider_exits_2(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    repo = _setup_repo(tmp_path)
+    cmd = (["bash", str(SCRIPT)] if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1)])
+    r = subprocess.run(
+        cmd + ["--repo", str(repo), "--provider", "unknown-tool"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 2
+    assert "invalid --provider" in r.stderr
 
 
 def test_sync_ps1_parity_end_to_end(tmp_path):

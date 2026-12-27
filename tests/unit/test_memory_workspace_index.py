@@ -142,3 +142,35 @@ def test_workspace_index_ps1_parity(tmp_path):
     assert r_ps.returncode == 0, r_ps.stderr
     assert wg_sh == wg_ps
     assert md_sh == md_ps
+
+
+def test_workspace_index_source_file_prevents_false_drift_and_parity(tmp_path):
+    ws = _fixture_workspace(tmp_path, with_drift=True)
+    # Add a valid source_file symbol (src/a.py exists in repoA's sibling graph.json)
+    a_mg = ws / "repoA/docs/adlc/memory/graph/memory-graph.json"
+    d = json.loads(a_mg.read_text())
+    d["records"].append({
+        "id": "ADR-valid-file", "family": "adr", "sub_system": "a",
+        "status": "accepted", "repos": ["repoA"], "paths": [],
+        "symbols": ["src/a.py", "skills/gone/runner.sh"],
+    })
+    a_mg.write_text(json.dumps(d))
+
+    r_sh = subprocess.run(["bash", str(SCRIPT), "--workspace", str(ws)],
+                          capture_output=True, text=True, timeout=30)
+    assert r_sh.returncode == 0, r_sh.stderr
+    wg_sh = (ws / ".adlc/workspace-graph.json").read_bytes()
+    md_sh = (ws / "docs/adlc/memory/workspace-index.md").read_bytes()
+    wg = json.loads(wg_sh.decode())
+    drifts = [(x["record"], x["symbol"]) for x in wg["drift_alerts"]]
+    assert ("ADR-valid-file", "skills/gone/runner.sh") in drifts
+    assert ("ADR-valid-file", "src/a.py") not in drifts
+
+    if shutil.which("pwsh") is not None:
+        (ws / ".adlc/workspace-graph.json").unlink()
+        (ws / "docs/adlc/memory/workspace-index.md").unlink()
+        r_ps = subprocess.run(["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)],
+                              capture_output=True, text=True, timeout=60)
+        assert r_ps.returncode == 0, r_ps.stderr
+        assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
+        assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh

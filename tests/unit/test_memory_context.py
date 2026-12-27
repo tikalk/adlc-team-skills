@@ -463,6 +463,22 @@ def test_sync_graph_present_noop_without_graph_dir(use_when_store, twin):
 
 
 @pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_sync_graph_prefers_code_graph_over_legacy_graphify_out(tmp_path, twin):
+    """--sync-graph prefers provider-neutral .adlc/code-graph/ over graphify-out/."""
+    store = _make_repo(tmp_path, {
+        "docs/adlc/memory/index.md": '---\nokf_version: "0.3"\ntitle: Memory\n---\n',
+    })
+    (store / ".adlc/code-graph").mkdir(parents=True)
+    (store / ".adlc/code-graph/graph.json").write_text('{"nodes": [{"id": "neutral"}], "edges": []}', encoding="utf-8")
+    (store / "graphify-out").mkdir()
+    (store / "graphify-out/graph.json").write_text('{"nodes": [{"id": "legacy"}], "edges": []}', encoding="utf-8")
+    r = _run_twin(twin, "--cwd", str(store), "--sync-graph", "--json", "x")
+    assert r.returncode == 0, r.stderr
+    synced = json.loads((store / "docs/adlc/memory/graph/graph.json").read_text(encoding="utf-8"))
+    assert synced["nodes"] == [{"id": "neutral"}]
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
 def test_sync_graph_copies_memory_graph(tmp_path, twin):
     """--sync-graph syncs graphify output into <repo>/docs/adlc/memory/graph/."""
     store = _make_repo(tmp_path, {

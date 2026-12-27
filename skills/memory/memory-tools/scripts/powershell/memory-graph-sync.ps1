@@ -351,24 +351,68 @@ function Invoke-MgScanRecords {
 # ---------------------------------------------------------------------------
 
 function Invoke-MgSyncRepo {
-    param([string]$RepoDir)
-    $cache = Join-Path $RepoDir '.adlc/graphify-cache/graph.json'
+    param(
+        [string]$RepoDir,
+        [string]$GraphFile = '',
+        [string]$Provider = ''
+    )
+    $primaryCache = Join-Path $RepoDir '.adlc/code-graph/graph.json'
+    $legacyCache = Join-Path $RepoDir '.adlc/graphify-cache/graph.json'
     $out = Join-Path $RepoDir 'docs/adlc/memory/graph/memory-graph.json'
+    $resolvedGraph = ''
 
-    if ($env:MG_NO_GRAPHIFY -ne '1' -and (Get-Command graphify -ErrorAction SilentlyContinue)) {
-        Push-Location $RepoDir
-        try { graphify update . 2>$null | Out-Null } catch { }
-        Pop-Location
-    } elseif (Test-Path -LiteralPath $cache) {
-        [Console]::Error.WriteLine("note: graphify not available; reusing cached $cache")
+    if (-not $GraphFile -and $env:ADLC_CODE_GRAPH_FILE) { $GraphFile = $env:ADLC_CODE_GRAPH_FILE }
+    if (-not $Provider -and $env:ADLC_CODE_GRAPH_PROVIDER) { $Provider = $env:ADLC_CODE_GRAPH_PROVIDER }
+
+    if ($GraphFile) {
+        if (-not (Test-Path -LiteralPath $GraphFile -PathType Leaf)) {
+            [Console]::Error.WriteLine("error: --graph-file not found: $GraphFile")
+            exit 1
+        }
+        $resolvedGraph = $GraphFile
     } else {
-        [Console]::Error.WriteLine("error: graphify not available and no cached graph.json at $cache")
-        exit 1
-    }
+        if (-not $Provider) {
+            $Provider = if ($env:MG_NO_GRAPHIFY -eq '1') { 'none' } else { 'auto' }
+        }
+        if ($Provider -notin @('auto', 'graphify', 'none')) {
+            [Console]::Error.WriteLine("error: invalid --provider '$Provider' (expected: auto, graphify, none)")
+            exit 2
+        }
 
-    if (-not (Test-Path -LiteralPath $cache)) {
-        [Console]::Error.WriteLine("error: no graph.json available for $RepoDir")
-        exit 1
+        $hasGraphify = [bool](Get-Command graphify -ErrorAction SilentlyContinue)
+        if ($Provider -ne 'none' -and $hasGraphify) {
+            Push-Location $RepoDir
+            try { graphify update . 2>$null | Out-Null } catch { }
+            Pop-Location
+            $gtop = Get-ChildItem -LiteralPath $RepoDir -Depth 2 -Filter 'graph.json' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -like '*graphify*' } |
+                Select-Object -First 1
+            $cacheParent = Split-Path -Parent $primaryCache
+            if ($gtop) {
+                New-Item -ItemType Directory -Force -Path $cacheParent | Out-Null
+                Copy-Item -LiteralPath $gtop.FullName -Destination $primaryCache -Force
+            } elseif (Test-Path -LiteralPath (Join-Path $RepoDir 'graph.json') -PathType Leaf) {
+                New-Item -ItemType Directory -Force -Path $cacheParent | Out-Null
+                Copy-Item -LiteralPath (Join-Path $RepoDir 'graph.json') -Destination $primaryCache -Force
+            }
+        } elseif ($Provider -eq 'graphify') {
+            [Console]::Error.WriteLine("note: provider 'graphify' not available on PATH; checking cached graphs")
+        }
+
+        if (Test-Path -LiteralPath $primaryCache -PathType Leaf) {
+            $resolvedGraph = $primaryCache
+            if ($Provider -eq 'none' -or -not $hasGraphify) {
+                [Console]::Error.WriteLine("note: code-graph producer skipped/unavailable; reusing cached $primaryCache")
+            }
+        } elseif (Test-Path -LiteralPath $legacyCache -PathType Leaf) {
+            $resolvedGraph = $legacyCache
+            if ($Provider -eq 'none' -or -not $hasGraphify) {
+                [Console]::Error.WriteLine("note: code-graph producer skipped/unavailable; reusing legacy cached $legacyCache")
+            }
+        } else {
+            [Console]::Error.WriteLine("error: no code-graph producer available and no cached graph.json at $primaryCache (or legacy $legacyCache)")
+            exit 1
+        }
     }
 
     $repoName = Get-MgRepoName $RepoDir
@@ -383,11 +427,11 @@ function Invoke-MgSyncRepo {
         repo        = $repoName
         records     = @($recs)
     }
-    Invoke-MgCompileOverlay -GraphPath $cache -RecordsPath '' -RepoName $repoName -OutPath $out -RecordsObj $recordsObj
+    Invoke-MgCompileOverlay -GraphPath $resolvedGraph -RecordsPath '' -RepoName $repoName -OutPath $out -RecordsObj $recordsObj
 }
 
 function Show-MgUsage {
-    [Console]::Error.WriteLine('usage: memory-graph-sync.ps1 scan-records --repo <dir>')
+    [Console]::Error.WriteLine('usage: memory-graph-sync.ps1 scan-records --repo <dir> | compile-overlay <graph.json> <records.json> --repo <name> --out <path> | --repo <dir> [--graph-file <path>] [--provider <auto|graphify|none>]')
     exit 2
 }
 
@@ -434,13 +478,32 @@ switch ($cmd) {
         Invoke-MgCompileOverlay -GraphPath $graph -RecordsPath $records -RepoName $repo -OutPath $out
     }
     '--repo' {
-        if ($rest.Count -lt 1) { Show-MgUsage }
-        $repo = if ($rest[0] -eq '--repo') { $rest[1] } else { $rest[0] }
+        $repo = ''; $graphFile = ''; $provider = ''
+        $all = @('--repo') + $rest
+        $i = 0
+        while ($i -lt $all.Count) {
+            switch ($all[$i]) {
+                '--repo' {
+                    if ($i + 1 -ge $all.Count) { Show-MgUsage }
+                    $repo = $all[$i + 1]; $i += 2
+                }
+                '--graph-file' {
+                    if ($i + 1 -ge $all.Count) { Show-MgUsage }
+                    $graphFile = $all[$i + 1]; $i += 2
+                }
+                '--provider' {
+                    if ($i + 1 -ge $all.Count) { Show-MgUsage }
+                    $provider = $all[$i + 1]; $i += 2
+                }
+                default { Show-MgUsage }
+            }
+        }
+        if (-not $repo) { Show-MgUsage }
         if (-not (Test-Path -LiteralPath $repo -PathType Container)) {
             [Console]::Error.WriteLine("error: --repo dir not found: $repo")
             exit 2
         }
-        Invoke-MgSyncRepo -RepoDir $repo
+        Invoke-MgSyncRepo -RepoDir $repo -GraphFile $graphFile -Provider $provider
     }
     default { Show-MgUsage }
 }

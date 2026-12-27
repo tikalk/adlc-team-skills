@@ -302,12 +302,17 @@ mc_stream3() {
 # MC_REPO MC_PATH_PREFIX MC_TAG MC_SYNC_GRAPH MC_BUDGET MC_JSON MC_QUERY
 # ---------------------------------------------------------------------------
 
-# --sync-graph: sync graphify output into <repo>/docs/memory/graph/ when the
-# graphify-out directory exists (Layer 4 fills the content later; absent is fine).
+# --sync-graph: sync code-graph output into <repo>/docs/adlc/memory/graph/
+# (primary: .adlc/code-graph/; legacy fallback: graphify-out/).
 mc_sync_graph() {
   local cwd="$1" src dst
-  src="$cwd/graphify-out"
-  [ -d "$src" ] || return 0
+  if [ -d "$cwd/.adlc/code-graph" ]; then
+    src="$cwd/.adlc/code-graph"
+  elif [ -d "$cwd/graphify-out" ]; then
+    src="$cwd/graphify-out"
+  else
+    return 0
+  fi
   dst="$cwd/docs/adlc/memory/graph"
   mkdir -p "$dst"
   if [ -f "$src/graph.json" ]; then

@@ -55,13 +55,20 @@ _mgws_build() {
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mgws.XXXXXX")"
 
   # Load per-repo graphs (only repos that have a memory-graph.json).
+  # Read sibling graph.json (when present) to carry node source_file into the
+  # merged workspace graph so file-path symbols never trigger false drift alerts.
   : > "$tmpd/stream.ndjson"
-  local i=0 name f nrepos=0
+  local i=0 name f gf sfile nrepos=0
   for name in "${repos[@]}"; do
     f="$ws/$name/docs/adlc/memory/graph/memory-graph.json"
     [ -f "$f" ] || continue
-    jq -c --arg repo "$name" --argjson idx "$i" \
-      '{repo: $repo, idx: $idx, mg: .}' "$f" >> "$tmpd/stream.ndjson"
+    gf="$ws/$name/docs/adlc/memory/graph/graph.json"
+    sfile="{}"
+    if [ -f "$gf" ]; then
+      sfile="$(jq -c 'reduce ((.nodes // [])[] | select((.id | type == "string") and (.source_file | type == "string") and (.source_file != ""))) as $n ({}; .[$n.id] = $n.source_file)' "$gf" 2>/dev/null || printf '{}')"
+    fi
+    jq -c --arg repo "$name" --argjson idx "$i" --argjson sf "$sfile" \
+      '{repo: $repo, idx: $idx, mg: ., source_files: $sf}' "$f" >> "$tmpd/stream.ndjson"
     i=$((i + 1))
     nrepos=$((nrepos + 1))
   done
@@ -74,22 +81,24 @@ _mgws_build() {
 
   # Merge + overlay in one deterministic jq program.
   jq -s -S '
-    [ .[] | {repo: .repo, off: (.idx * 1000), mg: .mg} ] as $repos
+    [ .[] | {repo: .repo, off: (.idx * 1000), mg: .mg, sf: (.source_files // {})} ] as $repos
     | [$repos[]
        | . as $r
        | ($r.repo) as $repo
        | ($r.off) as $off
+       | ($r.sf) as $sf
        | (($r.mg.communities // [])[]) as $c
-       | {repo: $repo, off: $off, cid: $c.id, label: ($c.label // ""), nids: ($c.node_ids // [])}]
+       | {repo: $repo, off: $off, sf: $sf, cid: $c.id, label: ($c.label // ""), nids: ($c.node_ids // [])}]
       as $comm_src
     | [$comm_src[]
        | . as $c
        | $c.nids[] as $nid
-       | {id: ($c.repo + "__" + $nid),
-          community: ($c.cid + $c.off),
-          local_community: $c.cid,
-          community_name: $c.label,
-          repo: $c.repo}] as $nodes
+       | ({id: ($c.repo + "__" + $nid),
+           community: ($c.cid + $c.off),
+           local_community: $c.cid,
+           community_name: $c.label,
+           repo: $c.repo}
+          + (if (($c.sf[$nid] // "") != "") then {source_file: $c.sf[$nid]} else {} end))] as $nodes
     | [$comm_src[]
        | . as $c
        | {id: ($c.cid + $c.off), local_community: $c.cid, label: $c.label,
@@ -114,12 +123,12 @@ _mgws_build() {
     # Drift alerts (advisory): record symbols that match no workspace node id
     # or source_file. Exit code is never affected.
     | ([$nodes[] | .id | sub("^.*__"; "")] | unique) as $known_ids
-    | ([$nodes[] | .source_file] | map(select(. != "")) | unique) as $known_files
+    | ([$nodes[] | (.source_file // empty) | select(. != "")] | unique) as $known_files
     | [$pairs[]
        | . as $p
        | (($p.rec.symbols // [])[]) as $sym
-       | select((($sym | IN($known_ids)) | not)
-                and (($sym | IN($known_files)) | not))
+       | select((($known_ids | index($sym)) == null)
+                and (($known_files | index($sym)) == null))
        | {repo: $p.repo, record: $p.rec.id, symbol: $sym}] as $drift
     | {repos: [$repos[] | {repo: .repo, community_offset: .off}],
        nodes: $nodes, communities: $communities, records: $records,
@@ -164,7 +173,7 @@ _mgws_build() {
                + ([$bridges[]
                  | . as $b
                  | ("| " + mdcell($b.record) + " | "
-                    + (($b.repos | sort | join(", "))) + " |")] | join("")))
+                    + (($b.repos | sort | join(", "))) + " |")] | join("\n")))
          end),
         "\n### Polyglot Seams",
         "\n_Seam detection runs on the merged workspace graph; node-level cross-repo\nlinks live in `.adlc/workspace-graph.json` (community/`local_community` mapping)._",
@@ -175,7 +184,7 @@ _mgws_build() {
                + ([$drift[]
                  | . as $d
                  | ("| " + $d.repo + " | " + mdcell($d.record) + " | "
-                    + mdcell($d.symbol) + " |")] | join("")))
+                    + mdcell($d.symbol) + " |")] | join("\n")))
          end)
       )
       | .

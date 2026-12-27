@@ -46,7 +46,19 @@ function ConvertTo-MgwsGraph {
         $f = Join-Path $Ws "$name/docs/adlc/memory/graph/memory-graph.json"
         if (-not (Test-Path -LiteralPath $f)) { continue }
         $mg = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
-        $entries.Add([PSCustomObject]@{ repo = $name; idx = $idx; mg = $mg })
+        $sfMap = @{}
+        $gf = Join-Path $Ws "$name/docs/adlc/memory/graph/graph.json"
+        if (Test-Path -LiteralPath $gf -PathType Leaf) {
+            try {
+                $gObj = Get-Content -LiteralPath $gf -Raw | ConvertFrom-Json -ErrorAction Stop
+                foreach ($gn in @($gObj.nodes)) {
+                    if (($gn.id -is [string]) -and ($gn.source_file -is [string]) -and $gn.source_file) {
+                        $sfMap[$gn.id] = $gn.source_file
+                    }
+                }
+            } catch { }
+        }
+        $entries.Add([PSCustomObject]@{ repo = $name; idx = $idx; mg = $mg; sf = $sfMap })
         $idx++
     }
     if ($entries.Count -eq 0) {
@@ -60,7 +72,7 @@ function ConvertTo-MgwsGraph {
         $off = $e.idx * 1000
         foreach ($c in @($e.mg.communities)) {
             $commSrc.Add([PSCustomObject]@{
-                repo = $e.repo; off = $off; cid = [int]$c.id
+                repo = $e.repo; off = $off; sf = $e.sf; cid = [int]$c.id
                 label = [string]$c.label; nids = @($c.node_ids)
             })
         }
@@ -69,13 +81,18 @@ function ConvertTo-MgwsGraph {
     $communities = [System.Collections.Generic.List[object]]::new()
     foreach ($c in $commSrc) {
         foreach ($nid in $c.nids) {
-            $null = $nodes.Add([PSCustomObject]@{
-                id = ($c.repo + '__' + [string]$nid)
-                community = ($c.cid + $c.off)
+            $nidStr = [string]$nid
+            $nodeProps = [ordered]@{
+                id              = ($c.repo + '__' + $nidStr)
+                community       = ($c.cid + $c.off)
                 local_community = $c.cid
-                community_name = $c.label
-                repo = $c.repo
-            })
+                community_name  = $c.label
+                repo            = $c.repo
+            }
+            if ($c.sf.ContainsKey($nidStr) -and $c.sf[$nidStr]) {
+                $nodeProps['source_file'] = [string]$c.sf[$nidStr]
+            }
+            $null = $nodes.Add([PSCustomObject]$nodeProps)
         }
         $null = $communities.Add([PSCustomObject]@{
             id = ($c.cid + $c.off)
@@ -135,13 +152,19 @@ function ConvertTo-MgwsGraph {
     # Drift alerts (advisory): record symbols matching no workspace node id
     # (after prefix strip) or source file.
     $knownIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($n in $nodes) { $null = $knownIds.Add(($n.id -replace '^.*__', '')) }
+    $knownFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($n in $nodes) {
+        $null = $knownIds.Add(($n.id -replace '^.*__', ''))
+        if ($n.PSObject.Properties.Match('source_file').Count -gt 0 -and $n.source_file) {
+            $null = $knownFiles.Add([string]$n.source_file)
+        }
+    }
     $drift = [System.Collections.Generic.List[object]]::new()
     foreach ($e in $entries) {
         foreach ($r in @($e.mg.records)) {
             foreach ($s in @($r.symbols)) {
                 $sym = [string]$s
-                if ($sym -and -not $knownIds.Contains($sym)) {
+                if ($sym -and -not $knownIds.Contains($sym) -and -not $knownFiles.Contains($sym)) {
                     $null = $drift.Add([PSCustomObject]@{
                         repo = $e.repo; record = [string]$r.id; symbol = $sym
                     })

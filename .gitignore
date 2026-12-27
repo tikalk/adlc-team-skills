@@ -56,5 +56,7 @@ __pycache__/
 evals/results/
 .adlc/drafts-archive/
 
-# Graphify per-repo graph caches (Layer 4): raw graph.json + wiki caches stay uncommitted
+# Code-graph per-repo caches (Layer 4): raw graph.json + wiki caches stay uncommitted
+# (.adlc/code-graph/ primary; .adlc/graphify-cache/ legacy fallback)
+.adlc/code-graph/
 .adlc/graphify-cache/

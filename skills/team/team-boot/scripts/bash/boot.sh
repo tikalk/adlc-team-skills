@@ -545,7 +545,7 @@ echo "## Class Boots"
 echo ""
 echo "| Boot | Injects | Invoke When | Capture Via |"
 echo "|--|--|--|--|"
-echo "| architect-boot | ADR index (docs/memory/adr/ + docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
+echo "| architect-boot | ADR index (docs/adlc/memory/adr/ + legacy .adlc/memory/adr/) | architecture/system-design questions; architecture work; tech-stack/pattern choice | suggest /architect-specify |"
 echo "| product-boot | PDR index (docs/adlc/memory/pdr/ + legacy .adlc/memory/pdr/) | product/feature questions, scope, personas, monetization | suggest /product-specify |"
 echo "| change-boot | ChDR index (docs/adlc/memory/chdr/chdr.md + legacy .adlc/memory/chdr/chdr.md) | change-history rationale, reverts, issue-linked commits, git commands w/ human-authored messages, authored PRs, CHANGELOG edits | suggest /change-specify (mining: /change-init) |"
 echo "| team-levelup | CDR module bodies (docs/adlc/memory/cdr/ + team-ai-directives) | session end; CDR descriptor match; reusable team pattern | suggest /team-levelup |"
@@ -624,10 +624,10 @@ if [ "$_USE_MEMORY_STATS" != "true" ]; then
     fi
     EVAL_COUNT=$(( $(_count_records_in_dir "${DOCS_ADLC_MEMORY:-docs/adlc/memory}/evals" 'eval-*.md') + $(_count_records_in_dir ".adlc/memory/evals" 'eval-*.md') ))
   else
-    # Legacy docs/memory fallback (no docs/adlc/memory store present).
-    ADR_COUNT=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/adr" 'adr-*.md')
-    PDR_COUNT=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/pdr" 'pdr-*.md')
-    _CHDR_DIR=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md')
+    # Legacy docs/memory + .adlc/memory dual-read fallback.
+    ADR_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/adr" 'adr-*.md') + $(_count_records_in_dir ".adlc/memory/adr" 'adr-*.md') ))
+    PDR_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/pdr" 'pdr-*.md') + $(_count_records_in_dir ".adlc/memory/pdr" 'pdr-*.md') ))
+    _CHDR_DIR=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/chdr" '[Cc][Hh][Dd][Rr]-*.md') + $(_count_records_in_dir ".adlc/memory/chdr" '[Cc][Hh][Dd][Rr]-*.md') ))
     if [ "$_CHDR_DIR" -gt 0 ]; then
       CHDR_COUNT=$_CHDR_DIR
     else
@@ -640,9 +640,17 @@ if [ "$_USE_MEMORY_STATS" != "true" ]; then
           break
         fi
       done
+      for _chdr_index in ".adlc/memory/chdr/chdr.md" ".adlc/memory/chdr.md"; do
+        if [ -f "$_chdr_index" ]; then
+          _chdr_rows=$(grep -ci '^| *chdr' "$_chdr_index" 2>/dev/null || true)
+          case "$_chdr_rows" in ''|*[!0-9]*) _chdr_rows=0 ;; esac
+          _CHDR_ROWS=$((_CHDR_ROWS + _chdr_rows))
+          break
+        fi
+      done
       CHDR_COUNT=$_CHDR_ROWS
     fi
-    EVAL_COUNT=$(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/evals" 'eval-*.md')
+    EVAL_COUNT=$(( $(_count_records_in_dir "${DOCS_MEMORY:-docs/memory}/evals" 'eval-*.md') + $(_count_records_in_dir ".adlc/memory/evals" 'eval-*.md') ))
   fi
 else
   ADR_COUNT=$(printf '%s' "$_STATS_JSON" | jq -r '.adrs')

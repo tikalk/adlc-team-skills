@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **factory-orchestrator session-start notice** (adlc-workspace#305, record #303). The skill owns a
+  `session_start` handler (`scripts/bash/notice.sh` + `.ps1` twin, declared in `.hooks.json`) that tells the
+  agent the factory front door exists. It prints only in a factory-wired repo
+  (`.adlc/issues-provider.yml` in the repo or its workspace root) and never when `ADLC_RUN_ID` is set.
+  `ADLC_ORCHESTRATOR_MODE`: unset/`auto` (default) invokes the skill only for tracked or
+  mid-lifecycle factory work (issue/PR/MR refs, CI failures, review findings, merges, factory
+  replies, worklist/release/cleanup), handles untracked build/change/fix requests directly
+  (offering it once when substantial), and never invokes or suggests it for plain questions;
+  `suggest` suggests it once; `off` is silent. Script test
+  `tests/unit/test_factory_orchestrator_notice.py`; eval criterion EVAL-FACTORY-024
+  (tracked/mid-lifecycle work invokes the skill; untracked coding works directly without
+  auto-invoking it; plain questions do neither).
+
 - **The two-sided report posts its advisory comment** (adlc-workspace#393). `two-sided-report.yml`
   only printed to the job log. It now creates one comment per PR, marked
   `factory-review:two-sided-report`, and updates it on later runs. The job's only write scope is
@@ -37,6 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and names the non-retrofitted rest as unverified; new advisory-only
   `.github/workflows/two-sided-report.yml` posts one consolidated comment per policy PR
   (one-comment rule).
+
+### Changed
+
+- **The hook manifest is `.hooks.json`** (adlc-cli#112 canonical name). The repo's
+  `.events.json` (top-level `events`) is renamed to `.hooks.json` (top-level `hooks`) — the
+  same file and entries, including the new `factory-orchestrator` session-start handler.
+  adlc-cli reads both and `.hooks.json` wins; a legacy `.events.json` keeps working as a
+  deprecated alias until v3, so installed projects are unaffected. Docs naming the manifest
+  (`README`, `CONTRIBUTING`, `docs/event-hook-contract.md`, `docs/spec-kit-integration.md`,
+  the team SKILL.mds) and the workspace gitignore-list scripts now say `.hooks.json`;
+  the manifest tests pin the new path.
 
 ### Fixed
 

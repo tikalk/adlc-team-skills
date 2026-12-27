@@ -1,21 +1,26 @@
-# Event Hook Contract (`.events.json`)
+# Event Hook Contract (`.hooks.json`)
 
 Two sides, two repos:
 
 - **This repo** declares the event and provides the handler's output
-  (`.events.json` + `team-boot`'s boot scripts).
+  (`.hooks.json` + `team-boot`'s boot scripts).
 - **[adlc-cli](https://github.com/tikalk/adlc-cli)** implements
   and owns the injection side: the dispatcher, the generated per-agent
   plugins, injection mechanics, caching, and compaction re-injection.
   Requirements and bugs for that side belong there — not here.
 
+> `.hooks.json` (top-level `hooks` key) is the canonical manifest name.
+> `.events.json` with a top-level `events` key still reads as a deprecated
+> alias until adlc-cli v3, and `.hooks.json` wins when both exist
+> (adlc-cli#112).
+
 ## What this repo owns
 
-**`.events.json`** (tracked):
+**`.hooks.json`** (tracked):
 
 ```json
 {
-  "events": {
+  "hooks": {
     "session_start":   [ { "skill": "team-boot", "timeout": 60 } ],
     "session_compact": [ { "skill": "team-boot", "timeout": 60 } ],
     "session_end":     [ { "skill": "team-levelup", "timeout": 120 } ],

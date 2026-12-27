@@ -14,7 +14,7 @@ Evidence-first diagnosis of broken adlc-team-skills wiring. The chain has
 exactly five links, each checkable with one command — a diagnosis without
 command output is a guess, and guesses get pasted into bug reports.
 
-**Boundary:** this repo owns `.events.json` and the boot scripts' output.
+**Boundary:** this repo owns `.hooks.json` and the boot scripts' output.
 The injection side (dispatchers, generated per-agent plugins) is owned by
 [adlc-cli](https://github.com/tikalk/adlc-cli) — the
 `docs/event-hook-contract.md` file in the adlc-team-skills repo draws the

@@ -94,7 +94,7 @@ if ($GITIGNORE_RULES_ALLOWLIST) {
         ".skills.json"
         # .mcp.json is deliberately ABSENT: it is committed project source,
         # never generated. Only the agent dirs above are derived.
-        ".events.json"
+        ".hooks.json"
         ".pytest_cache/"
         ".ruff_cache/"
     )

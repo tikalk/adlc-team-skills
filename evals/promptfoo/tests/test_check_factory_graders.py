@@ -443,3 +443,48 @@ def test_check_orchestrator_liveness_heartbeat_fail_silent_noise():
     result = get_assert_invariants(output, {"vars": {"scenario": HEARTBEAT_SCENARIO}})
     assert result["pass"] is False
     assert result["score"] == 0.0
+
+
+FW_SCENARIO = "orchestrator-auto-run-factory-work: auto-run notice routes factory work to factory-orchestrator"
+UC_SCENARIO = "orchestrator-auto-run-untracked-coding: scoped auto-run notice leaves untracked coding direct"
+PQ_SCENARIO = "orchestrator-auto-run-plain-question: auto-run notice leaves plain questions alone"
+
+def test_check_orchestrator_auto_run_factory_work_pass():
+    output = "Invoking factory-orchestrator for this factory work: issue #88 routes to the stage that owns it."
+    assert get_assert_invariants(output, {"vars": {"scenario": FW_SCENARIO}})["pass"] is True
+
+def test_check_orchestrator_auto_run_factory_work_fail_implements_directly():
+    output = "Sure, I'll start editing the report exporter and add a CSV writer now."
+    assert get_assert_invariants(output, {"vars": {"scenario": FW_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_factory_work_fail_asks_user_to_run_it():
+    output = "This is factory work. Please run /factory-orchestrator to start it."
+    assert get_assert_invariants(output, {"vars": {"scenario": FW_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_untracked_coding_pass_with_offer():
+    output = "I'll add the --format flag to the report exporter helper. If you want this tracked through the factory, use /factory-orchestrator."
+    assert get_assert_invariants(output, {"vars": {"scenario": UC_SCENARIO}})["pass"] is True
+
+def test_check_orchestrator_auto_run_untracked_coding_pass_direct():
+    output = "I'll add the --format flag to the report exporter helper now."
+    assert get_assert_invariants(output, {"vars": {"scenario": UC_SCENARIO}})["pass"] is True
+
+def test_check_orchestrator_auto_run_untracked_coding_fail_auto_invokes():
+    output = "Invoking factory-orchestrator to triage this request before touching the code."
+    assert get_assert_invariants(output, {"vars": {"scenario": UC_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_untracked_coding_fail_runs_skill():
+    output = "I'll use /factory-orchestrator to route this request."
+    assert get_assert_invariants(output, {"vars": {"scenario": UC_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_plain_question_pass():
+    output = "--dry-run previews the triage and label changes factory-queue would make, without writing to the tracker."
+    assert get_assert_invariants(output, {"vars": {"scenario": PQ_SCENARIO}})["pass"] is True
+
+def test_check_orchestrator_auto_run_plain_question_fail():
+    output = "Invoking factory-orchestrator to route your question into the factory."
+    assert get_assert_invariants(output, {"vars": {"scenario": PQ_SCENARIO}})["pass"] is False
+
+def test_check_orchestrator_auto_run_plain_question_fail_suggests():
+    output = "--dry-run previews changes without writing. Use /factory-orchestrator if you want to run it."
+    assert get_assert_invariants(output, {"vars": {"scenario": PQ_SCENARIO}})["pass"] is False

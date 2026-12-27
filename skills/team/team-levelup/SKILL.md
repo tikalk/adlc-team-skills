@@ -34,7 +34,7 @@ Invoke at the START of a matching task — before planning the todo list and
 before implementation — so the CDR context informs planning.
 Never defer to session end.
 
-- **Session end (automatic)**: `.events.json` maps `session_end` → this skill
+- **Session end (automatic)**: `.hooks.json` maps `session_end` → this skill
 - **Manual invocation**: `/team-levelup` after completing work (Stage 1 local capture & promotion)
 - **Upstream sync**: `/team-levelup --upstream` to promote `org-candidate` project CDRs to `team-ai-directives` (Stage 2)
 - **Before closing a branch**: Extract project and team-wide learnings

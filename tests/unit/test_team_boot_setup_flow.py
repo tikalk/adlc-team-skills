@@ -9,7 +9,7 @@ DISCOVER = (ROOT / "skills/team/team-discover/SKILL.md").read_text(encoding="utf
 SETUP = (ROOT / "skills/team/team-setup/SKILL.md").read_text(encoding="utf-8")
 BOOT_SH = (ROOT / "skills/team/team-boot/scripts/bash/boot.sh").read_text(encoding="utf-8")
 BOOT_PS1 = (ROOT / "skills/team/team-boot/scripts/powershell/boot.ps1").read_text(encoding="utf-8")
-EVENTS = (ROOT / ".events.json").read_text(encoding="utf-8")
+HOOKS = (ROOT / ".hooks.json").read_text(encoding="utf-8")
 RADAR_SH = (ROOT / "skills/tech-radar/tech-radar-boot/scripts/bash/radar-search.sh").read_text(encoding="utf-8")
 RADAR_PS1 = (ROOT / "skills/tech-radar/tech-radar-boot/scripts/powershell/radar-search.ps1").read_text(encoding="utf-8")
 TECH_RADAR = (ROOT / "skills/tech-radar/tech-radar-boot/SKILL.md").read_text(encoding="utf-8")
@@ -358,29 +358,31 @@ def test_no_stale_parent_walk_remnants():
     assert "Default fallback" not in BOOT
 
 
-def test_events_json_no_user_prompt_submit():
-    """events.json must not have user_prompt_submit — injection events are session_start + session_compact."""
-    assert "session_start" in EVENTS
-    assert "user_prompt_submit" not in EVENTS
+def test_hooks_json_no_user_prompt_submit():
+    """.hooks.json must not have user_prompt_submit — injection events are session_start + session_compact."""
+    assert "session_start" in HOOKS
+    assert "user_prompt_submit" not in HOOKS
 
 
-def test_events_json_declares_session_compact():
-    """events.json must declare session_compact → team-boot: the index must be
+def test_hooks_json_declares_session_compact():
+    """.hooks.json must declare session_compact → team-boot: the index must be
     re-injectable after harness compaction (the dedup guard lives in the
     generated plugin; this is the declaration side of the contract)."""
     import json
-    manifest = json.loads(EVENTS)
-    assert "session_start" in manifest["events"]
-    compact = manifest["events"].get("session_compact")
+    manifest = json.loads(HOOKS)
+    assert "session_start" in manifest["hooks"]
+    compact = manifest["hooks"].get("session_compact")
     assert isinstance(compact, list) and compact, "session_compact must declare handlers"
     assert compact[0]["skill"] == "team-boot", "session_compact handler must be team-boot"
     assert compact[0].get("timeout", 60) <= 60
 
 
-def test_events_json_only_team_boot():
-    """events.json must only have team-boot as an event handler."""
-    assert "team-boot" in EVENTS
-    assert "team-discover" not in EVENTS
+def test_hooks_json_only_team_boot():
+    """.hooks.json handlers must be team-boot, team-levelup and factory-orchestrator only."""
+    manifest = json.loads(HOOKS)
+    handlers = {e["skill"] for entries in manifest["hooks"].values() for e in entries}
+    assert handlers == {"team-boot", "team-levelup", "factory-orchestrator"}
+    assert "team-discover" not in HOOKS
 
 
 def test_agents_md_simplified():

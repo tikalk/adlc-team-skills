@@ -208,7 +208,7 @@ Any change that alters a skill's behavior needs a manual run in a real agent.
 
 This is the repo's equivalent of superpowers' "Let's make a react todo list"
 — the one scripted check that proves the core loop works end-to-end. Run it
-for any change that touches `team-boot`, the boot scripts, `.events.json`,
+for any change that touches `team-boot`, the boot scripts, `.hooks.json`,
 or the install layer:
 
 ```bash

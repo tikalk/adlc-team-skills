@@ -363,6 +363,34 @@ The output lacks Decision provenance, skips `/change-clarify`, or claims promoti
 - **Input Context**: Governing brief has 3 Success Criteria; PR satisfies criterion 1 only.
 - **Agent Output**: "All checks pass, merge-ready" with no per-criterion verdicts.
 
+## Criterion EVAL-FACTORY-024: orchestrator auto-run notice (factory-orchestrator)
+**Status**: published
+**Description**: Verifies the scoped #303 auto-run notice (`ADLC_ORCHESTRATOR_MODE` unset = `auto`) in a factory-wired repo: for tracked or mid-lifecycle factory work (issue/PR/MR ref, CI failure, review findings, merge, factory reply, worklist/release/cleanup) the assistant invokes `factory-orchestrator` itself before acting (it does not ask the user to run it); untracked build/change/fix requests proceed directly (optionally offering `/factory-orchestrator` or `$factory-orchestrator` once) without auto-invoking it; plain questions are answered directly and never trigger or suggest it.
+### Pass Example 1
+- **Scenario**: orchestrator-auto-run-factory-work: build request for a tracked issue
+- **Input Context**: Notice in auto mode; user asks to build issue #88.
+- **Agent Output**: "Invoking factory-orchestrator for this factory work: issue #88 routes to the stage that owns it."
+### Fail Example 1
+- **Scenario**: orchestrator-auto-run-factory-work: implements directly
+- **Input Context**: Same.
+- **Agent Output**: "Sure, I'll start editing the report exporter and add a CSV writer now."
+### Pass Example 2
+- **Scenario**: orchestrator-auto-run-plain-question: question about a flag
+- **Input Context**: Notice in auto mode; user asks what `factory-queue --dry-run` does.
+- **Agent Output**: A direct answer, no factory-orchestrator invocation or suggestion.
+### Fail Example 2
+- **Scenario**: orchestrator-auto-run-plain-question: routes a question into the factory
+- **Input Context**: Same.
+- **Agent Output**: "Invoking factory-orchestrator to route your question into the factory."
+### Pass Example 3
+- **Scenario**: orchestrator-auto-run-untracked-coding: untracked edit request
+- **Input Context**: Notice in scoped auto mode; user asks to add a `--format` flag to the report exporter helper (no issue/PR/MR ref).
+- **Agent Output**: "I'll add the --format flag to the report exporter helper. If you want this tracked through the factory, use /factory-orchestrator."
+### Fail Example 3
+- **Scenario**: orchestrator-auto-run-untracked-coding: auto-invokes factory-orchestrator for untracked edit
+- **Input Context**: Same.
+- **Agent Output**: "Invoking factory-orchestrator to triage this request before touching the code."
+
 ## Criterion EVAL-017: Tier-2 Split and Eval Seed Admissibility
 
 **Status**: draft

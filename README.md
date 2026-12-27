@@ -193,12 +193,12 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, and others.
 
 [`adlc-cli`](https://github.com/tikalk/adlc-cli) wraps `npx skills add`
 and additionally generates `/name` slash commands and wires the four event
-hooks declared in this repo's `.events.json` — `session_start` and
+hooks declared in this repo's `.hooks.json` — `session_start` and
 `session_compact` (team-boot), `session_end` (team-levelup), and `file_edited`
 (team-boot, draft-written nudges) — for the 9 coding agents with native
 hook support. `team setup` also runs the `/team-setup` skill via
 `agent run` to clone, link, or scaffold your team-ai-directives repo.
-Skills repos without `.events.json` get commands only.
+Skills repos without `.hooks.json` get commands only.
 
 **First run:** `team-boot` fires at session start. On an unconfigured project
 it points you to `/team-setup`, which clones, links, or scaffolds your
@@ -444,7 +444,7 @@ alongside:
 
 - **Team context didn't appear at session start** — check `.adlc/init-options.json`
   points at an existing team-ai-directives checkout; on an unconfigured
-  project run `/team-setup`. The `session_start` hook (`.events.json` →
+  project run `/team-setup`. The `session_start` hook (`.hooks.json` →
   dispatcher → `team-boot`'s `scripts/boot.sh`) needs `jq` available. Full
   chain contract: [docs/event-hook-contract.md](docs/event-hook-contract.md);
   run `scripts/acceptance-test.sh` to verify the whole loop from scratch.
@@ -452,7 +452,7 @@ alongside:
   (traces init-options → jq → boot.sh → artifact sync → injection; EVAL-013).
 - **Team context vanished mid-session after compaction** — re-injection
   after compaction is a declared contract (`session_compact` in
-  `.events.json`); the injection side is implemented by
+  `.hooks.json`); the injection side is implemented by
   [adlc-cli](https://github.com/tikalk/adlc-cli) — if your
   agent's adapter doesn't map the event yet, file it there.
 - **Skill descriptions or commands look stale** — the install layer is

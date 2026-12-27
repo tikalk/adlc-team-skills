@@ -108,7 +108,7 @@ its section heading + the searched line only — no table.
 ## Event hook (automatic)
 
 The `session_start` and `session_compact` event hooks (declared in
-`.events.json`, wired by adlc-cli) run `scripts/bash/boot.sh` (POSIX) or
+`.hooks.json`, wired by adlc-cli) run `scripts/bash/boot.sh` (POSIX) or
 `scripts/powershell/boot.ps1` (Windows), which reads `.adlc/init-options.json`,
 assembles the context block (constitution, Org CDR count + topic map, Project
 CDR topic map from `<memory_root>/cdr/cdr.md` when active project CDRs exist,

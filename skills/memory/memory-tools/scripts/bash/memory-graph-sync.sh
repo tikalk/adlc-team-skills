@@ -331,6 +331,16 @@ mg_sync_repo() {
   local out="$out_dir/memory-graph.json"
   local resolved_graph=""
 
+  if [ -n "$provider" ]; then
+    case "$provider" in
+      auto|graphify|none) ;;
+      *)
+        echo "error: invalid --provider '$provider' (expected: auto, graphify, none)" >&2
+        exit 2
+        ;;
+    esac
+  fi
+
   if [ -n "$graph_file" ]; then
     if [ ! -f "$graph_file" ]; then
       echo "error: --graph-file not found: $graph_file" >&2
@@ -345,20 +355,21 @@ mg_sync_repo() {
         provider="auto"
       fi
     fi
-    case "$provider" in
-      auto|graphify|none) ;;
-      *)
-        echo "error: invalid --provider '$provider' (expected: auto, graphify, none)" >&2
-        exit 2
-        ;;
-    esac
 
+    local producer_ran=0
     # Refresh the primary cache when a built-in producer is allowed and available.
     if [ "$provider" != "none" ] && command -v graphify >/dev/null 2>&1; then
+      producer_ran=1
       (cd "$repo_dir" && graphify update . >/dev/null 2>&1) || true
-      local gtop
-      gtop="$(find "$repo_dir" -maxdepth 2 -name graph.json -path '*graphify*' -print -quit 2>/dev/null || true)"
-      if [ -n "$gtop" ] && [ -f "$gtop" ]; then
+      local gtop=""
+      if [ -f "$repo_dir/graphify-out/graph.json" ]; then
+        gtop="$repo_dir/graphify-out/graph.json"
+      else
+        local grel
+        grel="$(cd "$repo_dir" && find . -maxdepth 2 -name graph.json -path '*graphify*' 2>/dev/null | head -n 1 || true)"
+        [ -n "$grel" ] && gtop="$repo_dir/${grel#./}"
+      fi
+      if [ -n "$gtop" ] && [ -f "$gtop" ] && [ "$gtop" != "$primary_cache" ]; then
         mkdir -p "$repo_dir/.adlc/code-graph"
         cp -f "$gtop" "$primary_cache"
       elif [ -f "$repo_dir/graph.json" ]; then
@@ -371,14 +382,17 @@ mg_sync_repo() {
 
     if [ -f "$primary_cache" ]; then
       resolved_graph="$primary_cache"
-      if [ "$provider" = "none" ] || ! command -v graphify >/dev/null 2>&1; then
+      if [ "$producer_ran" -eq 0 ]; then
         echo "note: code-graph producer skipped/unavailable; reusing cached $primary_cache" >&2
       fi
     elif [ -f "$legacy_cache" ]; then
       resolved_graph="$legacy_cache"
-      if [ "$provider" = "none" ] || ! command -v graphify >/dev/null 2>&1; then
+      if [ "$producer_ran" -eq 0 ]; then
         echo "note: code-graph producer skipped/unavailable; reusing legacy cached $legacy_cache" >&2
       fi
+    elif [ "$producer_ran" -eq 1 ]; then
+      echo "error: graphify ran but produced no graph.json, and no cache exists at $primary_cache (or legacy $legacy_cache)" >&2
+      return 1
     else
       echo "error: no code-graph producer available and no cached graph.json at $primary_cache (or legacy $legacy_cache)" >&2
       return 1
@@ -391,20 +405,23 @@ mg_sync_repo() {
   mem_root_path="${resolved%%$'\t'*}"
   [ -n "$mem_root_path" ] || { echo "error: no memory root under $repo_dir" >&2; return 1; }
 
-  local tmpd
+  local tmpd rc=0
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mg-sync.XXXXXX")"
-  mg_scan_records "$mem_root_path" "$repo_name" > "$tmpd/records.json"
-  mg_compile_overlay "$resolved_graph" "$tmpd/records.json" "$repo_name" "$out"
+  mg_scan_records "$mem_root_path" "$repo_name" > "$tmpd/records.json" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    mg_compile_overlay "$resolved_graph" "$tmpd/records.json" "$repo_name" "$out" || rc=$?
+  fi
   rm -rf "$tmpd"
+  return "$rc"
 }
 
 mg_sync_repo_cmd() {
   local repo="" graph_file="" provider=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --repo) repo="${2:-}"; shift 2 ;;
-      --graph-file) graph_file="${2:-}"; shift 2 ;;
-      --provider) provider="${2:-}"; shift 2 ;;
+      --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+      --graph-file) [ $# -ge 2 ] || usage; graph_file="$2"; shift 2 ;;
+      --provider) [ $# -ge 2 ] || usage; provider="$2"; shift 2 ;;
       *) usage ;;
     esac
   done

@@ -55,20 +55,28 @@ _mgws_build() {
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mgws.XXXXXX")"
 
   # Load per-repo graphs (only repos that have a memory-graph.json).
-  # Read sibling graph.json (when present) to carry node source_file into the
-  # merged workspace graph so file-path symbols never trigger false drift alerts.
+  # Read sibling graph.json (when present) into a temp file via jq -sc and
+  # pass with --slurpfile to avoid ARG_MAX limits and handle empty, multi-doc,
+  # or non-object node entries identically to PowerShell.
   : > "$tmpd/stream.ndjson"
-  local i=0 name f gf sfile nrepos=0
+  local i=0 name f gf nrepos=0
   for name in "${repos[@]}"; do
     f="$ws/$name/docs/adlc/memory/graph/memory-graph.json"
     [ -f "$f" ] || continue
     gf="$ws/$name/docs/adlc/memory/graph/graph.json"
-    sfile="{}"
     if [ -f "$gf" ]; then
-      sfile="$(jq -c 'reduce ((.nodes // [])[] | select((.id | type == "string") and (.source_file | type == "string") and (.source_file != ""))) as $n ({}; .[$n.id] = $n.source_file)' "$gf" 2>/dev/null || printf '{}')"
+      if ! jq -sc '
+        if length == 1 and (.[0] | type == "object") and ((.[0].nodes // []) | type == "array")
+        then reduce (.[0].nodes[] | select((type == "object") and (.id | type == "string") and (.source_file | type == "string") and (.source_file != ""))) as $n ({}; .[$n.id] = $n.source_file)
+        else {} end
+      ' "$gf" > "$tmpd/sf.json" 2>/dev/null; then
+        printf '{}' > "$tmpd/sf.json"
+      fi
+    else
+      printf '{}' > "$tmpd/sf.json"
     fi
-    jq -c --arg repo "$name" --argjson idx "$i" --argjson sf "$sfile" \
-      '{repo: $repo, idx: $idx, mg: ., source_files: $sf}' "$f" >> "$tmpd/stream.ndjson"
+    jq -c --arg repo "$name" --argjson idx "$i" --slurpfile sf "$tmpd/sf.json" \
+      '{repo: $repo, idx: $idx, mg: ., source_files: ($sf[0] // {})}' "$f" >> "$tmpd/stream.ndjson"
     i=$((i + 1))
     nrepos=$((nrepos + 1))
   done
@@ -127,7 +135,8 @@ _mgws_build() {
     | [$pairs[]
        | . as $p
        | (($p.rec.symbols // [])[]) as $sym
-       | select((($known_ids | index($sym)) == null)
+       | select(($sym != null) and ($sym != "")
+                and (($known_ids | index($sym)) == null)
                 and (($known_files | index($sym)) == null))
        | {repo: $p.repo, record: $p.rec.id, symbol: $sym}] as $drift
     | {repos: [$repos[] | {repo: .repo, community_offset: .off}],

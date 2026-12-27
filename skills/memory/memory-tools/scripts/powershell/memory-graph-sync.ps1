@@ -279,7 +279,7 @@ function Invoke-MgCompileOverlay {
         [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
         exit 1
     }
-    if (-not $graph.nodes) {
+    if ($null -eq $graph.PSObject.Properties['nodes'] -or $graph.nodes -isnot [System.Collections.IEnumerable] -or $graph.nodes -is [string]) {
         [Console]::Error.WriteLine("error: malformed graph.json: $GraphPath")
         exit 1
     }
@@ -364,6 +364,11 @@ function Invoke-MgSyncRepo {
     if (-not $GraphFile -and $env:ADLC_CODE_GRAPH_FILE) { $GraphFile = $env:ADLC_CODE_GRAPH_FILE }
     if (-not $Provider -and $env:ADLC_CODE_GRAPH_PROVIDER) { $Provider = $env:ADLC_CODE_GRAPH_PROVIDER }
 
+    if ($Provider -and ($Provider -notin @('auto', 'graphify', 'none'))) {
+        [Console]::Error.WriteLine("error: invalid --provider '$Provider' (expected: auto, graphify, none)")
+        exit 2
+    }
+
     if ($GraphFile) {
         if (-not (Test-Path -LiteralPath $GraphFile -PathType Leaf)) {
             [Console]::Error.WriteLine("error: --graph-file not found: $GraphFile")
@@ -374,23 +379,27 @@ function Invoke-MgSyncRepo {
         if (-not $Provider) {
             $Provider = if ($env:MG_NO_GRAPHIFY -eq '1') { 'none' } else { 'auto' }
         }
-        if ($Provider -notin @('auto', 'graphify', 'none')) {
-            [Console]::Error.WriteLine("error: invalid --provider '$Provider' (expected: auto, graphify, none)")
-            exit 2
-        }
 
+        $producerRan = $false
         $hasGraphify = [bool](Get-Command graphify -ErrorAction SilentlyContinue)
         if ($Provider -ne 'none' -and $hasGraphify) {
-            Push-Location $RepoDir
-            try { graphify update . 2>$null | Out-Null } catch { }
-            Pop-Location
-            $gtop = Get-ChildItem -LiteralPath $RepoDir -Depth 2 -Filter 'graph.json' -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -like '*graphify*' } |
-                Select-Object -First 1
+            $producerRan = $true
+            Push-Location -LiteralPath $RepoDir
+            try { graphify update . 2>$null | Out-Null } catch { } finally { Pop-Location }
+            $preferred = Join-Path $RepoDir 'graphify-out/graph.json'
+            $gtopPath = ''
+            if (Test-Path -LiteralPath $preferred -PathType Leaf) {
+                $gtopPath = $preferred
+            } else {
+                $gtop = Get-ChildItem -LiteralPath $RepoDir -Depth 1 -Filter 'graph.json' -File -ErrorAction SilentlyContinue |
+                    Where-Object { [System.IO.Path]::GetRelativePath($RepoDir, $_.FullName) -like '*graphify*' } |
+                    Select-Object -First 1
+                if ($gtop) { $gtopPath = $gtop.FullName }
+            }
             $cacheParent = Split-Path -Parent $primaryCache
-            if ($gtop) {
+            if ($gtopPath -and $gtopPath -ne $primaryCache) {
                 New-Item -ItemType Directory -Force -Path $cacheParent | Out-Null
-                Copy-Item -LiteralPath $gtop.FullName -Destination $primaryCache -Force
+                Copy-Item -LiteralPath $gtopPath -Destination $primaryCache -Force
             } elseif (Test-Path -LiteralPath (Join-Path $RepoDir 'graph.json') -PathType Leaf) {
                 New-Item -ItemType Directory -Force -Path $cacheParent | Out-Null
                 Copy-Item -LiteralPath (Join-Path $RepoDir 'graph.json') -Destination $primaryCache -Force
@@ -401,14 +410,17 @@ function Invoke-MgSyncRepo {
 
         if (Test-Path -LiteralPath $primaryCache -PathType Leaf) {
             $resolvedGraph = $primaryCache
-            if ($Provider -eq 'none' -or -not $hasGraphify) {
+            if (-not $producerRan) {
                 [Console]::Error.WriteLine("note: code-graph producer skipped/unavailable; reusing cached $primaryCache")
             }
         } elseif (Test-Path -LiteralPath $legacyCache -PathType Leaf) {
             $resolvedGraph = $legacyCache
-            if ($Provider -eq 'none' -or -not $hasGraphify) {
+            if (-not $producerRan) {
                 [Console]::Error.WriteLine("note: code-graph producer skipped/unavailable; reusing legacy cached $legacyCache")
             }
+        } elseif ($producerRan) {
+            [Console]::Error.WriteLine("error: graphify ran but produced no graph.json, and no cache exists at $primaryCache (or legacy $legacyCache)")
+            exit 1
         } else {
             [Console]::Error.WriteLine("error: no code-graph producer available and no cached graph.json at $primaryCache (or legacy $legacyCache)")
             exit 1

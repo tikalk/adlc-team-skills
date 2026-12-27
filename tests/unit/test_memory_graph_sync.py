@@ -354,6 +354,66 @@ def test_sync_invalid_provider_exits_2(tmp_path, twin):
     assert "invalid --provider" in r.stderr
 
 
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+@pytest.mark.parametrize("flag", ["--graph-file", "--provider"])
+def test_sync_missing_flag_value_exits_2(tmp_path, twin, flag):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    repo = _setup_repo(tmp_path)
+    cmd = (["bash", str(SCRIPT)] if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1)])
+    r = subprocess.run(
+        cmd + ["--repo", str(repo), flag],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 2
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_sync_env_graph_file_skips_graphify_on_path(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    repo = _setup_repo(tmp_path)
+    marker = tmp_path / "graphify-called"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake = fake_bin / "graphify"
+    fake.write_text(f"#!/usr/bin/env bash\ntouch '{marker}'\nexit 0\n")
+    fake.chmod(0o755)
+    ext = tmp_path / "ext.json"
+    ext.write_text('{"nodes": []}')
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}", ADLC_CODE_GRAPH_FILE=str(ext))
+    cmd = (["bash", str(SCRIPT)] if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1)])
+    r = subprocess.run(cmd + ["--repo", str(repo)], env=env, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_sync_depth_does_not_overwrite_primary_from_legacy_cache(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    repo = _setup_repo(tmp_path)
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake = fake_bin / "graphify"
+    fake.write_text("#!/usr/bin/env bash\nexit 0\n")
+    fake.chmod(0o755)
+    primary = repo / ".adlc/code-graph"
+    legacy = repo / ".adlc/graphify-cache"
+    primary.mkdir(parents=True)
+    legacy.mkdir(parents=True)
+    (primary / "graph.json").write_text('{"nodes": [{"id": "n_primary", "label": "GatewayHandler", "community": 1, "source_file": "src/gateway/server.py"}]}')
+    (legacy / "graph.json").write_text('{"nodes": [{"id": "n_legacy", "label": "GatewayHandler", "community": 2, "source_file": "src/gateway/server.py"}]}')
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+    cmd = (["bash", str(SCRIPT)] if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1)])
+    r = subprocess.run(cmd + ["--repo", str(repo), "--provider", "auto"], env=env, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert "n_primary" in (primary / "graph.json").read_text()
+
+
 def test_sync_ps1_parity_end_to_end(tmp_path):
     if shutil.which("pwsh") is None:
         pytest.skip("pwsh not installed")

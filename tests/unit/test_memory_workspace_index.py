@@ -174,3 +174,17 @@ def test_workspace_index_source_file_prevents_false_drift_and_parity(tmp_path):
         assert r_ps.returncode == 0, r_ps.stderr
         assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
         assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh
+
+
+@pytest.mark.parametrize("content", ["", "{}\n{}\n", '{"nodes": [123, {"id": "repoA_n1", "source_file": "src/a.py"}]}'])
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_workspace_index_tolerates_edge_case_sibling_graph(tmp_path, content, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    (ws / "repoA/docs/adlc/memory/graph/graph.json").write_text(content)
+    cmd = (["bash", str(SCRIPT)] if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1)])
+    r = subprocess.run(cmd + ["--workspace", str(ws)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert (ws / ".adlc/workspace-graph.json").exists()

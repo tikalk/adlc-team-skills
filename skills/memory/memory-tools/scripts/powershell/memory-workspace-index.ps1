@@ -46,7 +46,7 @@ function ConvertTo-MgwsGraph {
         $f = Join-Path $Ws "$name/docs/adlc/memory/graph/memory-graph.json"
         if (-not (Test-Path -LiteralPath $f)) { continue }
         $mg = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
-        $sfMap = @{}
+        $sfMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
         $gf = Join-Path $Ws "$name/docs/adlc/memory/graph/graph.json"
         if (Test-Path -LiteralPath $gf -PathType Leaf) {
             try {

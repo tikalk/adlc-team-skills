@@ -306,7 +306,7 @@ mc_stream3() {
 # (primary: .adlc/code-graph/; legacy fallback: graphify-out/).
 mc_sync_graph() {
   local cwd="$1" src dst
-  if [ -d "$cwd/.adlc/code-graph" ]; then
+  if [ -f "$cwd/.adlc/code-graph/graph.json" ] || [ -f "$cwd/.adlc/code-graph/wiki/index.md" ]; then
     src="$cwd/.adlc/code-graph"
   elif [ -d "$cwd/graphify-out" ]; then
     src="$cwd/graphify-out"

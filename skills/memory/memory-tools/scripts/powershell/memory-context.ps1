@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Layer 3 retrieval engine (PowerShell twin of memory-context.sh): BM25
@@ -544,7 +544,9 @@ function Invoke-McSyncGraph {
     param([string]$Cwd)
     $primary = Join-Path $Cwd '.adlc/code-graph'
     $legacy = Join-Path $Cwd 'graphify-out'
-    $src = if (Test-Path -LiteralPath $primary -PathType Container) { $primary }
+    $hasPrimary = (Test-Path -LiteralPath (Join-Path $primary 'graph.json') -PathType Leaf) -or
+                  (Test-Path -LiteralPath (Join-Path $primary 'wiki/index.md') -PathType Leaf)
+    $src = if ($hasPrimary) { $primary }
            elseif (Test-Path -LiteralPath $legacy -PathType Container) { $legacy }
            else { return }
     $dst = Join-Path $Cwd 'docs/adlc/memory/graph'

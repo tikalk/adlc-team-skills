@@ -113,7 +113,7 @@ disable-model-invocation: true
   memory-workspace-index.{sh,ps1} --workspace <dir>
   ```
 - **Behavior**:
-  - Discovers child repos (`.gitmodules` paths or child dirs with `.git`/`docs/adlc/memory/graph`), merges per-repo `docs/adlc/memory/graph/memory-graph.json` files into `.adlc/workspace-graph.json` (node ids prefixed `<repo>__`, community ids offset by `1000 * repo_index`, original kept as `local_community`; reuses `graphify merge-graphs` when available, else deterministic merge).
+  - Discovers child repos (`.gitmodules` paths or child dirs with `.git`/`docs/adlc/memory/graph`), merges per-repo `docs/adlc/memory/graph/memory-graph.json` files into `.adlc/workspace-graph.json` (node ids prefixed `<repo>__`, community ids offset by `1000 * repo_index`, original kept as `local_community`; loads node `source_file` from sibling `docs/adlc/memory/graph/graph.json` when present for accurate drift alerts).
   - Overlay: cross-repo decision bridges (records governing ≥2 repos; `repos: []` attaches workspace-wide), polyglot seam note, and advisory drift alerts (record symbols matching no workspace node) — alerts never affect exit code.
   - Compiles `docs/adlc/memory/workspace-index.md`: Repo Catalog, Decision-to-Repo Routing Matrix, Cross-Repo Findings. Byte-deterministic output.
 ### 4. `memory-context` — Layer 3 Retrieval Engine (RRF + BM25 + L0/L1/L2 Packer)

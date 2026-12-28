@@ -97,12 +97,12 @@ disable-model-invocation: true
   ```
   memory-graph-sync.{sh,ps1} scan-records --repo <dir>
   memory-graph-sync.{sh,ps1} compile-overlay <graph.json> <records.json> --repo <name> --out <path>
-  memory-graph-sync.{sh,ps1} --repo <dir>
+  memory-graph-sync.{sh,ps1} --repo <dir> [--graph-file <path>] [--provider <auto|graphify|none>]
   ```
 - **Behavior**:
   - `scan-records` emits `{okf_version, repo, records[]}` from OKF frontmatter (`status`, `x-adlc-sub-system`, `repos`, `paths`) plus body backticked refs and `[[wikilinks]]` as `symbols`; `superseded`/archived records are excluded entirely.
-  - `compile-overlay` joins records to `graphify` `graph.json` node ids (paths glob vs `source_file`, then symbol vs label/id, then symbol vs `source_file`), maps communities, and writes a byte-deterministic Contract 1 `memory-graph.json` (sorted keys, no timestamps). Malformed graph input fails loudly before any output write; `graph.json` is never mutated.
-  - `--repo <dir>` end-to-end: refreshes the graphify cache incrementally (`MG_NO_GRAPHIFY=1` forces cache reuse with a loud note), compiles the overlay to `docs/adlc/memory/graph/memory-graph.json`; caches live in gitignored `.adlc/graphify-cache/`.
+  - `compile-overlay` joins records to any normalized code-graph `graph.json` (`nodes[]` with `id` + `community`, optional `community_name`/`label`/`source_file`) — paths glob vs `source_file`, then symbol vs label/id, then symbol vs `source_file` — maps communities, and writes a byte-deterministic Contract 1 `memory-graph.json` (sorted keys, no timestamps). Malformed graph input fails loudly before any output write; `graph.json` is never mutated.
+  - `--repo <dir>` end-to-end: resolves graph input in provider-neutral order — `--graph-file <path>` (or `ADLC_CODE_GRAPH_FILE`, zero external CLI execution), else `--provider <auto|graphify|none>` (or `ADLC_CODE_GRAPH_PROVIDER`; legacy `MG_NO_GRAPHIFY=1` maps to `none`) using `.adlc/code-graph/graph.json` (primary) with `.adlc/graphify-cache/graph.json` (legacy fallback), compiling the overlay to `docs/adlc/memory/graph/memory-graph.json`. Graphify remains the default `auto` producer when installed on `PATH`. Both cache dirs stay gitignored.
 
 ### 5. `memory-workspace-index` — Layer 4 Federated Workspace Index
 
@@ -113,7 +113,7 @@ disable-model-invocation: true
   memory-workspace-index.{sh,ps1} --workspace <dir>
   ```
 - **Behavior**:
-  - Discovers child repos (`.gitmodules` paths or child dirs with `.git`/`docs/adlc/memory/graph`), merges per-repo `docs/adlc/memory/graph/memory-graph.json` files into `.adlc/workspace-graph.json` (node ids prefixed `<repo>__`, community ids offset by `1000 * repo_index`, original kept as `local_community`; reuses `graphify merge-graphs` when available, else deterministic merge).
+  - Discovers child repos (`.gitmodules` paths or child dirs with `.git`/`docs/adlc/memory/graph`), merges per-repo `docs/adlc/memory/graph/memory-graph.json` files into `.adlc/workspace-graph.json` (node ids prefixed `<repo>__`, community ids offset by `1000 * repo_index`, original kept as `local_community`; loads node `source_file` from sibling `docs/adlc/memory/graph/graph.json` when present for accurate drift alerts).
   - Overlay: cross-repo decision bridges (records governing ≥2 repos; `repos: []` attaches workspace-wide), polyglot seam note, and advisory drift alerts (record symbols matching no workspace node) — alerts never affect exit code.
   - Compiles `docs/adlc/memory/workspace-index.md`: Repo Catalog, Decision-to-Repo Routing Matrix, Cross-Repo Findings. Byte-deterministic output.
 ### 4. `memory-context` — Layer 3 Retrieval Engine (RRF + BM25 + L0/L1/L2 Packer)
@@ -130,7 +130,7 @@ disable-model-invocation: true
   - Fuses three keyless streams via RRF (`k=60`) + authority weights (decision records ADR/CDR/PDR ×1.2, ChDR ×1.0, wiki ×0.8): stream 1 = `use_when` lines from `<sub-system>/index.md`, stream 2 = `docs/adlc/memory/graph/memory-graph.json` records filtered by `--repo`/`--path-prefix` (absent graph ⇒ empty stream, never an error), stream 3 = two-field BM25 (`k1=1.5, b=0.75`) over the whole store — body field plus the record-id slug as a title field fused with `MC_S3_TITLE_BOOST` (default 2.0, spec §6.3.2 title boost), so slug-exact matches outrank longer shared-vocabulary bodies.
   - Packs coverage-first into a fenced brief (`<!-- adlc:untrusted-memory:start/end -->`): L0 `use_when` ≤256 B covering all matches → L1 prose ≤500 B → L2 whole bodies only when they fit entirely; omitted-pointer reserve at the end.
   - `--json` emits `{"matches":[{id, family, sub_system, score}...], "brief": "..."}` via `jq -n` (Bash) / `ConvertTo-Json` (PowerShell); default emits the fenced brief.
-  - `--sync-graph` copies `graphify-out/` into `docs/adlc/memory/graph/` when present (Layer 4 fills the content later).
+  - `--sync-graph` copies `.adlc/code-graph/` (primary) or `graphify-out/` (legacy fallback) — `graph.json` and optional `wiki/index.md` — into `docs/adlc/memory/graph/` when present.
   - Empty store ⇒ exit 0 with an empty brief — never non-zero on empty.
   - Test subcommands: `bm25 <query> <index.tsv>`, `rrf <s1> <s2> <s3>`, `pack-file <fused.tsv> [--budget <bytes>]` (with `MC_MEMORY_ROOT` env var).
 

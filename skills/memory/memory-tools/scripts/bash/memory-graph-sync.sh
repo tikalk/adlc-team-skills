@@ -279,7 +279,7 @@ mg_compile_overlay() {
     | ($g.nodes // []) as $nodes
     | ($nodes | to_entries | map(.value + {__i: .key})) as $inodes
     | (reduce $inodes[] as $n ({}; if (($n.label | type) == "string") and ($n.label != "") then .[$n.label] += [$n.__i] else . end)) as $by_label
-    | (reduce $inodes[] as $n ({}; .[$n.id] += [$n.__i])) as $by_id
+    | (reduce $inodes[] as $n ({}; if (($n.id | type) == "string") and ($n.id != "") then .[$n.id] += [$n.__i] else . end)) as $by_id
     | (reduce $inodes[] as $n ({}; if (($n.source_file | type) == "string") and ($n.source_file != "") then .[$n.source_file] += [$n.__i] else . end)) as $by_sf
     | ($rj.records // []) as $recs
     | ($recs

@@ -457,3 +457,42 @@ def test_scan_records_unmasks_escaped_backtick_inside_span(tmp_path):
     rec = {r["id"]: r for r in data["records"]}["ADR-escaped"]
     assert "Invoke the `factory-runbook` skill" in rec["symbols"]
     assert "\x01" not in res.stdout
+
+
+def test_sync_propagates_scan_records_jq_failure(tmp_path):
+    """mg_sync_repo invokes mg_scan_records with `|| rc=$?`; jq errors must propagate."""
+    repo = _setup_repo(tmp_path)
+    bad = repo / "docs/adlc/memory/adr/ADR-ctrl.md"
+    bad.write_bytes(
+        b"---\nid: ADR-ctrl\nstatus: accepted\n---\n"
+        b"Bad `sym\x07bol` here.\n"
+    )
+    graph = _fixture_graph(tmp_path)
+    out = repo / "docs/adlc/memory/graph/memory-graph.json"
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "--repo", str(repo), "--graph-file", str(graph)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert res.returncode != 0
+    assert "parse error" in res.stderr
+    assert not out.exists()
+
+
+def test_compile_overlay_by_id_guards_non_string_and_empty_id():
+    """$by_id pre-index reducer must skip null, non-string, and empty node ids."""
+    line = next(
+        ln for ln in SCRIPT.read_text().splitlines() if "as $by_id" in ln
+    )
+    expr = line.strip().lstrip("| ").removesuffix(" as $by_id")
+    nodes = json.dumps([
+        {"id": None, "__i": 0},
+        {"id": 123, "__i": 1},
+        {"id": "", "__i": 2},
+        {"id": "n_ok", "__i": 3},
+    ])
+    res = subprocess.run(
+        ["jq", "-c", f". as $inodes | {expr}"],
+        input=nodes, capture_output=True, text=True, timeout=15,
+    )
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == {"n_ok": [3]}

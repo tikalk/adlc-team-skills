@@ -266,7 +266,7 @@ mg_compile_overlay() {
   # nothing of the graph) and graph.json (passed as second file, never mutated).
   # Match priority per plan: paths glob vs source_file, then symbol vs label/id,
   # then symbol vs source_file. Node order = graph.json order.
-  # Pre-index label/id/source_file and attached ids for O(N + R*S) runtime.
+  # Pre-index label/id/source_file and attached ids for O(N + R*S + N*P) runtime (+ O(K log K) per-record unique sort).
   jq -s -S '
     def globre:
       gsub("(?<c>[\\[\\]{}()+^$|.\\\\])"; "\\" + .c)

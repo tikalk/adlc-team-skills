@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -479,19 +480,26 @@ def test_sync_propagates_scan_records_jq_failure(tmp_path):
 
 
 def test_compile_overlay_by_id_guards_non_string_and_empty_id():
-    """$by_id pre-index reducer must skip null, non-string, and empty node ids."""
-    line = next(
-        ln for ln in SCRIPT.read_text().splitlines() if "as $by_id" in ln
+    """index_by jq helper (used for $by_label/$by_id/$by_sf) skips null, non-string, and empty keys."""
+    text = SCRIPT.read_text()
+    match = re.search(
+        r"^[ \t]*# mg-jq-index-by:start\n(.*?)^[ \t]*# mg-jq-index-by:end\s*$",
+        text,
+        flags=re.MULTILINE | re.DOTALL,
     )
-    expr = line.strip().lstrip("| ").removesuffix(" as $by_id")
+    assert match is not None, "missing mg-jq-index-by marker block in memory-graph-sync.sh"
+    helper = match.group(1)
+    for field, var in (("label", "by_label"), ("id", "by_id"), ("source_file", "by_sf")):
+        assert re.search(rf"index_by\(\s*\.{field}\s*\)\s*\)\s*as\s+\${var}\b", text), var
     nodes = json.dumps([
         {"id": None, "__i": 0},
         {"id": 123, "__i": 1},
         {"id": "", "__i": 2},
         {"id": "n_ok", "__i": 3},
+        {"__i": 4},
     ])
     res = subprocess.run(
-        ["jq", "-c", f". as $inodes | {expr}"],
+        ["jq", "-c", f"{helper}\nindex_by(.id)"],
         input=nodes, capture_output=True, text=True, timeout=15,
     )
     assert res.returncode == 0, res.stderr

@@ -274,13 +274,19 @@ mg_compile_overlay() {
       | gsub("\\*"; "[^/]*")
       | gsub("\\x01"; ".*")
       | gsub("\\?"; "[^/]");
+    # mg-jq-index-by:start
+    def index_by(f):
+      reduce .[] as $n ({};
+        ($n | f) as $k
+        | if ($k | type) == "string" and $k != "" then .[$k] += [$n.__i] else . end);
+    # mg-jq-index-by:end
     .[0] as $g
     | .[1] as $rj
     | ($g.nodes // []) as $nodes
     | ($nodes | to_entries | map(.value + {__i: .key})) as $inodes
-    | (reduce $inodes[] as $n ({}; if (($n.label | type) == "string") and ($n.label != "") then .[$n.label] += [$n.__i] else . end)) as $by_label
-    | (reduce $inodes[] as $n ({}; if (($n.id | type) == "string") and ($n.id != "") then .[$n.id] += [$n.__i] else . end)) as $by_id
-    | (reduce $inodes[] as $n ({}; if (($n.source_file | type) == "string") and ($n.source_file != "") then .[$n.source_file] += [$n.__i] else . end)) as $by_sf
+    | ($inodes | index_by(.label)) as $by_label
+    | ($inodes | index_by(.id)) as $by_id
+    | ($inodes | index_by(.source_file)) as $by_sf
     | ($rj.records // []) as $recs
     | ($recs
        | map(. as $r

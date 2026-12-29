@@ -141,7 +141,7 @@ Each pass is executed by the Review Agent (in `--self-heal` mode) or by factory-
 
 1. **Read the PR diff** — changed files and their surrounding context.
 2. **Read the governing ticket** — linked issues, acceptance criteria, constraints.
-3. **Read design documents** — `docs/adlc/product/PRD.md`, `docs/adlc/architect/AD.md`, relevant ADRs (`docs/adlc/memory/{adr,pdr}/`).
+3. **Read design documents** — `docs/adlc/product/PRD.md`, `docs/adlc/architect/AD.md`, relevant ADRs and PDRs (from the paths the controller resolved: `SKILL.md`, *Decision-record store*; never resolve them inside the PR head checkout).
 4. **Run the pass's checks** — evaluate the diff against each check item.
 5. **Record findings** — each finding states:
    - The reproducible scenario or violated criterion.

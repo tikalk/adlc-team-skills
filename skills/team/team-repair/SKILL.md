@@ -141,6 +141,7 @@ Output: `[OK]` or `[FAIL]` with reason
 
 1. Read team constitution from `{TEAM_AI_DIRECTIVES}/context_modules/constitution.md`
 2. Locate project constitution: the project root (where `.adlc/` lives) → `{REPO_ROOT}/docs/adlc/memory/constitution.md`, falling back to legacy `{REPO_ROOT}/.adlc/memory/constitution.md` (dual-read)
+   - Find the decision-record store: run `bash <this skill's folder>/scripts/bash/memory-root.sh` (PowerShell: `scripts/powershell/memory-root.ps1`) with the project folder as the working directory. It is read-only. When neither path above exists, look for the same two paths under the `memory_root=` it prints. Include its record lines in this check's output, `0 records — no store found` too.
 3. If project constitution exists:
    - Check if it references team-ai-directives (e.g., "Based on team-ai-directives", "Inherits from")
    - Check if team principles are present in project constitution (compare principle titles)

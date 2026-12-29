@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One decision-record walk-up for the factory and team readers** (adlc-workspace#108). factory-init, factory-mission,
+  factory-review, factory-learn, team-repair and team-discover locate ADR/PDR/ChDR records with a read-only
+  `scripts/bash/memory-root.sh` (+ `.ps1` twin; the factory skills run the `factory-runbook` copy): the nearest record
+  store, else the workspace root, else the repo top. It creates nothing and prints `0 records — no store found` when
+  there is none. A child repo that has its own `.adlc/` but no records now reads the workspace's. factory-init
+  skips history mining only on the project's own `chdr.md`, never on a workspace's above it.
 - **factory-orchestrator session-start notice** (adlc-workspace#305, record #303). The skill owns a
   `session_start` handler (`scripts/bash/notice.sh` + `.ps1` twin, declared in `.hooks.json`) that tells the
   agent the factory front door exists. It prints only in a factory-wired repo

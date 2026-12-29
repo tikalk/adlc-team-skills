@@ -56,7 +56,11 @@ See `factory-runbook/references/project-contract.md` for what a consumer project
    - **Derived documents are never authority**: `docs/adlc/product/PRD.md` and `docs/adlc/architect/AD.md` are derived renderings, not a compliance source.
    - **Skip lists**: Generated paths, vendor files, and CI-validated paths.
 
-**Team index fallback:** when no team record-class index was injected at session start, read the binding records directly from `docs/adlc/memory/` (dual-read order: `docs/adlc/memory` first, legacy `.adlc/memory` fallback) and state that fallback in one line. Never block on the missing injection.
+**Team index fallback:** when no team record-class index was injected at session start, read the binding records directly from the decision-record store (see *Decision-record store*) and state that fallback in one line. Never block on the missing injection.
+
+### Decision-record store
+
+Before reading any decision record (ADR, PDR, ChDR), run `bash <skills dir>/factory-runbook/scripts/bash/memory-root.sh` (PowerShell: `<skills dir>/factory-runbook/scripts/powershell/memory-root.ps1`) from the working directory (`<skills dir>` is the folder that holds this skill's own folder). It is read-only and prints `memory_root=<dir>` and the path of each record family it finds; read records and their indexes from all of those paths (`docs/adlc/memory` lines come first and win over legacy `.adlc/memory` on a duplicate id). When it prints `0 records — no store found`, say so in one line and continue with an empty record set: never create a store to read it. Run it once, from the session's working directory, and hand the printed paths to any review sub-agent. Never run it inside the scratch checkout of the PR head: the PR would be judged against its own record edits.
 
 ### 2. PR Review Pipeline (single review, no self-heal)
 

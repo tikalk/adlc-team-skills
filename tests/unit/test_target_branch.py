@@ -368,6 +368,115 @@ def test_run_branch_stops_when_the_target_is_not_on_origin(shell, world, kind):
     assert git(pod, "branch", "--list", "factory/*") == "", "no run branch was created"
 
 
+
+# ── origin that does not answer at first (factory-sandbox#20) ───────────────
+#
+# On 27 Dec 2026 a runner pod could not resolve the GitLab host for a few
+# seconds; run-branch read the unanswered `git ls-remote` as "the target branch
+# is not on origin" and the whole mission failed at publish-spec. Calls to
+# origin are now tried again; only origin's own "no such branch" stops at once.
+
+FLAKY_GIT = r'''
+case "$1" in
+  ls-remote|fetch)
+    n=$(cat "$FLAKY_COUNT" 2>/dev/null || echo 0)
+    if [ "$n" -lt "$FLAKY_FAILS" ]; then
+      echo $((n + 1)) > "$FLAKY_COUNT"
+      echo "fatal: unable to access 'https://gl.test/g/adlc-workspace.git/': Could not resolve host: gl.test" >&2
+      exit 128
+    fi ;;
+esac
+exec "$REAL_GIT" "$@"
+'''
+
+THIRD_CALL_FAILS = r'''
+case "$1" in
+  ls-remote|fetch)
+    n=$(( $(cat "$FLAKY_COUNT" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$FLAKY_COUNT"
+    if [ "$n" = 3 ]; then echo "fatal: Could not resolve host: gl.test" >&2; exit 128; fi ;;
+esac
+exec "$REAL_GIT" "$@"
+'''
+
+
+def flaky(world, fails, extra=None, shim=FLAKY_GIT):
+    """Env whose `git` fails its first `fails` calls to origin like a DNS blip."""
+    bin_dir = fake_cli(world["tmp"], "git", shim)
+    env = target_env({"PATH": f"{bin_dir}:{os.environ['PATH']}", "REAL_GIT": shutil.which("git"),
+                      "FLAKY_COUNT": str(world["tmp"] / "flaky.count"), "FLAKY_FAILS": str(fails),
+                      "ADLC_ORIGIN_RETRY_DELAYS": "0 0 0"})
+    env.update(extra or {})
+    return env
+
+
+@pytest.mark.parametrize("kind", [[], ["--kind", "code"]])
+def test_a_target_check_that_origin_does_not_answer_at_first_is_tried_again(shell, world, kind):
+    pod = world["pod"]
+    r = helper(shell, "run-branch", pod, *kind, env=flaky(world, 2))
+    assert r.returncode == 0, r.stderr
+    assert r.stderr.count("trying again in 0s") == 2
+    branch = MISSION if kind else INTENT
+    assert r.stdout.strip() == branch
+    assert git(pod, "rev-parse", "HEAD") == world["target_tip"]
+
+
+def test_a_fetch_that_fails_at_first_is_tried_again(shell, world):
+    # The target check answers; its fetch is the first call to fail.
+    pod = world["pod"]
+    env = flaky(world, 1, shim=FLAKY_GIT.replace("ls-remote|fetch)", "fetch)"))
+    r = helper(shell, "run-branch", pod, "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "fetch from origin failed — trying again" in r.stderr
+    assert git(pod, "rev-parse", "HEAD") == world["target_tip"]
+
+
+def test_a_run_branch_on_origin_is_still_found_after_a_blip(shell, world):
+    # A re-dispatch must continue the run branch, never start a fresh one
+    # because origin was silent for a moment.
+    pod = world["pod"]
+    head = on_code_branch(shell, world)
+    git(pod, "push", "-q", "origin", f"refs/heads/{MISSION}:refs/heads/{MISSION}")
+    pod2 = clone(world, TARGET, "pod2")
+    # Calls to origin: 1 the target check, 2 its fetch, 3 the run branch
+    # check, which fails once.
+    env = flaky(world, 0, shim=THIRD_CALL_FAILS)
+    r = helper(shell, "run-branch", pod2, "--kind", "code", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "origin did not answer (git exit 128) — trying again" in r.stderr
+    assert git(pod2, "rev-parse", "HEAD") == head, "continued from origin, not a fresh branch"
+
+
+@pytest.mark.parametrize("kind", [[], ["--kind", "code"]])
+def test_origin_that_never_answers_still_stops_a_target_run(shell, world, kind):
+    pod = world["pod"]
+    before = git(pod, "rev-parse", "HEAD")
+    r = helper(shell, "run-branch", pod, *kind, env=flaky(world, 99))
+    assert r.returncode == 2
+    assert r.stderr.count("origin did not answer (git exit 128) — trying again") == 3
+    assert "did not answer after every try" in r.stderr and "refusing to fall back" in r.stderr
+    assert git(pod, "rev-parse", "HEAD") == before
+    assert git(pod, "branch", "--list", "factory/*") == ""
+
+
+def test_a_branch_origin_says_is_missing_is_not_asked_again(shell, world):
+    r = helper(shell, "run-branch", world["pod"], env=flaky(world, 0, {"ADLC_TARGET_BRANCH": "factory-test/missing"}))
+    assert r.returncode == 2
+    assert "(it does not exist)" in r.stderr and "trying again" not in r.stderr
+
+
+def test_no_waits_means_one_try(shell, world):
+    r = helper(shell, "run-branch", world["pod"], env=flaky(world, 1, {"ADLC_ORIGIN_RETRY_DELAYS": ""}))
+    assert r.returncode == 2
+    assert "trying again" not in r.stderr and "after every try" in r.stderr
+
+
+def test_waits_that_are_not_whole_seconds_fall_back_to_the_default(shell, world):
+    # No sleep in the test: origin answers at once, only the warning shows.
+    r = helper(shell, "run-branch", world["pod"], env=flaky(world, 0, {"ADLC_ORIGIN_RETRY_DELAYS": "5 x"}))
+    assert r.returncode == 0, r.stderr
+    assert "ignoring ADLC_ORIGIN_RETRY_DELAYS" in r.stderr
+
 @pytest.mark.parametrize("env", [{"ADLC_TARGET_BRANCH": "a..b"},
                                  {"ADLC_TARGET_BRANCH": TARGET,
                                   "WORKFLOW_INPUTS": json.dumps({"target_branch": "factory-test/other"})},

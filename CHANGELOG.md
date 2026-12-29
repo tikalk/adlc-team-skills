@@ -64,6 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`run-branch` asks origin again when it does not answer** (factory-sandbox#20). A runner pod
+  that could not resolve the GitLab host for a few seconds failed a whole autonomous run on 27 Dec
+  2026: the unanswered `git ls-remote` read as "the target branch was not found on origin", and
+  `publish-spec` stopped. `run-branch.sh` and `run-branch.ps1` now try each branch check and each
+  fetch again after 5, 15 and 30 seconds (`ADLC_ORIGIN_RETRY_DELAYS`, `""` for one try). Only
+  origin's own "no such branch" answer (`git ls-remote` exit 2) stops at once. After the last try the
+  behaviour is as before: a missing target stops the helper, a run branch it cannot see is treated as
+  new (now with a warning). Tests: `tests/unit/test_target_branch.py` (both twins).
+
 - **The PDR index generator writes the `File` column** (adlc-workspace#464). `generate_pdr_index`
   (`pdr-lib.sh`) and `Generate-PdrIndex` (`pdr-lib.ps1`) wrote 7 columns while the published
   `pdr.md` has 8, so every planning run that regenerated the indexes rewrote the whole list and

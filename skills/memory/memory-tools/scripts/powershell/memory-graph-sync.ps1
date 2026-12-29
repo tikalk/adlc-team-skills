@@ -41,7 +41,7 @@ function ConvertFrom-MgRecordFile {
     $hasReposKey = $false
 
     function Add-Symbol([string]$s) {
-        $s = $s.Trim()
+        $s = $s.Replace("`u{0001}", '`').Trim()
         if (-not $s) { return }
         if ($symSeen.Add($s)) { $null = $symbols.Add($s) }
     }
@@ -123,8 +123,9 @@ function ConvertFrom-MgRecordFile {
             continue
         }
         if (-not $fmDone) { continue }
-        # body: backticked refs
-        $parts = $line -split '`'
+        # body: backticked refs (mask escaped backticks \` before splitting)
+        $masked = $line.Replace('\`', "`u{0001}")
+        $parts = $masked -split '`'
         for ($j = 1; $j -lt $parts.Count; $j += 2) { Add-Symbol $parts[$j] }
         # body: wikilinks
         $rest = $line
@@ -173,7 +174,7 @@ function Get-MgRecords {
 function ConvertFrom-MgGlobRe {
     param([string]$Glob)
     $r = $Glob
-    foreach ($ch in @('[', ']', '{', '}', '(', ')', '+', '^', '$', '|', '.', '\')) {
+    foreach ($ch in @('\', '[', ']', '{', '}', '(', ')', '+', '^', '$', '|', '.')) {
         $r = $r.Replace($ch, '\' + $ch)
     }
     $r = $r.Replace('**', "`u{0001}")
@@ -210,11 +211,13 @@ function ConvertTo-MgOverlay {
             }
             if (-not $match) {
                 foreach ($s in $syms) {
+                    if (-not ($s -is [string]) -or $s -eq '') { continue }
                     if ($s -ceq $n.label -or $s -ceq $n.id) { $match = $true; break }
                 }
             }
             if (-not $match -and $n.source_file) {
                 foreach ($s in $syms) {
+                    if (-not ($s -is [string]) -or $s -eq '') { continue }
                     if ($s -ceq $n.source_file) { $match = $true; break }
                 }
             }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -438,3 +439,229 @@ def test_sync_ps1_parity_end_to_end(tmp_path):
     assert r_sh.returncode == 0, r_sh.stderr
     assert r_ps.returncode == 0, r_ps.stderr
     assert out_sh == out_ps
+
+
+def test_scan_records_unmasks_escaped_backtick_inside_span(tmp_path):
+    """Escaped backticks (\\`) inside a backticked span must not leak raw U+0001 into JSON."""
+    repo = _setup_repo(tmp_path)
+    adr = repo / "docs/adlc/memory/adr/ADR-escaped.md"
+    adr.write_text(
+        "---\nid: ADR-escaped\nstatus: accepted\n---\n"
+        "Use `Invoke the \\`factory-runbook\\` skill` here.\n"
+    )
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    rec = {r["id"]: r for r in data["records"]}["ADR-escaped"]
+    assert "Invoke the `factory-runbook` skill" in rec["symbols"]
+    assert "\x01" not in res.stdout
+
+
+def test_sync_propagates_scan_records_jq_failure(tmp_path):
+    """mg_sync_repo invokes mg_scan_records with `|| rc=$?`; jq errors must propagate."""
+    repo = _setup_repo(tmp_path)
+    bad = repo / "docs/adlc/memory/adr/ADR-ctrl.md"
+    bad.write_bytes(
+        b"---\nid: ADR-ctrl\nstatus: accepted\n---\n"
+        b"Bad `sym\x07bol` here.\n"
+    )
+    graph = _fixture_graph(tmp_path)
+    out = repo / "docs/adlc/memory/graph/memory-graph.json"
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "--repo", str(repo), "--graph-file", str(graph)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert res.returncode != 0
+    assert "parse error" in res.stderr
+    assert not out.exists()
+
+
+def test_compile_overlay_by_id_guards_non_string_and_empty_id():
+    """index_by jq helper (used for $by_label/$by_id/$by_sf) skips null, non-string, and empty keys."""
+    text = SCRIPT.read_text()
+    match = re.search(
+        r"^[ \t]*# mg-jq-index-by:start\n(.*?)^[ \t]*# mg-jq-index-by:end\s*$",
+        text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, "missing mg-jq-index-by marker block in memory-graph-sync.sh"
+    helper = match.group(1)
+    for field, var in (("label", "by_label"), ("id", "by_id"), ("source_file", "by_sf")):
+        assert re.search(rf"index_by\(\s*\.{field}\s*\)\s*\)\s*as\s+\${var}\b", text), var
+    nodes = json.dumps([
+        {"id": None, "__i": 0},
+        {"id": 123, "__i": 1},
+        {"id": "", "__i": 2},
+        {"id": "n_ok", "__i": 3},
+        {"__i": 4},
+    ])
+    res = subprocess.run(
+        ["jq", "-c", f"{helper}\nindex_by(.id)"],
+        input=nodes, capture_output=True, text=True, timeout=15,
+    )
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == {"n_ok": [3]}
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_scan_records_escaped_backtick_ps1_parity(tmp_path):
+    """Bash and PowerShell scan-records must unmask escaped backticks identically."""
+    repo = _setup_repo(tmp_path)
+    adr = repo / "docs/adlc/memory/adr/ADR-escaped.md"
+    adr.write_text(
+        "---\nid: ADR-escaped\nstatus: accepted\n---\n"
+        "Use `Invoke the \\`factory-runbook\\` skill` here.\n"
+    )
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=30,
+    )
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert "\x01" not in r_sh.stdout
+    assert "\x01" not in r_ps.stdout
+    sh_data = json.loads(r_sh.stdout)
+    ps_data = json.loads(r_ps.stdout)
+    sh_rec = {r["id"]: r for r in sh_data["records"]}["ADR-escaped"]
+    ps_rec = {r["id"]: r for r in ps_data["records"]}["ADR-escaped"]
+    assert sh_rec["symbols"] == ["Invoke the `factory-runbook` skill"]
+    assert ps_rec["symbols"] == sh_rec["symbols"]
+    assert ps_data == sh_data
+
+
+def _write_globre_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    g = tmp_path / "graph.json"
+    g.write_text(json.dumps({
+        "nodes": [
+            {"id": "n_meta", "label": "meta", "community": 1,
+             "community_name": "c1", "source_file": "src/a.b/c[0].py"},
+            {"id": "n_dot_trap", "label": "dot_trap", "community": 1,
+             "community_name": "c1", "source_file": "src/axb/c[0].py"},
+            {"id": "n_bracket_trap", "label": "bracket_trap", "community": 1,
+             "community_name": "c1", "source_file": "src/a.b/c0.py"},
+            {"id": "n_dollar_plus", "label": "dp", "community": 2,
+             "community_name": "c2", "source_file": "src/a+b/d(1)$e.py"},
+            {"id": "n_other", "label": "other", "community": 3,
+             "community_name": "c3", "source_file": "src/a.b/other.py"},
+        ],
+        "edges": [],
+    }))
+    r = tmp_path / "records.json"
+    r.write_text(json.dumps({
+        "okf_version": "0.3",
+        "repo": "repo",
+        "records": [
+            {"id": "ADR-exact", "family": "adr", "sub_system": "",
+             "status": "accepted", "repos": ["repo"],
+             "paths": ["src/a.b/c[0].py"], "symbols": []},
+            {"id": "ADR-glob", "family": "adr", "sub_system": "",
+             "status": "accepted", "repos": ["repo"],
+             "paths": ["src/a.b/*.py", "src/a+b/d(1)$e.py"], "symbols": []},
+        ],
+    }))
+    return g, r
+
+
+def test_compile_overlay_globre_regex_metacharacters(tmp_path):
+    """globre must escape regex metacharacters literally instead of emitting \\\\$0."""
+    g, r = _write_globre_fixture(tmp_path)
+    out_sh = tmp_path / "out_sh.json"
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "compile-overlay", str(g), str(r),
+         "--repo", "repo", "--out", str(out_sh)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    data = json.loads(out_sh.read_text())
+    recs = {rec["id"]: rec for rec in data["records"]}
+    assert recs["ADR-exact"]["node_ids"] == ["n_meta"]
+    assert recs["ADR-glob"]["node_ids"] == [
+        "n_meta", "n_bracket_trap", "n_dollar_plus", "n_other",
+    ]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_compile_overlay_globre_regex_metacharacters_ps1_parity(tmp_path):
+    """PowerShell ConvertFrom-MgGlobRe matches Bash globre on regex metacharacters."""
+    g, r = _write_globre_fixture(tmp_path)
+    out_sh = tmp_path / "out_sh.json"
+    out_ps = tmp_path / "out_ps.json"
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "compile-overlay", str(g), str(r),
+         "--repo", "repo", "--out", str(out_sh)],
+        capture_output=True, text=True, timeout=30,
+    )
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "compile-overlay", str(g), str(r),
+         "--repo", "repo", "--out", str(out_ps)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert out_ps.read_bytes() == out_sh.read_bytes()
+
+
+def _write_empty_symbol_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    g = tmp_path / "graph.json"
+    g.write_text(json.dumps({
+        "nodes": [
+            {"id": "n_empty_label", "label": "", "community": 1,
+             "community_name": "c1", "source_file": ""},
+            {"id": "n_real", "label": "RealSym", "community": 1,
+             "community_name": "c1", "source_file": "src/real.py"},
+        ],
+        "edges": [],
+    }))
+    r = tmp_path / "records.json"
+    r.write_text(json.dumps({
+        "okf_version": "0.3",
+        "repo": "repo",
+        "records": [
+            {"id": "ADR-empty-sym", "family": "adr", "sub_system": "",
+             "status": "accepted", "repos": ["repo"],
+             "paths": [], "symbols": ["", "RealSym"]},
+        ],
+    }))
+    return g, r
+
+
+def test_compile_overlay_skips_empty_symbol(tmp_path):
+    """Empty-string symbols in hand-crafted records.json must not match empty node labels."""
+    g, r = _write_empty_symbol_fixture(tmp_path)
+    out_sh = tmp_path / "out_sh.json"
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "compile-overlay", str(g), str(r),
+         "--repo", "repo", "--out", str(out_sh)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    data = json.loads(out_sh.read_text())
+    assert data["records"][0]["node_ids"] == ["n_real"]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_compile_overlay_skips_empty_symbol_ps1_parity(tmp_path):
+    """PowerShell compile-overlay matches Bash when skipping empty-string symbols."""
+    g, r = _write_empty_symbol_fixture(tmp_path)
+    out_sh = tmp_path / "out_sh.json"
+    out_ps = tmp_path / "out_ps.json"
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "compile-overlay", str(g), str(r),
+         "--repo", "repo", "--out", str(out_sh)],
+        capture_output=True, text=True, timeout=30,
+    )
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "compile-overlay", str(g), str(r),
+         "--repo", "repo", "--out", str(out_ps)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert out_ps.read_bytes() == out_sh.read_bytes()

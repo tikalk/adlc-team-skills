@@ -30,12 +30,48 @@ function Resolve-MgwsRealPath {
         }
         return $null
     }
+    # Fallback when `realpath` is unavailable (e.g. default Windows pwsh):
+    # walk every segment from root downward so intermediate symlinks/junctions
+    # are resolved as well as the final segment. Fail closed on error or loop.
+    $maxHops = 32
+    $hops = 0
     try {
-        $target = $item.ResolveLinkTarget($true)
-        if ($target) { return $target.FullName }
-        return $item.FullName
+        $current = [System.IO.Path]::GetFullPath($item.FullName)
     } catch {
         return $null
+    }
+    while ($true) {
+        try {
+            $root = [System.IO.Path]::GetPathRoot($current)
+            if (-not $root) { return $null }
+            $rest = $current.Substring($root.Length)
+            $parts = @($rest.Split([char[]]@('/', '\'), [System.StringSplitOptions]::RemoveEmptyEntries))
+            $built = $root
+            $restarted = $false
+            for ($idx = 0; $idx -lt $parts.Count; $idx++) {
+                $built = Join-Path $built $parts[$idx]
+                $seg = Get-Item -LiteralPath $built -Force -ErrorAction Stop
+                $target = $seg.ResolveLinkTarget($true)
+                if ($target) {
+                    $hops++
+                    if ($hops -gt $maxHops) { return $null }
+                    $resolvedSeg = $target.FullName
+                    if ($idx + 1 -lt $parts.Count) {
+                        $remaining = ($parts[($idx + 1)..($parts.Count - 1)] -join [System.IO.Path]::DirectorySeparatorChar)
+                        $current = [System.IO.Path]::GetFullPath((Join-Path $resolvedSeg $remaining))
+                    } else {
+                        $current = [System.IO.Path]::GetFullPath($resolvedSeg)
+                    }
+                    $restarted = $true
+                    break
+                }
+            }
+            if (-not $restarted) {
+                return $current
+            }
+        } catch {
+            return $null
+        }
     }
 }
 

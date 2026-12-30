@@ -18,27 +18,72 @@ usage() {
   exit 2
 }
 
+# Validate a repo path stays strictly relative and inside resolved workspace root.
+_mgws_is_safe_subpath() {
+  local ws="$1" rel="$2"
+  case "$rel" in
+    ""|/*|\\*|[A-Za-z]:*) return 1 ;;
+  esac
+  local norm="/${rel//\\//}/"
+  case "$norm" in
+    */../*) return 1 ;;
+  esac
+  if [ -e "$ws/$rel" ]; then
+    local resolved
+    resolved="$(mc_abs_dir "$ws/$rel" || true)"
+    if [ -z "$resolved" ]; then
+      return 1
+    fi
+    local ws_prefix="${ws%/}/"
+    case "$resolved" in
+      "$ws_prefix"*) ;;
+      *) return 1 ;;
+    esac
+  fi
+  return 0
+}
+
 # Repo discovery: submodules (.gitmodules paths) or first-level child dirs
-# with a .git entry or a docs/memory/graph dir. Output: sorted one per line.
+# with a .git entry or a docs/memory/graph dir. Output: NUL-delimited sorted unique paths.
 _mgws_discover_repos() {
   local ws="$1"
-  local repos=""
+  local -a found=()
+  local used_gitmodules=0
   if command -v git >/dev/null 2>&1 && [ -f "$ws/.gitmodules" ]; then
-    repos="$(git -C "$ws" config --file .gitmodules --get-regexp '\.path$' 2>/dev/null \
-      | sed 's/^submodule\..*\.path[[:space:]]//' || true)"
+    local entry key val
+    while IFS= read -r -d '' entry; do
+      case "$entry" in
+        *$'\n'*) ;;
+        *) continue ;;  # valueless boolean key (no value line)
+      esac
+      key="${entry%%$'\n'*}"
+      val="${entry#*$'\n'}"
+      case "$key" in
+        submodule.*.path) ;;
+        *) continue ;;
+      esac
+      [ -n "$val" ] || continue
+      if ! _mgws_is_safe_subpath "$ws" "$val"; then
+        echo "warning: skipping unsafe .gitmodules path '$val' (escapes workspace)" >&2
+        continue
+      fi
+      found+=("$val")
+      used_gitmodules=1
+    done < <(git -C "$ws" config --file .gitmodules -z --get-regexp '^submodule\..*\.path$' 2>/dev/null || true)
   fi
-  if [ -z "$(printf '%s' "$repos" | tr -d '[:space:]')" ]; then
-    repos=""
+  if [ "$used_gitmodules" -eq 0 ]; then
     local d
     for d in "$ws"/*/; do
       d="${d%/}"
       [ -d "$d" ] || continue
       if [ -e "$d/.git" ] || [ -d "$d/docs/adlc/memory/graph" ]; then
-        repos="${repos}$(basename -- "$d")"$'\n'
+        found+=("$(basename -- "$d")")
       fi
     done
   fi
-  printf '%s' "$repos" | LC_ALL=C sort | sed '/^$/d'
+  if [ "${#found[@]}" -gt 0 ]; then
+    printf '%s\0' "${found[@]}" | LC_ALL=C sort -z -u
+  fi
 }
 
 # Main build: merges graphs, applies overlay, writes both outputs.
@@ -54,47 +99,52 @@ _mgws_build() {
   local tmpd
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mgws.XXXXXX")"
 
-  # Collect (repo, dir) candidates that have a memory-graph.json, optionally
-  # including the workspace root itself keyed by basename(ws).
-  local -a entries=()
-  local seen=$'\n' name dir f
+  # Collect repo names that have a memory-graph.json, optionally including the
+  # workspace root itself keyed by basename(ws).
+  local -a names=()
+  local root_name="" root_included=0 name dir f existing
   for name in "$@"; do
     [ -n "$name" ] || continue
+    if ! _mgws_is_safe_subpath "$ws" "$name"; then
+      echo "warning: skipping unsafe repo path '$name' (escapes workspace)" >&2
+      continue
+    fi
     dir="$ws/$name"
     f="$dir/docs/adlc/memory/graph/memory-graph.json"
     [ -f "$f" ] || continue
-    case "$seen" in
-      *$'\n'"$name"$'\n'*) continue ;;
-    esac
-    seen="${seen}${name}"$'\n'
-    entries+=("${name}"$'\t'"${dir}")
+    names+=("$name")
   done
   if [ "$include_root" -eq 1 ]; then
     f="$ws/docs/adlc/memory/graph/memory-graph.json"
     if [ -f "$f" ]; then
-      local root_name
       root_name="$(basename -- "$ws")"
       if [ -z "$root_name" ] || [ "$root_name" = "/" ]; then
         root_name="root"
       fi
-      case "$seen" in
-        *$'\n'"$root_name"$'\n'*)
-          echo "note: skipping --include-root because child repo '$root_name' already exists" >&2
-          ;;
-        *)
-          seen="${seen}${root_name}"$'\n'
-          entries+=("${root_name}"$'\t'"${ws}")
-          ;;
-      esac
+      local collides=0
+      if [ "${#names[@]}" -gt 0 ]; then
+        for existing in "${names[@]}"; do
+          if [ "$existing" = "$root_name" ]; then
+            collides=1
+            break
+          fi
+        done
+      fi
+      if [ "$collides" -eq 1 ]; then
+        echo "note: skipping --include-root because child repo '$root_name' already exists" >&2
+      else
+        names+=("$root_name")
+        root_included=1
+      fi
     fi
   fi
 
-  local -a sorted_entries=()
-  if [ "${#entries[@]}" -gt 0 ]; then
-    local line
-    while IFS= read -r line; do
-      [ -n "$line" ] && sorted_entries+=("$line")
-    done < <(printf '%s\n' "${entries[@]}" | LC_ALL=C sort -t $'\t' -k1,1)
+  local -a sorted_names=()
+  if [ "${#names[@]}" -gt 0 ]; then
+    local sname
+    while IFS= read -r -d '' sname; do
+      [ -n "$sname" ] && sorted_names+=("$sname")
+    done < <(printf '%s\0' "${names[@]}" | LC_ALL=C sort -z -u)
   fi
 
   # Load per-repo graphs (only entries that have a memory-graph.json).
@@ -102,11 +152,14 @@ _mgws_build() {
   # pass with --slurpfile to avoid ARG_MAX limits and handle empty, multi-doc,
   # or non-object node entries identically to PowerShell.
   : > "$tmpd/stream.ndjson"
-  local i=0 entry gf nrepos=0
-  if [ "${#sorted_entries[@]}" -gt 0 ]; then
-    for entry in "${sorted_entries[@]}"; do
-      name="${entry%%$'\t'*}"
-      dir="${entry#*$'\t'}"
+  local i=0 gf nrepos=0
+  if [ "${#sorted_names[@]}" -gt 0 ]; then
+    for name in "${sorted_names[@]}"; do
+      if [ "$root_included" -eq 1 ] && [ "$name" = "$root_name" ]; then
+        dir="$ws"
+      else
+        dir="$ws/$name"
+      fi
       f="$dir/docs/adlc/memory/graph/memory-graph.json"
       gf="$dir/docs/adlc/memory/graph/graph.json"
       if [ -f "$gf" ]; then
@@ -266,9 +319,9 @@ main() {
   ws_dir="$(mc_abs_dir "$ws")"
   [ -n "$ws_dir" ] || { echo "error: --workspace dir not found: $ws" >&2; exit 2; }
   local -a repos=()
-  local line
-  while IFS= read -r line; do
-    [ -n "$line" ] && repos+=("$line")
+  local repo_item
+  while IFS= read -r -d '' repo_item; do
+    [ -n "$repo_item" ] && repos+=("$repo_item")
   done < <(_mgws_discover_repos "$ws_dir")
   if [ "${#repos[@]}" -gt 0 ]; then
     _mgws_build "$ws_dir" "$include_root" "${repos[@]}"

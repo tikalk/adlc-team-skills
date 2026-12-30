@@ -14,15 +14,82 @@ function Show-MgwsUsage {
     exit 2
 }
 
+function Resolve-MgwsRealPath {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    } catch {
+        return $null
+    }
+    $rp = Get-Command realpath -ErrorAction SilentlyContinue
+    if ($rp) {
+        $out = & $rp.Source $item.FullName 2>$null
+        if ($LASTEXITCODE -eq 0 -and $out) {
+            return ($out | Select-Object -First 1).TrimEnd("`r", "`n")
+        }
+        return $null
+    }
+    try {
+        $target = $item.ResolveLinkTarget($true)
+        if ($target) { return $target.FullName }
+        return $item.FullName
+    } catch {
+        return $null
+    }
+}
+
+function Test-MgwsSafeSubpath {
+    param([string]$Ws, [string]$Rel)
+    if (-not $Rel) { return $false }
+    if ($Rel.StartsWith('/') -or $Rel.StartsWith('\') -or $Rel -match '^[A-Za-z]:') { return $false }
+    $norm = '/' + $Rel.Replace('\', '/') + '/'
+    if ($norm -like '*/../*') { return $false }
+    $candidate = Join-Path $Ws $Rel
+    if (Test-Path -LiteralPath $candidate) {
+        $resolved = Resolve-MgwsRealPath -Path $candidate
+        if (-not $resolved) { return $false }
+        $wsPrefix = $Ws.TrimEnd('/', '\') + [System.IO.Path]::DirectorySeparatorChar
+        $cmp = if ($IsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+        if (-not $resolved.StartsWith($wsPrefix, $cmp)) { return $false }
+    }
+    return $true
+}
+
 function Get-MgwsRepos {
     param([string]$Ws)
     $names = [System.Collections.Generic.List[string]]::new()
     if (Test-Path -LiteralPath (Join-Path $Ws '.gitmodules')) {
         $git = Get-Command git -ErrorAction SilentlyContinue
         if ($git) {
-            $out = & git -C $Ws config --file .gitmodules --get-regexp '\.path$' 2>$null
-            foreach ($line in $out) {
-                if ($line -match '^submodule\..*\.path\s+(.+)$') { $names.Add($Matches[1].Trim()) }
+            $psi = [System.Diagnostics.ProcessStartInfo]::new()
+            $psi.FileName = $git.Source
+            foreach ($a in @('-C', $Ws, 'config', '--file', '.gitmodules', '-z', '--get-regexp', '^submodule\..*\.path$')) {
+                $psi.ArgumentList.Add($a)
+            }
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.UseShellExecute = $false
+            $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $errTask = $proc.StandardError.ReadToEndAsync()
+            $rawOut = $proc.StandardOutput.ReadToEnd()
+            $null = $errTask.GetAwaiter().GetResult()
+            $proc.WaitForExit()
+            if ($proc.ExitCode -eq 0 -and $rawOut) {
+                foreach ($rec in $rawOut.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) {
+                    $nl = $rec.IndexOf("`n")
+                    if ($nl -lt 0) { continue }  # valueless boolean key (no value line)
+                    $key = $rec.Substring(0, $nl)
+                    $val = $rec.Substring($nl + 1)
+                    if ($key -notmatch '^submodule\..*\.path$') { continue }
+                    if (-not $val) { continue }
+                    if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $val)) {
+                        [Console]::Error.WriteLine("warning: skipping unsafe .gitmodules path '$val' (escapes workspace)")
+                        continue
+                    }
+                    $names.Add($val)
+                }
             }
         }
     }
@@ -35,7 +102,10 @@ function Get-MgwsRepos {
             }
         }
     }
-    return ($names | Sort-Object -Unique)
+    $unique = [System.Collections.Generic.HashSet[string]]::new($names, [System.StringComparer]::Ordinal)
+    $sorted = [System.Collections.Generic.List[string]]::new($unique)
+    $sorted.Sort([System.StringComparer]::Ordinal)
+    return $sorted
 }
 
 function ConvertTo-MgwsGraph {
@@ -44,6 +114,10 @@ function ConvertTo-MgwsGraph {
     $seenNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($name in $RepoNames) {
         if (-not $name) { continue }
+        if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $name)) {
+            [Console]::Error.WriteLine("warning: skipping unsafe repo path '$name' (escapes workspace)")
+            continue
+        }
         $dir = Join-Path $Ws $name
         $f = Join-Path $dir 'docs/adlc/memory/graph/memory-graph.json'
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
@@ -302,7 +376,10 @@ while ($i -lt $args.Count) {
     }
 }
 if (-not $wsArg) { Show-MgwsUsage }
-$ws = (Resolve-Path -LiteralPath $wsArg -ErrorAction SilentlyContinue).Path
+$ws = $null
+if (Test-Path -LiteralPath $wsArg -PathType Container) {
+    $ws = Resolve-MgwsRealPath -Path $wsArg
+}
 if (-not $ws) {
     [Console]::Error.WriteLine("error: --workspace dir not found: $wsArg")
     exit 2

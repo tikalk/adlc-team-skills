@@ -342,3 +342,141 @@ def test_workspace_index_gitmodules_and_include_root_ps1_parity(tmp_path):
     assert r_ps.returncode == 0, r_ps.stderr
     assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
     assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_workspace_index_rejects_gitmodules_traversal_and_absolute(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    outside = _repo_graph(tmp_path, "outside", [
+        {"id": "ADR-ext", "family": "adr", "sub_system": "ext",
+         "status": "accepted", "repos": ["outside"], "paths": [], "symbols": []},
+    ], [{"id": "ext_n1", "label": "ExtN1", "community": 0, "source_file": "ext.py"}])
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    # Verify outside/abs/win/unc entries are warned & excluded while repoA stays.
+    (ws / ".gitmodules").write_text(
+        '[submodule "esc"]\n\tpath = ../outside\n'
+        f'[submodule "abs"]\n\tpath = {outside}\n'
+        '[submodule "win"]\n\tpath = "C:\\\\outside"\n'
+        '[submodule "unc"]\n\tpath = "\\\\\\\\server\\\\share\\\\repo"\n'
+        '[submodule "ok"]\n\tpath = repoA\n'
+    )
+    cmd = (["bash", str(SCRIPT), "--workspace", str(ws)]
+           if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "skipping unsafe .gitmodules path" in r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["repoA"]
+    assert all(x["id"] != "ADR-ext" for x in wg["records"])
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_workspace_index_rejects_gitmodules_symlink_escape(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    outside = _repo_graph(tmp_path, "outside", [
+        {"id": "ADR-sym-ext", "family": "adr", "sub_system": "ext",
+         "status": "accepted", "repos": ["outside"], "paths": [], "symbols": []},
+    ], [{"id": "ext_n1", "label": "ExtN1", "community": 0, "source_file": "ext.py"}])
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    (ws / "sym-escape").symlink_to(outside)
+    (ws / ".gitmodules").write_text(
+        '[submodule "sym"]\n\tpath = sym-escape\n'
+        '[submodule "ok"]\n\tpath = repoA\n'
+    )
+    cmd = (["bash", str(SCRIPT), "--workspace", str(ws)]
+           if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "skipping unsafe .gitmodules path" in r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["repoA"]
+    assert all(x["id"] != "ADR-sym-ext" for x in wg["records"])
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_workspace_index_gitmodules_nul_edge_cases_and_parity(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    _repo_graph(ws, "my.path dir", [REC_A], [
+        {"id": "mp_n1", "label": "N1", "community": 0, "source_file": "src/a.py"},
+    ])
+    _repo_graph(ws, "tab\trepo", [REC_B], [
+        {"id": "tb_n1", "label": "N2", "community": 0, "source_file": "src/b.py"},
+    ])
+    (ws / ".gitmodules").write_text(
+        '[submodule "sub.dotted"]\n\tpath = my.path dir\n'
+        '[submodule "tabbed"]\n\tpath = "tab\\trepo"\n'
+        '[submodule "flag"]\n\tpath\n'
+        '[other "x"]\n\tpath = ignored\n'
+    )
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    wg_sh = (ws / ".adlc/workspace-graph.json").read_bytes()
+    md_sh = (ws / "docs/adlc/memory/workspace-index.md").read_bytes()
+    assert [x["repo"] for x in json.loads(wg_sh)["repos"]] == ["my.path dir", "tab\trepo"]
+
+    (ws / ".adlc/workspace-graph.json").unlink()
+    (ws / "docs/adlc/memory/workspace-index.md").unlink()
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
+    assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_workspace_index_gitmodules_only_boolean_and_other_falls_back(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    (ws / ".gitmodules").write_text(
+        '[submodule "flag"]\n\tpath\n'
+        '[other "x"]\n\tpath = repoA\n'
+    )
+    cmd = (["bash", str(SCRIPT), "--workspace", str(ws)]
+           if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["repoA", "repoB"]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_workspace_index_include_root_symlink_parity(tmp_path):
+    real_ws = tmp_path / "real-ws"
+    real_ws.mkdir()
+    (real_ws / ".gitmodules").write_text("")
+    _add_root_graph(real_ws, [REC_SHARED], [
+        {"id": "root_n1", "label": "RootN1", "community": 0, "source_file": "docs/root.md"},
+    ])
+    sym_ws = tmp_path / "sym-ws"
+    sym_ws.symlink_to(real_ws)
+
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(sym_ws), "--include-root"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    wg_sh = (real_ws / ".adlc/workspace-graph.json").read_bytes()
+    md_sh = (real_ws / "docs/adlc/memory/workspace-index.md").read_bytes()
+    assert [x["repo"] for x in json.loads(wg_sh)["repos"]] == ["real-ws"]
+
+    (real_ws / ".adlc/workspace-graph.json").unlink()
+    (real_ws / "docs/adlc/memory/workspace-index.md").unlink()
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(sym_ws), "-IncludeRoot"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert (real_ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
+    assert (real_ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh

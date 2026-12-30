@@ -66,7 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **factory-init change-layer skip** (adlc-workspace#527). The skip row checks `docs/adlc/memory/chdr/chdr.md`,
   where change-publish writes the index, so published change records stop history from being mined again. The older
-  `docs/adlc/memory/chdr.md` still counts.
+  `docs/adlc/memory/chdr.md` and the legacy `.adlc/memory/chdr.md` also count, as in change-boot: mining again
+  would publish a new index that hides the legacy one.
 - **The PDR index generator writes the `File` column** (adlc-workspace#464). `generate_pdr_index`
   (`pdr-lib.sh`) and `Generate-PdrIndex` (`pdr-lib.ps1`) wrote 7 columns while the published
   `pdr.md` has 8, so every planning run that regenerated the indexes rewrote the whole list and

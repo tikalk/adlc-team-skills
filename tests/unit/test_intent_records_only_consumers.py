@@ -192,8 +192,8 @@ def test_init_change_skip_checks_the_index_change_publish_writes():
     index = re.search(r'^MEMORY_INDEX="\$\{MEMORY_ROOT\}/([^"]+)"', publish, re.M).group(1)
     row = next(l for l in read(INIT).splitlines() if l.startswith("| change |"))
     assert f"`{index}`" in row, f"factory-init must check {index}"
-    # Indexes published at earlier locations count too (change-boot reads them).
-    for older in ("docs/adlc/memory/chdr.md", ".adlc/memory/chdr.md"):
+    # Older locations that change-boot or team-boot still read count too.
+    for older in ("docs/adlc/memory/chdr.md", ".adlc/memory/chdr.md", ".adlc/memory/chdr/chdr.md"):
         assert f"`{older}`" in row, f"factory-init must still count {older}"
 
 

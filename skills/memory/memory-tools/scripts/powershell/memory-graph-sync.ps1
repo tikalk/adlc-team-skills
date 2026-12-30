@@ -41,7 +41,7 @@ function ConvertFrom-MgRecordFile {
     $hasReposKey = $false
 
     function Add-Symbol([string]$s) {
-        $s = $s.Replace("`u{0001}", '`').Trim()
+        $s = $s.Trim()
         if (-not $s) { return }
         if ($symSeen.Add($s)) { $null = $symbols.Add($s) }
     }
@@ -123,10 +123,57 @@ function ConvertFrom-MgRecordFile {
             continue
         }
         if (-not $fmDone) { continue }
-        # body: backticked refs (mask escaped backticks \` before splitting)
-        $masked = $line.Replace('\`', "`u{0001}")
-        $parts = $masked -split '`'
-        for ($j = 1; $j -lt $parts.Count; $j += 2) { Add-Symbol $parts[$j] }
+        # body: backticked refs.
+        # Outside a span: \\ is an escaped backslash, \` is a literal backtick.
+        # Inside a span: \\ is preserved verbatim so a following ` still closes;
+        # a standalone `\` emits a single backslash; \` after non-empty content
+        # is kept as a literal backtick (PR #255).
+        if ($line.IndexOf('`') -ge 0) {
+            $len = $line.Length
+            $inBt = $false
+            $buf = [System.Text.StringBuilder]::new()
+            $p = 0
+            while ($p -lt $len) {
+                $ch = $line[$p]
+                $pair = if ($p + 1 -lt $len) { $line.Substring($p, 2) } else { '' }
+                if (-not $inBt) {
+                    if ($pair -eq '\\' -or $pair -eq '\`') {
+                        $p += 2
+                        continue
+                    }
+                    if ($ch -eq '`') {
+                        $inBt = $true
+                        $null = $buf.Clear()
+                    }
+                    $p++
+                } else {
+                    if ($pair -eq '\\') {
+                        $null = $buf.Append('\\')
+                        $p += 2
+                        continue
+                    }
+                    if ($pair -eq '\`') {
+                        if ($buf.Length -eq 0) {
+                            Add-Symbol '\'
+                            $inBt = $false
+                            $null = $buf.Clear()
+                        } else {
+                            $null = $buf.Append('`')
+                        }
+                        $p += 2
+                        continue
+                    }
+                    if ($ch -eq '`') {
+                        Add-Symbol $buf.ToString()
+                        $inBt = $false
+                        $null = $buf.Clear()
+                    } else {
+                        $null = $buf.Append($ch)
+                    }
+                    $p++
+                }
+            }
+        }
         # body: wikilinks
         $rest = $line
         while ($rest -match '\[\[([^\]]+)\]\]') {

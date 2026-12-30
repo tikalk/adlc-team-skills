@@ -91,8 +91,7 @@ _mg_record_json() {
       }
       return out "]"
     }
-    function add_sym(s,    key) {
-      gsub(/\001/, "`", s)
+    function add_sym(s) {
       s = trim(s)
       if (s == "") return
       if (s in SYM_SEEN) return
@@ -169,15 +168,57 @@ _mg_record_json() {
       } else if (fm_list_key != "") {
         fm_list_key = ""
       }
-      # body: collect backticked refs as symbols (odd segments are inside
-      # backticks). An escaped backtick (\`) is literal text, not a delimiter:
-      # temporarily mask it before splitting.
-      masked = line
-      while (match(masked, /\\`/)) {
-        masked = substr(masked, 1, RSTART - 1) "\001" substr(masked, RSTART + 2)
+      # body: collect backticked refs as symbols.
+      # Outside a span: \\ is an escaped backslash, \` is a literal backtick.
+      # Inside a span: \\ is preserved verbatim so a following ` still closes;
+      # a standalone `\` emits a single backslash; \` after non-empty content
+      # is kept as a literal backtick (PR #255).
+      if (index(line, "`") > 0) {
+        len = length(line)
+        in_bt = 0
+        buf = ""
+        p = 1
+        while (p <= len) {
+          c = substr(line, p, 1)
+          c2 = (p < len ? substr(line, p, 2) : "")
+          if (in_bt == 0) {
+            if (c2 == "\\\\" || c2 == "\\`") {
+              p += 2
+              continue
+            }
+            if (c == "`") {
+              in_bt = 1
+              buf = ""
+            }
+            p++
+          } else {
+            if (c2 == "\\\\") {
+              buf = buf "\\\\"
+              p += 2
+              continue
+            }
+            if (c2 == "\\`") {
+              if (buf == "") {
+                add_sym("\\")
+                in_bt = 0
+                buf = ""
+              } else {
+                buf = buf "`"
+              }
+              p += 2
+              continue
+            }
+            if (c == "`") {
+              add_sym(buf)
+              in_bt = 0
+              buf = ""
+            } else {
+              buf = buf c
+            }
+            p++
+          }
+        }
       }
-      n = split(masked, bt, "`")
-      for (i = 2; i <= n; i += 2) add_sym(bt[i])
       # body: collect [[wikilink]] targets as symbols
       rest = line
       while (match(rest, /\[\[[^]]+\]\]/)) {

@@ -10,7 +10,7 @@
 . (Join-Path $PSScriptRoot 'memory-core.ps1')
 
 function Show-MgwsUsage {
-    [Console]::Error.WriteLine('usage: memory-workspace-index.ps1 --workspace <dir>')
+    [Console]::Error.WriteLine('usage: memory-workspace-index.ps1 --workspace <dir> [--include-root]')
     exit 2
 }
 
@@ -22,7 +22,7 @@ function Get-MgwsRepos {
         if ($git) {
             $out = & git -C $Ws config --file .gitmodules --get-regexp '\.path$' 2>$null
             foreach ($line in $out) {
-                if ($line -match '=') { $names.Add(($line -split '=', 2)[1].Trim()) }
+                if ($line -match '^submodule\..*\.path\s+(.+)$') { $names.Add($Matches[1].Trim()) }
             }
         }
     }
@@ -39,15 +39,39 @@ function Get-MgwsRepos {
 }
 
 function ConvertTo-MgwsGraph {
-    param([string]$Ws, [string[]]$RepoNames)
+    param([string]$Ws, [string[]]$RepoNames, [switch]$IncludeRoot)
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    $seenNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($name in $RepoNames) {
+        if (-not $name) { continue }
+        $dir = Join-Path $Ws $name
+        $f = Join-Path $dir 'docs/adlc/memory/graph/memory-graph.json'
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        if ($seenNames.Add($name)) {
+            $candidates.Add([PSCustomObject]@{ repo = $name; dir = $dir; mgPath = $f })
+        }
+    }
+    if ($IncludeRoot) {
+        $rootMg = Join-Path $Ws 'docs/adlc/memory/graph/memory-graph.json'
+        if (Test-Path -LiteralPath $rootMg -PathType Leaf) {
+            $trimmed = $Ws.TrimEnd('/', '\')
+            $rootName = if ($trimmed) { Split-Path -Leaf $trimmed } else { 'root' }
+            if (-not $rootName) { $rootName = 'root' }
+            if ($seenNames.Contains($rootName)) {
+                [Console]::Error.WriteLine("note: skipping --include-root because child repo '$rootName' already exists")
+            } else {
+                $null = $seenNames.Add($rootName)
+                $candidates.Add([PSCustomObject]@{ repo = $rootName; dir = $Ws; mgPath = $rootMg })
+            }
+        }
+    }
+    $candidates.Sort([System.Comparison[object]]{ param($a, $b) [System.StringComparer]::Ordinal.Compare($a.repo, $b.repo) })
     $entries = [System.Collections.Generic.List[object]]::new()
     $idx = 0
-    foreach ($name in $RepoNames) {
-        $f = Join-Path $Ws "$name/docs/adlc/memory/graph/memory-graph.json"
-        if (-not (Test-Path -LiteralPath $f)) { continue }
-        $mg = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+    foreach ($c in $candidates) {
+        $mg = Get-Content -LiteralPath $c.mgPath -Raw | ConvertFrom-Json
         $sfMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
-        $gf = Join-Path $Ws "$name/docs/adlc/memory/graph/graph.json"
+        $gf = Join-Path $c.dir 'docs/adlc/memory/graph/graph.json'
         if (Test-Path -LiteralPath $gf -PathType Leaf) {
             try {
                 $gObj = Get-Content -LiteralPath $gf -Raw | ConvertFrom-Json -ErrorAction Stop
@@ -58,7 +82,7 @@ function ConvertTo-MgwsGraph {
                 }
             } catch { }
         }
-        $entries.Add([PSCustomObject]@{ repo = $name; idx = $idx; mg = $mg; sf = $sfMap })
+        $entries.Add([PSCustomObject]@{ repo = $c.repo; idx = $idx; mg = $mg; sf = $sfMap })
         $idx++
     }
     if ($entries.Count -eq 0) {
@@ -227,11 +251,11 @@ function ConvertTo-MgwsMarkdown {
 }
 
 function Invoke-MgwsBuild {
-    param([string]$Ws, [string[]]$RepoNames)
+    param([string]$Ws, [string[]]$RepoNames, [switch]$IncludeRoot)
     $outJson = Join-Path $Ws '.adlc/workspace-graph.json'
     $outMd = Join-Path $Ws 'docs/adlc/memory/workspace-index.md'
 
-    $g = ConvertTo-MgwsGraph -Ws $Ws -RepoNames $RepoNames
+    $g = ConvertTo-MgwsGraph -Ws $Ws -RepoNames $RepoNames -IncludeRoot:$IncludeRoot
 
     # Byte-deterministic JSON: sorted keys, no timestamps.
     function Sort-Value([object]$v) {
@@ -261,12 +285,18 @@ function Invoke-MgwsBuild {
 }
 
 $wsArg = ''
+$includeRoot = $false
 $i = 0
 while ($i -lt $args.Count) {
     switch ($args[$i]) {
         '--workspace' {
-            if ($i + 1 -lt $args.Count) { $wsArg = $args[$i + 1] }
+            if ($i + 1 -ge $args.Count) { Show-MgwsUsage }
+            $wsArg = $args[$i + 1]
             $i += 2
+        }
+        { $_ -in @('--include-root', '-IncludeRoot') } {
+            $includeRoot = $true
+            $i += 1
         }
         default { Show-MgwsUsage }
     }
@@ -278,4 +308,4 @@ if (-not $ws) {
     exit 2
 }
 $repos = @(Get-MgwsRepos -Ws $ws)
-Invoke-MgwsBuild -Ws $ws -RepoNames $repos
+Invoke-MgwsBuild -Ws $ws -RepoNames $repos -IncludeRoot:$includeRoot

@@ -665,3 +665,62 @@ def test_compile_overlay_skips_empty_symbol_ps1_parity(tmp_path):
     assert r_sh.returncode == 0, r_sh.stderr
     assert r_ps.returncode == 0, r_ps.stderr
     assert out_ps.read_bytes() == out_sh.read_bytes()
+
+
+def _write_backslash_span_fixture(tmp_path: Path) -> Path:
+    repo = _setup_repo(tmp_path)
+    adr = repo / "docs/adlc/memory/adr/ADR-backslash.md"
+    adr.write_text(
+        "---\nid: ADR-backslash\nstatus: accepted\n---\n"
+        "Validate `<slug>` matches `^[a-z0-9][a-z0-9-]*$` (no `/`, `\\`, `..`).\n"
+        "Keep escaped double backslash `foo\\\\` and `bar` separate.\n"
+        "Escaped outside \\`not-a-span\\` and \\\\`opened` work.\n"
+        "Adjacent `a`\\`b` does not merge spans.\n"
+    )
+    return repo
+
+
+def test_scan_records_standalone_and_double_backslash_spans(tmp_path):
+    """Code-spanned `\\` and escaped `\\\\` before backtick must not leak bogus symbols."""
+    repo = _write_backslash_span_fixture(tmp_path)
+    res = subprocess.run(
+        ["bash", str(SCRIPT), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "\x01" not in res.stdout
+    data = json.loads(res.stdout)
+    rec = {r["id"]: r for r in data["records"]}["ADR-backslash"]
+    assert rec["symbols"] == [
+        "<slug>",
+        "^[a-z0-9][a-z0-9-]*$",
+        "/",
+        "\\",
+        "..",
+        "foo\\\\",
+        "bar",
+        "opened",
+        "a",
+    ]
+    assert "`," not in rec["symbols"]
+    assert ")." not in rec["symbols"]
+    assert "not-a-span" not in rec["symbols"]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_scan_records_standalone_and_double_backslash_ps1_parity(tmp_path):
+    """Bash and PowerShell scan-records match on `\\`, `\\\\`, and escaped backtick edges."""
+    repo = _write_backslash_span_fixture(tmp_path)
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=30,
+    )
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "scan-records", "--repo", str(repo)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert "\x01" not in r_sh.stdout
+    assert "\x01" not in r_ps.stdout
+    assert json.loads(r_ps.stdout) == json.loads(r_sh.stdout)

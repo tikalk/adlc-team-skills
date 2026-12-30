@@ -188,3 +188,157 @@ def test_workspace_index_tolerates_edge_case_sibling_graph(tmp_path, content, tw
     r = subprocess.run(cmd + ["--workspace", str(ws)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     assert (ws / ".adlc/workspace-graph.json").exists()
+
+
+def _add_root_graph(ws: Path, recs, nodes) -> None:
+    (ws / "docs/adlc/memory/graph").mkdir(parents=True, exist_ok=True)
+    mg = {
+        "okf_version": "0.3",
+        "repo": ws.name,
+        "records": [dict(r) for r in recs],
+        "communities": [{"id": 0, "label": "root-comm", "node_ids": [n["id"] for n in nodes]}],
+    }
+    (ws / "docs/adlc/memory/graph/memory-graph.json").write_text(json.dumps(mg))
+    (ws / "docs/adlc/memory/graph/graph.json").write_text(json.dumps({"nodes": nodes, "edges": []}))
+
+
+def test_workspace_index_include_root_opt_in_and_default_unchanged(tmp_path):
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    rec_root = {
+        "id": "ADR-root-only", "family": "adr", "sub_system": "ws",
+        "status": "accepted", "repos": [ws.name], "paths": [],
+        "symbols": ["docs/root.md"],
+    }
+    _add_root_graph(ws, [REC_SHARED, rec_root], [
+        {"id": "root_n1", "label": "RootN1", "community": 0, "source_file": "docs/root.md"},
+    ])
+
+    # Default (no flag): root graph excluded (backward compatible).
+    r_def = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_def.returncode == 0, r_def.stderr
+    wg_def = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg_def["repos"]] == ["repoA", "repoB"]
+    assert all(x["id"] != "ADR-root-only" for x in wg_def["records"])
+
+    # With --include-root: root graph included, keyed by workspace basename.
+    r_inc = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws), "--include-root"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_inc.returncode == 0, r_inc.stderr
+    wg_inc = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    md_inc = (ws / "docs/adlc/memory/workspace-index.md").read_text()
+    assert [x["repo"] for x in wg_inc["repos"]] == ["repoA", "repoB", ws.name]
+    assert len({c["id"] for c in wg_inc["communities"]}) == len(wg_inc["communities"])
+    recs = {x["id"]: x for x in wg_inc["records"]}
+    assert set(recs["ADR-shared"]["repos"]) == {"repoA", "repoB", ws.name}
+    assert "ADR-root-only" in recs
+    assert wg_inc["drift_alerts"] == []  # docs/root.md loaded from root sibling graph.json
+    assert f"| {ws.name} | 1 | 1 |" in md_inc
+
+
+def test_workspace_index_include_root_only_no_child_graphs(tmp_path):
+    ws = tmp_path / "solo-ws"
+    ws.mkdir()
+    (ws / ".gitmodules").write_text('[submodule "empty"]\n\tpath = empty\n')
+    _add_root_graph(ws, [REC_SHARED], [
+        {"id": "root_n1", "label": "RootN1", "community": 0, "source_file": "docs/root.md"},
+    ])
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws), "--include-root"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["solo-ws"]
+    assert len(wg["communities"]) == 1
+    assert len(wg["nodes"]) == 1
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+@pytest.mark.parametrize("ps_flag", ["-IncludeRoot", "--include-root"])
+def test_workspace_index_include_root_ps1_parity(tmp_path, ps_flag):
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    rec_root = {
+        "id": "ADR-root-only", "family": "adr", "sub_system": "ws",
+        "status": "accepted", "repos": [ws.name], "paths": [],
+        "symbols": ["docs/root.md", "docs/missing.md"],
+    }
+    _add_root_graph(ws, [REC_SHARED, rec_root], [
+        {"id": "root_n1", "label": "RootN1", "community": 0, "source_file": "docs/root.md"},
+    ])
+
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws), "--include-root"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    wg_sh = (ws / ".adlc/workspace-graph.json").read_bytes()
+    md_sh = (ws / "docs/adlc/memory/workspace-index.md").read_bytes()
+
+    (ws / ".adlc/workspace-graph.json").unlink()
+    (ws / "docs/adlc/memory/workspace-index.md").unlink()
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws), ps_flag],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
+    assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh
+
+
+@pytest.mark.parametrize("twin", ["sh", "ps1"])
+def test_workspace_index_include_root_collision_skipped(tmp_path, twin):
+    if twin == "ps1" and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    ws = tmp_path / "repoA"
+    ws.mkdir()
+    (ws / ".gitmodules").write_text("")
+    _repo_graph(ws, "repoA", [REC_A], [
+        {"id": "repoA_n1", "label": "N1", "community": 0, "source_file": "src/a.py"},
+    ])
+    _add_root_graph(ws, [REC_SHARED], [
+        {"id": "root_n1", "label": "RootN1", "community": 0, "source_file": "docs/root.md"},
+    ])
+    cmd = (["bash", str(SCRIPT), "--workspace", str(ws), "--include-root"]
+           if twin == "sh"
+           else ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws), "-IncludeRoot"])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "skipping --include-root" in r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["repoA"]
+    assert all(x["id"] != "ADR-shared" for x in wg["records"])
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_workspace_index_gitmodules_and_include_root_ps1_parity(tmp_path):
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    (ws / ".gitmodules").write_text(
+        '[submodule "repoA"]\n\tpath = repoA\n'
+        '[submodule "sub.dotted"]\n\tpath = repoB\n'
+    )
+    _add_root_graph(ws, [REC_SHARED], [
+        {"id": "root_n1", "label": "RootN1", "community": 0, "source_file": "docs/root.md"},
+    ])
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws), "--include-root"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    wg_sh = (ws / ".adlc/workspace-graph.json").read_bytes()
+    md_sh = (ws / "docs/adlc/memory/workspace-index.md").read_bytes()
+    assert [x["repo"] for x in json.loads(wg_sh)["repos"]] == ["repoA", "repoB", ws.name]
+
+    (ws / ".adlc/workspace-graph.json").unlink()
+    (ws / "docs/adlc/memory/workspace-index.md").unlink()
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws), "-IncludeRoot"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
+    assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh

@@ -10,18 +10,31 @@ description: Use when coordinating a multi-repo workspace — init the .adlc/ st
 
 ## Overview
 
-A multi-repo workspace coordinator for shared team context. The parent
-repository holds shared decisions (PDRs, ADRs, CDRs) under `.adlc/`,
-created by `product-specify`, `architect-specify`, and `team-levelup`.
-Child implementation repositories are discovered at depth 1 and optionally
-linked as Git submodules so the entire workspace can be cloned with
-`git clone --recursive`.
+A multi-repo workspace coordinator for shared team context. By default the
+parent repository holds the workspace's decision records (ADR-412): drafts
+in `.adlc/drafts/` (written by `product-specify`, `architect-specify`, and
+the other capture skills) and accepted records in `docs/adlc/memory/`
+(promoted by the clarify and implement skills; ADR-401). A child repo that
+commits its own decision-record store (`docs/adlc/memory/{adr,pdr,chdr}/`)
+keeps its own records instead, and sessions inside that child use them
+(ADR-514). CDRs are promoted by `team-levelup` (see the table under
+Shared Team Context). Child implementation repositories are discovered at
+depth 1 and optionally linked as Git submodules so the entire workspace can
+be cloned with `git clone --recursive`.
 
-No `workspace.yml`, no registry file. Pure convention:
+Discovery is by convention. This skill reads no config or registry file:
 
 - Parent repo = current working directory (must be a Git repo)
-- Child repos = depth-1 subdirectories containing `.git/`
-- Shared context = `.adlc/` in parent root
+- Child repos = depth-1 subdirectories containing a `.git` directory or a
+  `.git` file (a submodule)
+- Shared context = `.adlc/` and `docs/adlc/` in the parent root, unless a
+  child has its own decision-record store
+
+`.adlc/workspace.yml`, the workspace profile that `adlc-cli workspace
+setup` applies (ADR-386), is optional and separate from this skill: this
+skill does not read it, does not create it, and keeps it tracked when it
+exists (see the `.gitignore` allowlist below). A repo listed there at a
+path deeper than one level is not discovered by this skill.
 
 ## When to Use
 
@@ -304,12 +317,15 @@ Commit with message `[workspace] Add child repos to .gitignore` if changes were 
 | Depth | 1 level only (direct subdirectories of parent root) |
 | Detection | Directory contains `.git/` directory or `.git` file |
 | Exclusions | `node_modules`, `.venv`, `venv`, `dist`, `build`, `target`, `.idea`, `.vscode`, `.git`, `.cache`, `.specify` |
-| No config file | No `workspace.yml` — pure auto-discovery |
+| No config file | Pure auto-discovery: this skill does not read `.adlc/workspace.yml` |
 
 ## Shared Team Context (`.adlc/`)
 
-The parent repo's `.adlc/` directory is the single source of truth for
-team context. It is created by `--init` and maintained by other skills:
+By default the parent repo is the single source of truth for team context:
+drafts and pipeline state under `.adlc/`, accepted records under
+`docs/adlc/memory/` (ADR-401, ADR-412). A child repo that commits its own
+decision-record store owns its records instead (ADR-514). The parent's
+`.adlc/` is created by `--init` and maintained by other skills:
 
 | Artifact | Path | Created By |
 |---|---|---|
@@ -347,9 +363,9 @@ Before performing any directory creation, discovery, or linking actions:
 | Rationalization | Why it's wrong | Do this instead |
 |---|---|---|
 | "I'll create `.adlc/` manually with mkdir" | Misses the full directory tree and `.gitignore` conventions | Run `--init` for complete initialization |
-| "I'll add `workspace.yml` for explicit repo list" | Adds config overhead; auto-discovery is simpler and sufficient | Use depth-1 discovery; exclude via `.gitignore` if needed |
+| "I'll make this skill read `workspace.yml` for an explicit repo list" | Adds config overhead to discovery; auto-discovery is simpler and sufficient (`.adlc/workspace.yml` belongs to `adlc-cli workspace setup`, not to this skill) | Use depth-1 discovery; exclude via `.gitignore` if needed |
 | "I'll skip the `.gitignore` setup" | Risks committing local agent state (`.agents/`, `.opencode/`) | Let `--init` configure conventions |
-| "I'll create `.adlc/` in child repos too" | Diverges from single-source-of-truth model | Keep `.adlc/` in parent only; children reference parent |
+| "I'll create `.adlc/` in child repos too" | Diverges from single-source-of-truth model | Keep `.adlc/` in parent only; children reference parent. A child that needs its own records opts in deliberately (ADR-514: `architect-init` / `product-init` create its store), not through this skill |
 | "I'll skip the clean-tree check for `--link`" | Risks losing uncommitted parent changes | Require clean tree; tell user to commit or stash first |
 | "I'll use worktrees instead of submodules" | Worktrees are for feature isolation, not multi-repo coordination | Use submodules for tracked multi-repo linking |
 | "I'll use `--ignore-only` instead of submodules for everything" | Loses workspace coordination benefits | Use `--link` for tracked repos; `--ignore-only` only for independent projects |
@@ -358,8 +374,8 @@ Before performing any directory creation, discovery, or linking actions:
 
 - Running `--link` without checking parent working tree is clean.
 - Running `--force` on a parent with uncommitted changes outside child repos.
-- Creating `.adlc/` content in child repos (parent is the single source).
-- Adding a `workspace.yml` or registry file (convention-only, no config).
+- Creating `.adlc/` content in child repos from this skill (the parent is the default single source; a child opts into its own store only through the init skills, ADR-514).
+- Making this skill depend on a `workspace.yml` or registry file for discovery (convention-only, no config).
 - Re-including `.specify` in discovery — the scripts hard-exclude it (see Discovery Rules), and that exclusion is intentional.
 - Modifying child repo contents during `--link` (only parent index changes).
 - Skipping `.gitignore` setup when local agent directories exist.

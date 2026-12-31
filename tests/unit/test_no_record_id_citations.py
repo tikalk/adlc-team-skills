@@ -25,6 +25,11 @@ Two namespaces may be named:
   baseline; when a workspace id changes, the golden set must follow it
   deliberately). This carve-out covers the eval fixtures only, never skill
   prose.
+* the **generated code-graph output** (``docs/adlc/memory/graph/**``). It
+  holds machine-generated AST graph reports (never hand-authored prose)
+  whose node labels mirror existing source identifiers. This carve-out
+  covers generated graph artifacts only; every hand-authored doc and skill
+  stays fully policed.
 
 Every other id is banned. The rule is mirrored in ``REVIEW.md``.
 """
@@ -153,6 +158,12 @@ def is_golden_eval(path):
     return rel.startswith("docs/adlc/memory/evals/")
 
 
+def is_generated_graph(path):
+    """Generated AST graph reports mirror source identifiers, not prose."""
+    rel = path.relative_to(ROOT).as_posix()
+    return rel.startswith("docs/adlc/memory/graph/")
+
+
 def test_no_workspace_record_citations():
     offenders = {}
     for cid, where in cited_ids().items():
@@ -162,6 +173,8 @@ def test_no_workspace_record_citations():
             if cid in GOVERNING_RECORDS and not is_prose(path):
                 continue
             if is_golden_eval(path):
+                continue
+            if is_generated_graph(path):
                 continue
             offenders.setdefault(cid, []).append(
                 f"{path.relative_to(ROOT)}:{lineno}"

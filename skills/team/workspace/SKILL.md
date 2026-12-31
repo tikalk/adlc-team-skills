@@ -14,9 +14,9 @@ A multi-repo workspace coordinator for shared team context. By default the
 parent repository holds the workspace's decision records (the workspace-centralized default): drafts
 in `.adlc/drafts/` (written by `product-specify`, `architect-specify`, and
 the other capture skills) and accepted records in `docs/adlc/memory/`
-(promoted by the clarify and implement skills, per the memory layout
+(promoted by the clarify skills (and `change-publish` for ChDRs), per the memory layout
 that splits machine state from published records). A child repo that
-commits its own decision-record store (`docs/adlc/memory/{adr,pdr,chdr}/`)
+commits its own decision-record store (`docs/adlc/memory/adr/`, `pdr/`, or `chdr/` — one or more)
 keeps its own records instead, and sessions inside that child use them
 (per-repo store opt-in). CDRs are promoted by `team-levelup` (see the table under
 Shared Team Context). Child implementation repositories are discovered at
@@ -366,7 +366,7 @@ Before performing any directory creation, discovery, or linking actions:
 | "I'll create `.adlc/` manually with mkdir" | Misses the full directory tree and `.gitignore` conventions | Run `--init` for complete initialization |
 | "I'll make this skill read `workspace.yml` for an explicit repo list" | Adds config overhead to discovery; auto-discovery is simpler and sufficient (`.adlc/workspace.yml` belongs to `adlc-cli workspace setup`, not to this skill) | Use depth-1 discovery; exclude via `.gitignore` if needed |
 | "I'll skip the `.gitignore` setup" | Risks committing local agent state (`.agents/`, `.opencode/`) | Let `--init` configure conventions |
-| "I'll create `.adlc/` in child repos too" | Diverges from single-source-of-truth model | Keep `.adlc/` in parent only; children reference parent. A child that needs its own records opts in deliberately (`architect-init` / `product-init` create its store), not through this skill |
+| "I'll create `.adlc/` in child repos too" | Diverges from single-source-of-truth model | Keep `.adlc/` in parent only; children reference parent. A child that needs its own records opts in deliberately (`architect-init` / `product-init` / `change-init` create its store), not through this skill |
 | "I'll skip the clean-tree check for `--link`" | Risks losing uncommitted parent changes | Require clean tree; tell user to commit or stash first |
 | "I'll use worktrees instead of submodules" | Worktrees are for feature isolation, not multi-repo coordination | Use submodules for tracked multi-repo linking |
 | "I'll use `--ignore-only` instead of submodules for everything" | Loses workspace coordination benefits | Use `--link` for tracked repos; `--ignore-only` only for independent projects |

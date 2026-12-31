@@ -106,7 +106,8 @@ def test_skill_names_the_script_it_runs(skill, owner):
 def test_factory_init_change_skip_counts_only_the_projects_own_index():
     text = (SKILLS / "factory/factory-init/SKILL.md").read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| change |"))
-    assert "`memory-root.sh`, run from the project folder, lists `<project folder>/docs/adlc/memory/chdr.md`" in row
+    assert "| change | under the project folder, `docs/adlc/memory/chdr/chdr.md`" in row
+    assert "Only those paths under that folder count" in text
     assert "without going above the git top folder" in text
 
 

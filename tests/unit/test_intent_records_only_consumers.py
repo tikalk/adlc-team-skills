@@ -186,6 +186,17 @@ def test_init_skip_decides_independently_of_record_state():
     ), "factory-init skip-when rows must not AND record state with PRD.md/AD.md"
 
 
+def test_init_change_skip_checks_the_index_change_publish_writes():
+    """adlc-workspace#527: the change skip row names the publisher's index path."""
+    publish = read(ROOT / "skills/change/change-publish/scripts/bash/setup-change-publish.sh")
+    index = re.search(r'^MEMORY_INDEX="\$\{MEMORY_ROOT\}/([^"]+)"', publish, re.M).group(1)
+    row = next(l for l in read(INIT).splitlines() if l.startswith("| change |"))
+    assert f"`{index}`" in row, f"factory-init must check {index}"
+    # Older docs/adlc and legacy .adlc index locations count too.
+    for older in ("docs/adlc/memory/chdr.md", ".adlc/memory/chdr.md", ".adlc/memory/chdr/chdr.md"):
+        assert f"`{older}`" in row, f"factory-init must still count {older}"
+
+
 # ── (c) AC6: staleness report names explicit implement calls ────────────────
 
 def test_staleness_report_names_explicit_implement_calls():

@@ -37,7 +37,7 @@ It operates as a **Kind-A DAG orchestrator** in alignment with the shared execut
 
 ## Decision-record store
 
-Before reading any decision record (ADR, PDR, ChDR), run `bash <skills dir>/factory-runbook/scripts/bash/memory-root.sh` (PowerShell: `<skills dir>/factory-runbook/scripts/powershell/memory-root.ps1`) from the working directory (`<skills dir>` is the folder that holds this skill's own folder). It is read-only and prints `memory_root=<dir>` and the path of each record family it finds; read records and their indexes from all of those paths (`docs/adlc/memory` lines come first and win over legacy `.adlc/memory` on a duplicate id). When it prints `0 records — no store found`, say so in one line and continue with an empty record set: never create a store to read it. This covers route classification, the change-layer skip check and the sweep inputs.
+Before reading any decision record (ADR, PDR, ChDR), run `bash <skills dir>/factory-runbook/scripts/bash/memory-root.sh` (PowerShell: `<skills dir>/factory-runbook/scripts/powershell/memory-root.ps1`) from the working directory (`<skills dir>` is the folder that holds this skill's own folder). It is read-only and prints `memory_root=<dir>` and the path of each record family it finds; read records and their indexes from all of those paths (`docs/adlc/memory` lines come first and win over legacy `.adlc/memory` on a duplicate id). When it prints `0 records — no store found`, say so in one line and continue with an empty record set: never create a store to read it. This covers route classification and the sweep inputs.
 
 ---
 
@@ -56,9 +56,9 @@ Before reading any decision record (ADR, PDR, ChDR), run `bash <skills dir>/fact
 |--|--|--|
 | product | `docs/adlc/product/PRD.md` exists | product-analyze |
 | architecture | `docs/adlc/architect/AD.md` exists | architect-analyze |
-| change | `memory-root.sh`, run from the project folder, lists `<project folder>/docs/adlc/memory/chdr.md` | (ChDRs feed the sweep directly) |
+| change | under the project folder, `docs/adlc/memory/chdr/chdr.md` (or an older index: `docs/adlc/memory/chdr.md`, `.adlc/memory/chdr.md`, `.adlc/memory/chdr/chdr.md`) exists | (ChDRs feed the sweep directly) |
 
-For the change row, the project folder is the nearest folder holding `.adlc/` without going above the git top folder, else the git top folder (`git rev-parse --show-toplevel`). Only that exact path counts: an index in a workspace above, or in a subfolder's own store, does not skip history mining.
+For the change row, the project folder is the nearest folder holding `.adlc/` without going above the git top folder, else the git top folder (`git rev-parse --show-toplevel`). Only those paths under that folder count: an index in a workspace above, or in a subfolder's own store, does not skip history mining.
 
 ---
 

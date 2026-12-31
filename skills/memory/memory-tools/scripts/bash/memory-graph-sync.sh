@@ -92,6 +92,7 @@ _mg_record_json() {
       return out "]"
     }
     function add_sym(s,    key) {
+      gsub(/\001/, "`", s)
       s = trim(s)
       if (s == "") return
       if (s in SYM_SEEN) return
@@ -225,13 +226,17 @@ mg_scan_records() {
   fi
 
   # Deterministic: sort records by id, wrap per Contract 1.
+  # Capture jq exit status explicitly so callers using `|| rc=$?` (which
+  # disables `set -e` inside this function) never see a silent exit 0.
+  local jq_rc=0
   LC_ALL=C jq -s -S \
     --arg okf "$_OKF_VERSION" \
     --arg repo "$repo_name" \
     '{okf_version: $okf, repo: $repo, records: (map(select(.id != null)) | sort_by(.id))}' \
-    < "$lines"
+    < "$lines" || jq_rc=$?
 
   rm -rf "$tmpdir"
+  return "$jq_rc"
 }
 
 # ---------------------------------------------------------------------------
@@ -261,38 +266,51 @@ mg_compile_overlay() {
   # nothing of the graph) and graph.json (passed as second file, never mutated).
   # Match priority per plan: paths glob vs source_file, then symbol vs label/id,
   # then symbol vs source_file. Node order = graph.json order.
+  # Pre-index label/id/source_file and attached ids for O(N + R*S + N*P) runtime (+ O(K log K) per-record unique sort).
   jq -s -S '
     def globre:
-      gsub("[\\[\\]{}()+^$|.\\\\]"; "\\\\$0")
+      gsub("(?<c>[\\[\\]{}()+^$|.\\\\])"; "\\" + .c)
       | gsub("\\*\\*"; "\u0001")
       | gsub("\\*"; "[^/]*")
       | gsub("\\x01"; ".*")
       | gsub("\\?"; "[^/]");
-    def pathmatch($p; $f):
-      if ($f // "") == "" then false
-      else ("^" + ($p | globre) + "$") as $re | ($f | test($re)) end;
+    # mg-jq-index-by:start
+    def index_by(f):
+      reduce .[] as $n ({};
+        ($n | f) as $k
+        | if ($k | type) == "string" and $k != "" then .[$k] += [$n.__i] else . end);
+    # mg-jq-index-by:end
     .[0] as $g
     | .[1] as $rj
     | ($g.nodes // []) as $nodes
+    | ($nodes | to_entries | map(.value + {__i: .key})) as $inodes
+    | ($inodes | index_by(.label)) as $by_label
+    | ($inodes | index_by(.id)) as $by_id
+    | ($inodes | index_by(.source_file)) as $by_sf
     | ($rj.records // []) as $recs
     | ($recs
        | map(. as $r
            | ($r.paths // []) as $pats
            | ($r.symbols // []) as $syms
-           | [$nodes[]
-              | . as $n
-              | select(
-                  any($pats[]; pathmatch(. ; $n.source_file))
-                  or any($syms[]; (. == $n.label) or (. == $n.id))
-                  or (.source_file as $sf | any($syms[]; . == $sf))
-                )
-              | .id] as $nids
+           | (
+               [($syms[] | select(type == "string") | (($by_label[.] // [])[], ($by_id[.] // [])[], ($by_sf[.] // [])[]))]
+               + (if ($pats | length) > 0
+                  then ($pats | map("^" + globre + "$")) as $res
+                       | [$inodes[]
+                          | . as $n
+                          | ($n.source_file // "") as $sf
+                          | select($sf != "" and any($res[]; . as $re | $sf | test($re)))
+                          | $n.__i]
+                  else [] end)
+             | unique
+             | map($nodes[.].id)
+             ) as $nids
            | $r + {node_ids: $nids}
          )) as $recs_out
-    | [$recs_out[] | .node_ids[]] as $all_attached
+    | (reduce ($recs_out[] | .node_ids[]) as $id ({}; .[$id] = true)) as $attached
     | ([$nodes[]
         | . as $n
-        | select($all_attached | index($n.id))
+        | select($attached[$n.id])
         | {cid: $n.community, label: ($n.community_name // ""), nid: $n.id}]
        | sort_by(.cid)
        | group_by(.cid)

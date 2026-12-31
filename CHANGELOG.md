@@ -71,9 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The workspace skill's overview matches the memory layout** (docs only). `skills/team/workspace/SKILL.md`
   said accepted decisions live under the parent's `.adlc/` and that workspaces have "no
-  `workspace.yml`". Accepted records live under `docs/adlc/memory/` (ADR-401), a child repo may keep
-  its own decision-record store (ADR-514), and `.adlc/workspace.yml` is the `adlc-cli workspace setup`
-  profile (ADR-386), which the skill's own `.gitignore` allowlist already keeps tracked. The overview,
+  `workspace.yml`". Accepted records live under `docs/adlc/memory/`, a child repo may keep
+  its own decision-record store, and `.adlc/workspace.yml` is the `adlc-cli workspace setup`
+  profile, which the skill's own `.gitignore` allowlist already keeps tracked. The overview,
   the Discovery Rules row, the Shared Team Context intro, one Common Rationalizations row and two Red
   Flags now say so; the skill's behavior and scripts are unchanged (it still reads no config file).
 

@@ -50,7 +50,7 @@ It operates as a **Kind-A DAG orchestrator** in alignment with the shared execut
 |--|--|--|
 | product | `docs/adlc/product/PRD.md` exists | product-analyze |
 | architecture | `docs/adlc/architect/AD.md` exists | architect-analyze |
-| change | `docs/adlc/memory/chdr.md` exists | (ChDRs feed the sweep directly) |
+| change | `docs/adlc/memory/chdr/chdr.md` (or an older index: `docs/adlc/memory/chdr.md`, `.adlc/memory/chdr.md`, `.adlc/memory/chdr/chdr.md`) exists | (ChDRs feed the sweep directly) |
 
 ---
 

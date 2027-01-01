@@ -10,8 +10,86 @@
 . (Join-Path $PSScriptRoot 'memory-core.ps1')
 
 function Show-MgwsUsage {
-    [Console]::Error.WriteLine('usage: memory-workspace-index.ps1 --workspace <dir>')
+    [Console]::Error.WriteLine('usage: memory-workspace-index.ps1 --workspace <dir> [--include-root]')
     exit 2
+}
+
+function Resolve-MgwsRealPath {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    } catch {
+        return $null
+    }
+    $rp = Get-Command realpath -ErrorAction SilentlyContinue
+    if ($rp) {
+        $out = & $rp.Source $item.FullName 2>$null
+        if ($LASTEXITCODE -eq 0 -and $out) {
+            return ($out | Select-Object -First 1).TrimEnd("`r", "`n")
+        }
+        return $null
+    }
+    # Fallback when `realpath` is unavailable (e.g. default Windows pwsh):
+    # walk every segment from root downward so intermediate symlinks/junctions
+    # are resolved as well as the final segment. Fail closed on error or loop.
+    $maxHops = 32
+    $hops = 0
+    try {
+        $current = [System.IO.Path]::GetFullPath($item.FullName)
+    } catch {
+        return $null
+    }
+    while ($true) {
+        try {
+            $root = [System.IO.Path]::GetPathRoot($current)
+            if (-not $root) { return $null }
+            $rest = $current.Substring($root.Length)
+            $parts = @($rest.Split([char[]]@('/', '\'), [System.StringSplitOptions]::RemoveEmptyEntries))
+            $built = $root
+            $restarted = $false
+            for ($idx = 0; $idx -lt $parts.Count; $idx++) {
+                $built = Join-Path $built $parts[$idx]
+                $seg = Get-Item -LiteralPath $built -Force -ErrorAction Stop
+                $target = $seg.ResolveLinkTarget($true)
+                if ($target) {
+                    $hops++
+                    if ($hops -gt $maxHops) { return $null }
+                    $resolvedSeg = $target.FullName
+                    if ($idx + 1 -lt $parts.Count) {
+                        $remaining = ($parts[($idx + 1)..($parts.Count - 1)] -join [System.IO.Path]::DirectorySeparatorChar)
+                        $current = [System.IO.Path]::GetFullPath((Join-Path $resolvedSeg $remaining))
+                    } else {
+                        $current = [System.IO.Path]::GetFullPath($resolvedSeg)
+                    }
+                    $restarted = $true
+                    break
+                }
+            }
+            if (-not $restarted) {
+                return $current
+            }
+        } catch {
+            return $null
+        }
+    }
+}
+
+function Test-MgwsSafeSubpath {
+    param([string]$Ws, [string]$Rel)
+    if (-not $Rel) { return $false }
+    if ($Rel.StartsWith('/') -or $Rel.StartsWith('\') -or $Rel -match '^[A-Za-z]:') { return $false }
+    $norm = '/' + $Rel.Replace('\', '/') + '/'
+    if ($norm -like '*/../*') { return $false }
+    $candidate = Join-Path $Ws $Rel
+    if (Test-Path -LiteralPath $candidate) {
+        $resolved = Resolve-MgwsRealPath -Path $candidate
+        if (-not $resolved) { return $false }
+        $wsPrefix = $Ws.TrimEnd('/', '\') + [System.IO.Path]::DirectorySeparatorChar
+        $cmp = if ($IsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+        if (-not $resolved.StartsWith($wsPrefix, $cmp)) { return $false }
+    }
+    return $true
 }
 
 function Get-MgwsRepos {
@@ -20,9 +98,34 @@ function Get-MgwsRepos {
     if (Test-Path -LiteralPath (Join-Path $Ws '.gitmodules')) {
         $git = Get-Command git -ErrorAction SilentlyContinue
         if ($git) {
-            $out = & git -C $Ws config --file .gitmodules --get-regexp '\.path$' 2>$null
-            foreach ($line in $out) {
-                if ($line -match '=') { $names.Add(($line -split '=', 2)[1].Trim()) }
+            $psi = [System.Diagnostics.ProcessStartInfo]::new()
+            $psi.FileName = $git.Source
+            foreach ($a in @('-C', $Ws, 'config', '--file', '.gitmodules', '-z', '--get-regexp', '^submodule\..*\.path$')) {
+                $psi.ArgumentList.Add($a)
+            }
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.UseShellExecute = $false
+            $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $errTask = $proc.StandardError.ReadToEndAsync()
+            $rawOut = $proc.StandardOutput.ReadToEnd()
+            $null = $errTask.GetAwaiter().GetResult()
+            $proc.WaitForExit()
+            if ($proc.ExitCode -eq 0 -and $rawOut) {
+                foreach ($rec in $rawOut.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) {
+                    $nl = $rec.IndexOf("`n")
+                    if ($nl -lt 0) { continue }  # valueless boolean key (no value line)
+                    $key = $rec.Substring(0, $nl)
+                    $val = $rec.Substring($nl + 1)
+                    if ($key -notmatch '^submodule\..*\.path$') { continue }
+                    if (-not $val) { continue }
+                    if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $val)) {
+                        [Console]::Error.WriteLine("warning: skipping unsafe .gitmodules path '$val' (escapes workspace)")
+                        continue
+                    }
+                    $names.Add($val)
+                }
             }
         }
     }
@@ -35,19 +138,50 @@ function Get-MgwsRepos {
             }
         }
     }
-    return ($names | Sort-Object -Unique)
+    $unique = [System.Collections.Generic.HashSet[string]]::new($names, [System.StringComparer]::Ordinal)
+    $sorted = [System.Collections.Generic.List[string]]::new($unique)
+    $sorted.Sort([System.StringComparer]::Ordinal)
+    return $sorted
 }
 
 function ConvertTo-MgwsGraph {
-    param([string]$Ws, [string[]]$RepoNames)
+    param([string]$Ws, [string[]]$RepoNames, [switch]$IncludeRoot)
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    $seenNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($name in $RepoNames) {
+        if (-not $name) { continue }
+        if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $name)) {
+            [Console]::Error.WriteLine("warning: skipping unsafe repo path '$name' (escapes workspace)")
+            continue
+        }
+        $dir = Join-Path $Ws $name
+        $f = Join-Path $dir 'docs/adlc/memory/graph/memory-graph.json'
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        if ($seenNames.Add($name)) {
+            $candidates.Add([PSCustomObject]@{ repo = $name; dir = $dir; mgPath = $f })
+        }
+    }
+    if ($IncludeRoot) {
+        $rootMg = Join-Path $Ws 'docs/adlc/memory/graph/memory-graph.json'
+        if (Test-Path -LiteralPath $rootMg -PathType Leaf) {
+            $trimmed = $Ws.TrimEnd('/', '\')
+            $rootName = if ($trimmed) { Split-Path -Leaf $trimmed } else { 'root' }
+            if (-not $rootName) { $rootName = 'root' }
+            if ($seenNames.Contains($rootName)) {
+                [Console]::Error.WriteLine("note: skipping --include-root because child repo '$rootName' already exists")
+            } else {
+                $null = $seenNames.Add($rootName)
+                $candidates.Add([PSCustomObject]@{ repo = $rootName; dir = $Ws; mgPath = $rootMg })
+            }
+        }
+    }
+    $candidates.Sort([System.Comparison[object]]{ param($a, $b) [System.StringComparer]::Ordinal.Compare($a.repo, $b.repo) })
     $entries = [System.Collections.Generic.List[object]]::new()
     $idx = 0
-    foreach ($name in $RepoNames) {
-        $f = Join-Path $Ws "$name/docs/adlc/memory/graph/memory-graph.json"
-        if (-not (Test-Path -LiteralPath $f)) { continue }
-        $mg = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+    foreach ($c in $candidates) {
+        $mg = Get-Content -LiteralPath $c.mgPath -Raw | ConvertFrom-Json
         $sfMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
-        $gf = Join-Path $Ws "$name/docs/adlc/memory/graph/graph.json"
+        $gf = Join-Path $c.dir 'docs/adlc/memory/graph/graph.json'
         if (Test-Path -LiteralPath $gf -PathType Leaf) {
             try {
                 $gObj = Get-Content -LiteralPath $gf -Raw | ConvertFrom-Json -ErrorAction Stop
@@ -58,7 +192,7 @@ function ConvertTo-MgwsGraph {
                 }
             } catch { }
         }
-        $entries.Add([PSCustomObject]@{ repo = $name; idx = $idx; mg = $mg; sf = $sfMap })
+        $entries.Add([PSCustomObject]@{ repo = $c.repo; idx = $idx; mg = $mg; sf = $sfMap })
         $idx++
     }
     if ($entries.Count -eq 0) {
@@ -227,11 +361,11 @@ function ConvertTo-MgwsMarkdown {
 }
 
 function Invoke-MgwsBuild {
-    param([string]$Ws, [string[]]$RepoNames)
+    param([string]$Ws, [string[]]$RepoNames, [switch]$IncludeRoot)
     $outJson = Join-Path $Ws '.adlc/workspace-graph.json'
     $outMd = Join-Path $Ws 'docs/adlc/memory/workspace-index.md'
 
-    $g = ConvertTo-MgwsGraph -Ws $Ws -RepoNames $RepoNames
+    $g = ConvertTo-MgwsGraph -Ws $Ws -RepoNames $RepoNames -IncludeRoot:$IncludeRoot
 
     # Byte-deterministic JSON: sorted keys, no timestamps.
     function Sort-Value([object]$v) {
@@ -261,21 +395,30 @@ function Invoke-MgwsBuild {
 }
 
 $wsArg = ''
+$includeRoot = $false
 $i = 0
 while ($i -lt $args.Count) {
     switch ($args[$i]) {
         '--workspace' {
-            if ($i + 1 -lt $args.Count) { $wsArg = $args[$i + 1] }
+            if ($i + 1 -ge $args.Count) { Show-MgwsUsage }
+            $wsArg = $args[$i + 1]
             $i += 2
+        }
+        { $_ -in @('--include-root', '-IncludeRoot') } {
+            $includeRoot = $true
+            $i += 1
         }
         default { Show-MgwsUsage }
     }
 }
 if (-not $wsArg) { Show-MgwsUsage }
-$ws = (Resolve-Path -LiteralPath $wsArg -ErrorAction SilentlyContinue).Path
+$ws = $null
+if (Test-Path -LiteralPath $wsArg -PathType Container) {
+    $ws = Resolve-MgwsRealPath -Path $wsArg
+}
 if (-not $ws) {
     [Console]::Error.WriteLine("error: --workspace dir not found: $wsArg")
     exit 2
 }
 $repos = @(Get-MgwsRepos -Ws $ws)
-Invoke-MgwsBuild -Ws $ws -RepoNames $repos
+Invoke-MgwsBuild -Ws $ws -RepoNames $repos -IncludeRoot:$includeRoot

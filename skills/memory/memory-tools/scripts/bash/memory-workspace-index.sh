@@ -6,7 +6,7 @@
 # Pure Bash + POSIX awk + jq; zero Python; drift alerts advisory (exit 0).
 #
 # CLI:
-#   memory-workspace-index.sh --workspace <dir>
+#   memory-workspace-index.sh --workspace <dir> [--include-root]
 set -euo pipefail
 
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,31 +14,76 @@ _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$_SCRIPT_DIR/memory-core.sh"
 
 usage() {
-  echo "usage: memory-workspace-index.sh --workspace <dir>" >&2
+  echo "usage: memory-workspace-index.sh --workspace <dir> [--include-root]" >&2
   exit 2
 }
 
+# Validate a repo path stays strictly relative and inside resolved workspace root.
+_mgws_is_safe_subpath() {
+  local ws="$1" rel="$2"
+  case "$rel" in
+    ""|/*|\\*|[A-Za-z]:*) return 1 ;;
+  esac
+  local norm="/${rel//\\//}/"
+  case "$norm" in
+    */../*) return 1 ;;
+  esac
+  if [ -e "$ws/$rel" ]; then
+    local resolved
+    resolved="$(mc_abs_dir "$ws/$rel" || true)"
+    if [ -z "$resolved" ]; then
+      return 1
+    fi
+    local ws_prefix="${ws%/}/"
+    case "$resolved" in
+      "$ws_prefix"*) ;;
+      *) return 1 ;;
+    esac
+  fi
+  return 0
+}
+
 # Repo discovery: submodules (.gitmodules paths) or first-level child dirs
-# with a .git entry or a docs/memory/graph dir. Output: sorted one per line.
+# with a .git entry or a docs/memory/graph dir. Output: NUL-delimited sorted unique paths.
 _mgws_discover_repos() {
   local ws="$1"
-  local repos=""
+  local -a found=()
+  local used_gitmodules=0
   if command -v git >/dev/null 2>&1 && [ -f "$ws/.gitmodules" ]; then
-    repos="$(git -C "$ws" config --file .gitmodules --get-regexp '\.path$' 2>/dev/null \
-      | sed 's/^submodule\.[^.]*\.path=//' || true)"
+    local entry key val
+    while IFS= read -r -d '' entry; do
+      case "$entry" in
+        *$'\n'*) ;;
+        *) continue ;;  # valueless boolean key (no value line)
+      esac
+      key="${entry%%$'\n'*}"
+      val="${entry#*$'\n'}"
+      case "$key" in
+        submodule.*.path) ;;
+        *) continue ;;
+      esac
+      [ -n "$val" ] || continue
+      if ! _mgws_is_safe_subpath "$ws" "$val"; then
+        echo "warning: skipping unsafe .gitmodules path '$val' (escapes workspace)" >&2
+        continue
+      fi
+      found+=("$val")
+      used_gitmodules=1
+    done < <(git -C "$ws" config --file .gitmodules -z --get-regexp '^submodule\..*\.path$' 2>/dev/null || true)
   fi
-  if [ -z "$(printf '%s' "$repos" | tr -d '[:space:]')" ]; then
-    repos=""
+  if [ "$used_gitmodules" -eq 0 ]; then
     local d
     for d in "$ws"/*/; do
       d="${d%/}"
       [ -d "$d" ] || continue
       if [ -e "$d/.git" ] || [ -d "$d/docs/adlc/memory/graph" ]; then
-        repos="${repos}$(basename -- "$d")"$'\n'
+        found+=("$(basename -- "$d")")
       fi
     done
   fi
-  printf '%s' "$repos" | LC_ALL=C sort | sed '/^$/d'
+  if [ "${#found[@]}" -gt 0 ]; then
+    printf '%s\0' "${found[@]}" | LC_ALL=C sort -z -u
+  fi
 }
 
 # Main build: merges graphs, applies overlay, writes both outputs.
@@ -46,40 +91,94 @@ _mgws_discover_repos() {
 # node ids prefixed "<repo>__"; jq -S sorted keys; no timestamps.
 _mgws_build() {
   local ws="$1"
-  shift
-  local repos=("$@")
+  local include_root="$2"
+  shift 2
   local out_json="$ws/.adlc/workspace-graph.json"
   local out_md="$ws/docs/adlc/memory/workspace-index.md"
 
   local tmpd
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mgws.XXXXXX")"
 
-  # Load per-repo graphs (only repos that have a memory-graph.json).
+  # Collect repo names that have a memory-graph.json, optionally including the
+  # workspace root itself keyed by basename(ws).
+  local -a names=()
+  local root_name="" root_included=0 name dir f existing
+  for name in "$@"; do
+    [ -n "$name" ] || continue
+    if ! _mgws_is_safe_subpath "$ws" "$name"; then
+      echo "warning: skipping unsafe repo path '$name' (escapes workspace)" >&2
+      continue
+    fi
+    dir="$ws/$name"
+    f="$dir/docs/adlc/memory/graph/memory-graph.json"
+    [ -f "$f" ] || continue
+    names+=("$name")
+  done
+  if [ "$include_root" -eq 1 ]; then
+    f="$ws/docs/adlc/memory/graph/memory-graph.json"
+    if [ -f "$f" ]; then
+      root_name="$(basename -- "$ws")"
+      if [ -z "$root_name" ] || [ "$root_name" = "/" ]; then
+        root_name="root"
+      fi
+      local collides=0
+      if [ "${#names[@]}" -gt 0 ]; then
+        for existing in "${names[@]}"; do
+          if [ "$existing" = "$root_name" ]; then
+            collides=1
+            break
+          fi
+        done
+      fi
+      if [ "$collides" -eq 1 ]; then
+        echo "note: skipping --include-root because child repo '$root_name' already exists" >&2
+      else
+        names+=("$root_name")
+        root_included=1
+      fi
+    fi
+  fi
+
+  local -a sorted_names=()
+  if [ "${#names[@]}" -gt 0 ]; then
+    local sname
+    while IFS= read -r -d '' sname; do
+      [ -n "$sname" ] && sorted_names+=("$sname")
+    done < <(printf '%s\0' "${names[@]}" | LC_ALL=C sort -z -u)
+  fi
+
+  # Load per-repo graphs (only entries that have a memory-graph.json).
   # Read sibling graph.json (when present) into a temp file via jq -sc and
   # pass with --slurpfile to avoid ARG_MAX limits and handle empty, multi-doc,
   # or non-object node entries identically to PowerShell.
   : > "$tmpd/stream.ndjson"
-  local i=0 name f gf nrepos=0
-  for name in "${repos[@]}"; do
-    f="$ws/$name/docs/adlc/memory/graph/memory-graph.json"
-    [ -f "$f" ] || continue
-    gf="$ws/$name/docs/adlc/memory/graph/graph.json"
-    if [ -f "$gf" ]; then
-      if ! jq -sc '
-        if length == 1 and (.[0] | type == "object") and ((.[0].nodes // []) | type == "array")
-        then reduce (.[0].nodes[] | select((type == "object") and (.id | type == "string") and (.source_file | type == "string") and (.source_file != ""))) as $n ({}; .[$n.id] = $n.source_file)
-        else {} end
-      ' "$gf" > "$tmpd/sf.json" 2>/dev/null; then
+  local i=0 gf nrepos=0
+  if [ "${#sorted_names[@]}" -gt 0 ]; then
+    for name in "${sorted_names[@]}"; do
+      if [ "$root_included" -eq 1 ] && [ "$name" = "$root_name" ]; then
+        dir="$ws"
+      else
+        dir="$ws/$name"
+      fi
+      f="$dir/docs/adlc/memory/graph/memory-graph.json"
+      gf="$dir/docs/adlc/memory/graph/graph.json"
+      if [ -f "$gf" ]; then
+        if ! jq -sc '
+          if length == 1 and (.[0] | type == "object") and ((.[0].nodes // []) | type == "array")
+          then reduce (.[0].nodes[] | select((type == "object") and (.id | type == "string") and (.source_file | type == "string") and (.source_file != ""))) as $n ({}; .[$n.id] = $n.source_file)
+          else {} end
+        ' "$gf" > "$tmpd/sf.json" 2>/dev/null; then
+          jq -n '{}' > "$tmpd/sf.json"
+        fi
+      else
         jq -n '{}' > "$tmpd/sf.json"
       fi
-    else
-      jq -n '{}' > "$tmpd/sf.json"
-    fi
-    jq -c --arg repo "$name" --argjson idx "$i" --slurpfile sf "$tmpd/sf.json" \
-      '{repo: $repo, idx: $idx, mg: ., source_files: ($sf[0] // {})}' "$f" >> "$tmpd/stream.ndjson"
-    i=$((i + 1))
-    nrepos=$((nrepos + 1))
-  done
+      jq -c --arg repo "$name" --argjson idx "$i" --slurpfile sf "$tmpd/sf.json" \
+        '{repo: $repo, idx: $idx, mg: ., source_files: ($sf[0] // {})}' "$f" >> "$tmpd/stream.ndjson"
+      i=$((i + 1))
+      nrepos=$((nrepos + 1))
+    done
+  fi
 
   if [ "$nrepos" -eq 0 ]; then
     echo "error: no repo graphs found under $ws (expected <repo>/docs/adlc/memory/graph/memory-graph.json)" >&2
@@ -177,7 +276,7 @@ _mgws_build() {
         "## Cross-Repo Findings",
         "\n### Decision Bridges",
         (if ($bridges | length) == 0
-         then "_None._"
+         then "\n_None._"
          else ("\n| Record | Repos |\n|---|---|\n"
                + ([$bridges[]
                  | . as $b
@@ -188,7 +287,7 @@ _mgws_build() {
         "\n_Seam detection runs on the merged workspace graph; node-level cross-repo\nlinks live in `.adlc/workspace-graph.json` (community/`local_community` mapping)._",
         "\n### Drift Alerts",
         (if ($drift | length) == 0
-         then "_None._"
+         then "\n_None._"
          else ("\n| Repo | Record | Missing symbol |\n|---|---|---|\n"
                + ([$drift[]
                  | . as $d
@@ -207,10 +306,11 @@ _mgws_build() {
 }
 
 main() {
-  local ws=""
+  local ws="" include_root=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --workspace) ws="${2:-}"; shift 2 ;;
+      --workspace) [ $# -ge 2 ] || usage; ws="$2"; shift 2 ;;
+      --include-root) include_root=1; shift ;;
       *) usage ;;
     esac
   done
@@ -218,8 +318,16 @@ main() {
   local ws_dir
   ws_dir="$(mc_abs_dir "$ws")"
   [ -n "$ws_dir" ] || { echo "error: --workspace dir not found: $ws" >&2; exit 2; }
-  # shellcheck disable=SC2046
-  _mgws_build "$ws_dir" $(_mgws_discover_repos "$ws_dir")
+  local -a repos=()
+  local repo_item
+  while IFS= read -r -d '' repo_item; do
+    [ -n "$repo_item" ] && repos+=("$repo_item")
+  done < <(_mgws_discover_repos "$ws_dir")
+  if [ "${#repos[@]}" -gt 0 ]; then
+    _mgws_build "$ws_dir" "$include_root" "${repos[@]}"
+  else
+    _mgws_build "$ws_dir" "$include_root"
+  fi
 }
 
 main "$@"

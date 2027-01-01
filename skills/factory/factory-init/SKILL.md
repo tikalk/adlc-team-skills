@@ -35,6 +35,12 @@ It operates as a **Kind-A DAG orchestrator** in alignment with the shared execut
 
 ---
 
+## Decision-record store
+
+Before reading any decision record (ADR, PDR, ChDR), run `bash <skills dir>/factory-runbook/scripts/bash/memory-root.sh` (PowerShell: `<skills dir>/factory-runbook/scripts/powershell/memory-root.ps1`) from the working directory (`<skills dir>` is the folder that holds this skill's own folder). It is read-only and prints `memory_root=<dir>` and the path of each record family it finds; read records and their indexes from all of those paths (`docs/adlc/memory` lines come first and win over legacy `.adlc/memory` on a duplicate id). When it prints `0 records — no store found`, say so in one line and continue with an empty record set: never create a store to read it. This covers route classification and the sweep inputs.
+
+---
+
 ## Route Classification
 
 | Condition | Route |
@@ -50,7 +56,9 @@ It operates as a **Kind-A DAG orchestrator** in alignment with the shared execut
 |--|--|--|
 | product | `docs/adlc/product/PRD.md` exists | product-analyze |
 | architecture | `docs/adlc/architect/AD.md` exists | architect-analyze |
-| change | `docs/adlc/memory/chdr/chdr.md` (or an older index: `docs/adlc/memory/chdr.md`, `.adlc/memory/chdr.md`, `.adlc/memory/chdr/chdr.md`) exists | (ChDRs feed the sweep directly) |
+| change | under the project folder, `docs/adlc/memory/chdr/chdr.md` (or an older index: `docs/adlc/memory/chdr.md`, `.adlc/memory/chdr.md`, `.adlc/memory/chdr/chdr.md`) exists | (ChDRs feed the sweep directly) |
+
+For the change row, the project folder is the nearest folder holding `.adlc/` without going above the git top folder, else the git top folder (`git rev-parse --show-toplevel`). Only those paths under that folder count: an index in a workspace above, or in a subfolder's own store, does not skip history mining.
 
 ---
 
@@ -97,7 +105,7 @@ The sweep is executed by this orchestrator (step `skill: factory-init`, prompt =
 | Source | Yields |
 |--|
 | `product-init` + `architect-init` setup scripts (re-run; idempotent JSON scanners) | sub-systems, feature-areas, tech stack |
-| `docs/adlc/memory/{pdr,adr,chdr}/` (legacy `.adlc/memory/` fallback, + indexes) | accepted decisions per layer |
+| the `pdr`, `adr` and `chdr` paths `memory-root.sh` reports (+ indexes; see *Decision-record store*) | accepted decisions per layer |
 | `docs/adlc/product/PRD.md`, `docs/adlc/architect/AD.md` | compiled artifacts (derived renderings — a stale rendering is refreshed by its explicit implement call, `product-implement` / `architect-implement`, never by record promotion) |
 | `.adlc/coverage/coverage.md` (if exists) | previous matrix → drift diff |
 

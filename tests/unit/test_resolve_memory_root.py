@@ -39,6 +39,9 @@ SETUP_CHANGE_SPECIFY = ROOT / "skills/change/change-specify/scripts/bash/setup-c
 SETUP_CHANGE_CLARIFY = ROOT / "skills/change/change-clarify/scripts/bash/setup-change-clarify.sh"
 SETUP_CHANGE_INIT = ROOT / "skills/change/change-init/scripts/bash/setup-change-init.sh"
 SETUP_CHANGE_PUBLISH = ROOT / "skills/change/change-publish/scripts/bash/setup-change-publish.sh"
+RUNBOOK_MEMORY_ROOT = ROOT / "skills/factory/factory-runbook/scripts/bash/memory-root.sh"
+REPAIR_MEMORY_ROOT = ROOT / "skills/team/team-repair/scripts/bash/memory-root.sh"
+DISCOVER_MEMORY_ROOT = ROOT / "skills/team/team-discover/scripts/bash/memory-root.sh"
 
 RESOLVE_FUNCS = ("_memory_root_has_marker", "_workspace_root_above", "resolve_memory_root")
 
@@ -80,7 +83,8 @@ def _harness(tmp_path: Path, tag: str, source: Path, *funcs: str) -> str:
 
 
 # Every copy of the resolution algorithm: the three family libs plus the
-# vendored copies in the change sibling setup scripts.
+# vendored copies in the change sibling setup scripts and the read-only
+# memory-root scripts.
 COPIES = [
     ("architect", SETUP_ARCH),
     ("product", PDR_LIB),
@@ -88,6 +92,9 @@ COPIES = [
     ("change-specify", SETUP_CHANGE_SPECIFY),
     ("change-init", SETUP_CHANGE_INIT),
     ("change-publish", SETUP_CHANGE_PUBLISH),
+    ("runbook-read", RUNBOOK_MEMORY_ROOT),
+    ("team-repair-read", REPAIR_MEMORY_ROOT),
+    ("team-discover-read", DISCOVER_MEMORY_ROOT),
 ]
 COPY_IDS = [c[0] for c in COPIES]
 

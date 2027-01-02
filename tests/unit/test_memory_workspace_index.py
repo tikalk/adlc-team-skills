@@ -639,7 +639,7 @@ def test_workspace_index_escapes_markdown_table_cells_parity(tmp_path):
     rec_pipe = {
         "id": "ADR|1", "family": "adr|x", "sub_system": "s",
         "status": "accepted", "repos": [pipe_repo, nl_repo], "paths": [],
-        "symbols": ["sym|bad\nline"],
+        "symbols": ["sym|bad\nline", "crlf\r\nend", "cr\rend"],
     }
     _repo_graph(ws, pipe_repo, [rec_pipe], [
         {"id": "p_n1", "label": "P1", "community": 0, "source_file": "src/p.py"},
@@ -661,11 +661,15 @@ def test_workspace_index_escapes_markdown_table_cells_parity(tmp_path):
     md_sh = (ws / "docs/adlc/memory/workspace-index.md").read_bytes()
     md_text = md_sh.decode()
     assert "\\\\|" not in md_text
+    assert "\r" not in md_text
     assert "| pipe\\|repo | 1 | 1 |" in md_text
     assert "| nl repo | 1 | 1 |" in md_text
     assert "| ADR\\|1 | adr\\|x | nl repo, pipe\\|repo |" in md_text
     assert "| ADR\\|1 | nl repo, pipe\\|repo |" in md_text
     assert "| pipe\\|repo | ADR\\|1 | sym\\|bad line |" in md_text
+    assert "| pipe\\|repo | ADR\\|1 | crlf end |" in md_text
+    assert "| pipe\\|repo | ADR\\|1 | cr end |" in md_text
+    assert "crlf  end" not in md_text
 
     (ws / ".adlc/workspace-graph.json").unlink()
     (ws / "docs/adlc/memory/workspace-index.md").unlink()
@@ -723,3 +727,89 @@ def test_workspace_index_rejects_regular_file_and_dangling_symlink(tmp_path, mod
         ) in r.stderr
     wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
     assert [x["repo"] for x in wg["repos"]] == ["repoA"]
+
+
+@pytest.mark.parametrize("mode", ["sh", "ps1", "ps1-no-realpath"])
+def test_workspace_index_rejects_trailing_slash_file_and_dangling_symlink(tmp_path, mode):
+    if mode.startswith("ps1") and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    (ws / "dir-file").write_text("plain file")
+    (ws / "dangling-in").symlink_to(ws / "does-not-exist")
+    (ws / ".gitmodules").write_text(
+        '[submodule "file"]\n\tpath = dir-file/\n'
+        '[submodule "din"]\n\tpath = dangling-in/\n'
+        '[submodule "ok"]\n\tpath = repoA\n'
+    )
+    if mode == "sh":
+        cmd = ["bash", str(SCRIPT), "--workspace", str(ws)]
+    elif mode == "ps1":
+        cmd = ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)]
+    else:
+        cmd = _ps1_no_realpath_cmd(ws)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    for bad in ("dir-file/", "dangling-in/"):
+        assert (
+            f"warning: skipping unsafe .gitmodules path '{bad}' "
+            "(invalid, not a directory, or escapes workspace)"
+        ) in r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["repoA"]
+
+
+@pytest.mark.parametrize("mode", ["sh", "ps1", "ps1-no-realpath"])
+def test_workspace_index_only_dangling_trailing_slash_falls_back(tmp_path, mode):
+    if mode.startswith("ps1") and shutil.which("pwsh") is None:
+        pytest.skip("pwsh not installed")
+    ws = _fixture_workspace(tmp_path, with_drift=False)
+    (ws / "dangling-in").symlink_to(ws / "does-not-exist")
+    (ws / ".gitmodules").write_text('[submodule "din"]\n\tpath = dangling-in/\n')
+    if mode == "sh":
+        cmd = ["bash", str(SCRIPT), "--workspace", str(ws)]
+    elif mode == "ps1":
+        cmd = ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)]
+    else:
+        cmd = _ps1_no_realpath_cmd(ws)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert (
+        "warning: skipping unsafe .gitmodules path 'dangling-in/' "
+        "(invalid, not a directory, or escapes workspace)"
+    ) in r.stderr
+    wg = json.loads((ws / ".adlc/workspace-graph.json").read_text())
+    assert [x["repo"] for x in wg["repos"]] == ["repoA", "repoB"]
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh not installed")
+def test_workspace_index_case_sensitive_repo_counts_parity(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".gitmodules").write_text("")
+    _repo_graph(ws, "Alpha", [], [
+        {"id": "A_n1", "label": "A1", "community": 0, "source_file": "src/a1.py"},
+        {"id": "A_n2", "label": "A2", "community": 0, "source_file": "src/a2.py"},
+    ])
+    _repo_graph(ws, "alpha", [], [
+        {"id": "a_n1", "label": "a1", "community": 0, "source_file": "src/a.py"},
+    ])
+    r_sh = subprocess.run(
+        ["bash", str(SCRIPT), "--workspace", str(ws)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r_sh.returncode == 0, r_sh.stderr
+    wg_sh = (ws / ".adlc/workspace-graph.json").read_bytes()
+    md_sh = (ws / "docs/adlc/memory/workspace-index.md").read_bytes()
+    md_text = md_sh.decode()
+    assert "| Alpha | 1 | 2 |" in md_text
+    assert "| alpha | 1 | 1 |" in md_text
+
+    (ws / ".adlc/workspace-graph.json").unlink()
+    (ws / "docs/adlc/memory/workspace-index.md").unlink()
+    r_ps = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(SCRIPT_PS1), "--workspace", str(ws)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r_ps.returncode == 0, r_ps.stderr
+    assert (ws / ".adlc/workspace-graph.json").read_bytes() == wg_sh
+    assert (ws / "docs/adlc/memory/workspace-index.md").read_bytes() == md_sh

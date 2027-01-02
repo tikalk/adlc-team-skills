@@ -353,8 +353,8 @@ function ConvertTo-MgwsMarkdown {
     $null = $sb.Append("## Repo Catalog`n`n")
     $null = $sb.Append("| Repo | Communities | Nodes |`n|---|---|---|`n")
     foreach ($r in $G.repos) {
-        $nc = @($G.communities | Where-Object { $_.repo -eq $r.repo }).Count
-        $nn = @($G.nodes | Where-Object { $_.repo -eq $r.repo }).Count
+        $nc = @($G.communities | Where-Object { $_.repo -ceq $r.repo }).Count
+        $nn = @($G.nodes | Where-Object { $_.repo -ceq $r.repo }).Count
         $null = $sb.Append("| $(ConvertTo-MgwsMdCell $r.repo) | $nc | $nn |`n")
     }
     $null = $sb.Append("`n## Decision-to-Repo Routing Matrix`n`n")

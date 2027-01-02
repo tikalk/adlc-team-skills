@@ -30,12 +30,19 @@ _mgws_is_safe_subpath() {
   case "$norm" in
     */../*) return 1 ;;
   esac
-  if [ -e "$ws/$rel" ] || [ -L "$ws/$rel" ]; then
-    if [ ! -d "$ws/$rel" ]; then
+  local stripped="$rel"
+  while [ "${stripped%/}" != "$stripped" ]; do
+    stripped="${stripped%/}"
+  done
+  case "$stripped" in
+    ""|".") return 1 ;;
+  esac
+  if [ -e "$ws/$stripped" ] || [ -L "$ws/$stripped" ]; then
+    if [ ! -d "$ws/$stripped" ]; then
       return 1
     fi
     local resolved
-    resolved="$(mc_abs_dir "$ws/$rel" || true)"
+    resolved="$(mc_abs_dir "$ws/$stripped" || true)"
     if [ -z "$resolved" ]; then
       return 1
     fi
@@ -95,7 +102,7 @@ _MGWS_TMPD=""
 _mgws_cleanup() {
   local rc=$?
   if [ -n "${_MGWS_TMPD:-}" ] && [ -d "$_MGWS_TMPD" ]; then
-    rm -rf -- "$_MGWS_TMPD"
+    rm -rf -- "$_MGWS_TMPD" || true
   fi
   _MGWS_TMPD=""
   return "$rc"

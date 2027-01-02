@@ -18,7 +18,9 @@ usage() {
   exit 2
 }
 
-# Validate a repo path stays strictly relative and inside resolved workspace root.
+# Validate a repo path stays strictly relative, refers to a directory when
+# present, and stays inside the resolved workspace root. Dangling symlinks
+# and non-directory entries fail closed.
 _mgws_is_safe_subpath() {
   local ws="$1" rel="$2"
   case "$rel" in
@@ -28,9 +30,19 @@ _mgws_is_safe_subpath() {
   case "$norm" in
     */../*) return 1 ;;
   esac
-  if [ -e "$ws/$rel" ]; then
+  local stripped="$rel"
+  while [ "${stripped%/}" != "$stripped" ]; do
+    stripped="${stripped%/}"
+  done
+  case "$stripped" in
+    ""|".") return 1 ;;
+  esac
+  if [ -e "$ws/$stripped" ] || [ -L "$ws/$stripped" ]; then
+    if [ ! -d "$ws/$stripped" ]; then
+      return 1
+    fi
     local resolved
-    resolved="$(mc_abs_dir "$ws/$rel" || true)"
+    resolved="$(mc_abs_dir "$ws/$stripped" || true)"
     if [ -z "$resolved" ]; then
       return 1
     fi
@@ -64,7 +76,7 @@ _mgws_discover_repos() {
       esac
       [ -n "$val" ] || continue
       if ! _mgws_is_safe_subpath "$ws" "$val"; then
-        echo "warning: skipping unsafe .gitmodules path '$val' (escapes workspace)" >&2
+        echo "warning: skipping unsafe .gitmodules path '$val' (invalid, not a directory, or escapes workspace)" >&2
         continue
       fi
       found+=("$val")
@@ -86,6 +98,16 @@ _mgws_discover_repos() {
   fi
 }
 
+_MGWS_TMPD=""
+_mgws_cleanup() {
+  local rc=$?
+  if [ -n "${_MGWS_TMPD:-}" ] && [ -d "$_MGWS_TMPD" ]; then
+    rm -rf -- "$_MGWS_TMPD" || true
+  fi
+  _MGWS_TMPD=""
+  return "$rc"
+}
+
 # Main build: merges graphs, applies overlay, writes both outputs.
 # Deterministic: sorted repo order; community ids offset by 1000*repo_index;
 # node ids prefixed "<repo>__"; jq -S sorted keys; no timestamps.
@@ -98,6 +120,8 @@ _mgws_build() {
 
   local tmpd
   tmpd="$(mktemp -d "${TMPDIR:-/tmp}/mgws.XXXXXX")"
+  _MGWS_TMPD="$tmpd"
+  trap _mgws_cleanup EXIT
 
   # Collect repo names that have a memory-graph.json, optionally including the
   # workspace root itself keyed by basename(ws).
@@ -106,7 +130,7 @@ _mgws_build() {
   for name in "$@"; do
     [ -n "$name" ] || continue
     if ! _mgws_is_safe_subpath "$ws" "$name"; then
-      echo "warning: skipping unsafe repo path '$name' (escapes workspace)" >&2
+      echo "warning: skipping unsafe repo path '$name' (invalid, not a directory, or escapes workspace)" >&2
       continue
     fi
     dir="$ws/$name"
@@ -182,7 +206,8 @@ _mgws_build() {
 
   if [ "$nrepos" -eq 0 ]; then
     echo "error: no repo graphs found under $ws (expected <repo>/docs/adlc/memory/graph/memory-graph.json)" >&2
-    rm -rf "$tmpd"
+    rm -rf -- "$_MGWS_TMPD"
+    _MGWS_TMPD=""
     return 1
   fi
 
@@ -251,7 +276,7 @@ _mgws_build() {
     printf '# Workspace Memory Index\n\n'
     printf '_Compiled by memory-workspace-index from per-repo memory-graph.json files. Do not hand-edit._\n\n'
     jq -r '
-      def mdcell($s): ($s // "" | gsub("\\|"; "\\\\|") | gsub("\n"; " "));
+      def mdcell($s): ($s // "" | gsub("\\|"; "\\|") | gsub("\r\n|\r|\n"; " "));
       (."repos") as $repos
       | (."nodes") as $nodes
       | (."communities") as $communities
@@ -263,7 +288,7 @@ _mgws_build() {
         "| Repo | Communities | Nodes |",
         "|---|---|---|",
         ([$repos[] as $r
-          | ("| " + $r.repo
+          | ("| " + mdcell($r.repo)
              + " | " + (($communities | map(select(.repo == $r.repo)) | length | tostring))
              + " | " + (($nodes | map(select(.repo == $r.repo)) | length | tostring))
              + " |\n")] | join("")),
@@ -272,7 +297,7 @@ _mgws_build() {
         "|---|---|---|",
         ([$records[] as $r
           | ("| " + mdcell($r.id) + " | " + mdcell($r.family)
-             + " | " + (($r.repos | sort | join(", "))) + " |\n")] | join("")),
+             + " | " + ([$r.repos | sort | .[] | mdcell(.)] | join(", ")) + " |\n")] | join("")),
         "## Cross-Repo Findings",
         "\n### Decision Bridges",
         (if ($bridges | length) == 0
@@ -281,7 +306,7 @@ _mgws_build() {
                + ([$bridges[]
                  | . as $b
                  | ("| " + mdcell($b.record) + " | "
-                    + (($b.repos | sort | join(", "))) + " |")] | join("\n")))
+                    + ([$b.repos | sort | .[] | mdcell(.)] | join(", ")) + " |")] | join("\n")))
          end),
         "\n### Polyglot Seams",
         "\n_Seam detection runs on the merged workspace graph; node-level cross-repo\nlinks live in `.adlc/workspace-graph.json` (community/`local_community` mapping)._",
@@ -291,7 +316,7 @@ _mgws_build() {
          else ("\n| Repo | Record | Missing symbol |\n|---|---|---|\n"
                + ([$drift[]
                  | . as $d
-                 | ("| " + $d.repo + " | " + mdcell($d.record) + " | "
+                 | ("| " + mdcell($d.repo) + " | " + mdcell($d.record) + " | "
                     + mdcell($d.symbol) + " |")] | join("\n")))
          end)
       )
@@ -302,7 +327,8 @@ _mgws_build() {
   printf '%s\n' "$(cat "$tmpd/workspace-index.md")" > "$tmpd/workspace-index.md"
 
   mc_atomic_write "$out_md" "$tmpd/workspace-index.md"
-  rm -rf "$tmpd"
+  rm -rf -- "$_MGWS_TMPD"
+  _MGWS_TMPD=""
 }
 
 main() {

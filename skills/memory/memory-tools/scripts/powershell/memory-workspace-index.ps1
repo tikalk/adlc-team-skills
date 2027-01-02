@@ -75,6 +75,26 @@ function Resolve-MgwsRealPath {
     }
 }
 
+function Sort-MgwsOrdinal {
+    param([string[]]$Items, [switch]$Unique)
+    if ($null -eq $Items -or $Items.Count -eq 0) { return }
+    if ($Unique) {
+        $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($it in $Items) { $null = $set.Add($it) }
+        $list = [System.Collections.Generic.List[string]]::new($set)
+    } else {
+        $list = [System.Collections.Generic.List[string]]::new($Items)
+    }
+    $list.Sort([System.StringComparer]::Ordinal)
+    return $list
+}
+
+function ConvertTo-MgwsMdCell {
+    param([object]$Value)
+    if ($null -eq $Value) { return '' }
+    return ([string]$Value).Replace('|', '\|').Replace("`r`n", ' ').Replace("`r", ' ').Replace("`n", ' ')
+}
+
 function Test-MgwsSafeSubpath {
     param([string]$Ws, [string]$Rel)
     if (-not $Rel) { return $false }
@@ -83,6 +103,7 @@ function Test-MgwsSafeSubpath {
     if ($norm -like '*/../*') { return $false }
     $candidate = Join-Path $Ws $Rel
     if (Test-Path -LiteralPath $candidate) {
+        if (-not (Test-Path -LiteralPath $candidate -PathType Container)) { return $false }
         $resolved = Resolve-MgwsRealPath -Path $candidate
         if (-not $resolved) { return $false }
         $wsPrefix = $Ws.TrimEnd('/', '\') + [System.IO.Path]::DirectorySeparatorChar
@@ -107,25 +128,32 @@ function Get-MgwsRepos {
             $psi.RedirectStandardError = $true
             $psi.UseShellExecute = $false
             $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-            $proc = [System.Diagnostics.Process]::Start($psi)
-            $errTask = $proc.StandardError.ReadToEndAsync()
-            $rawOut = $proc.StandardOutput.ReadToEnd()
-            $null = $errTask.GetAwaiter().GetResult()
-            $proc.WaitForExit()
-            if ($proc.ExitCode -eq 0 -and $rawOut) {
-                foreach ($rec in $rawOut.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) {
-                    $nl = $rec.IndexOf("`n")
-                    if ($nl -lt 0) { continue }  # valueless boolean key (no value line)
-                    $key = $rec.Substring(0, $nl)
-                    $val = $rec.Substring($nl + 1)
-                    if ($key -notmatch '^submodule\..*\.path$') { continue }
-                    if (-not $val) { continue }
-                    if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $val)) {
-                        [Console]::Error.WriteLine("warning: skipping unsafe .gitmodules path '$val' (escapes workspace)")
-                        continue
+            $proc = $null
+            try {
+                $proc = [System.Diagnostics.Process]::Start($psi)
+                if ($proc) {
+                    $errTask = $proc.StandardError.ReadToEndAsync()
+                    $rawOut = $proc.StandardOutput.ReadToEnd()
+                    $null = $errTask.GetAwaiter().GetResult()
+                    $proc.WaitForExit()
+                    if ($proc.ExitCode -eq 0 -and $rawOut) {
+                        foreach ($rec in $rawOut.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) {
+                            $nl = $rec.IndexOf("`n")
+                            if ($nl -lt 0) { continue }  # valueless boolean key (no value line)
+                            $key = $rec.Substring(0, $nl)
+                            $val = $rec.Substring($nl + 1)
+                            if ($key -notmatch '^submodule\..*\.path$') { continue }
+                            if (-not $val) { continue }
+                            if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $val)) {
+                                [Console]::Error.WriteLine("warning: skipping unsafe .gitmodules path '$val' (invalid, not a directory, or escapes workspace)")
+                                continue
+                            }
+                            $names.Add($val)
+                        }
                     }
-                    $names.Add($val)
                 }
+            } finally {
+                if ($null -ne $proc) { $proc.Dispose() }
             }
         }
     }
@@ -151,7 +179,7 @@ function ConvertTo-MgwsGraph {
     foreach ($name in $RepoNames) {
         if (-not $name) { continue }
         if (-not (Test-MgwsSafeSubpath -Ws $Ws -Rel $name)) {
-            [Console]::Error.WriteLine("warning: skipping unsafe repo path '$name' (escapes workspace)")
+            [Console]::Error.WriteLine("warning: skipping unsafe repo path '$name' (invalid, not a directory, or escapes workspace)")
             continue
         }
         $dir = Join-Path $Ws $name
@@ -239,21 +267,21 @@ function ConvertTo-MgwsGraph {
 
     # Records: repos list = repos where the record id appears, plus explicit
     # non-empty repos frontmatter. repos: [] (workspace-wide) attaches to ALL.
-    $allRepos = @($entries | ForEach-Object { $_.repo } | Sort-Object -Unique)
-    $recById = [System.Collections.Generic.Dictionary[string, object]]::new()
-    $recRepos = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.HashSet[string]]]::new()
+    $allRepos = @(Sort-MgwsOrdinal -Items @($entries | ForEach-Object { $_.repo }) -Unique)
+    $recById = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    $recRepos = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.HashSet[string]]]::new([System.StringComparer]::Ordinal)
     foreach ($e in $entries) {
         foreach ($r in @($e.mg.records)) {
             $id = [string]$r.id
             if (-not $recById.ContainsKey($id)) {
                 $recById[$id] = $r
-                $recRepos[$id] = [System.Collections.Generic.HashSet[string]]::new()
+                $recRepos[$id] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
             }
             $null = $recRepos[$id].Add($e.repo)
         }
     }
     $records = [System.Collections.Generic.List[object]]::new()
-    foreach ($id in ($recById.Keys | Sort-Object)) {
+    foreach ($id in @(Sort-MgwsOrdinal -Items @($recById.Keys))) {
         $r = $recById[$id]
         $explicit = @($r.repos | ForEach-Object { [string]$_ })
         $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
@@ -267,7 +295,7 @@ function ConvertTo-MgwsGraph {
             family = [string]$r.family
             sub_system = [string]$r.sub_system
             status = [string]$r.status
-            repos = @($set | Sort-Object)
+            repos = @(Sort-MgwsOrdinal -Items @($set))
             paths = @($r.paths | ForEach-Object { [string]$_ })
             symbols = @($r.symbols | ForEach-Object { [string]$_ })
         })
@@ -325,15 +353,15 @@ function ConvertTo-MgwsMarkdown {
     $null = $sb.Append("## Repo Catalog`n`n")
     $null = $sb.Append("| Repo | Communities | Nodes |`n|---|---|---|`n")
     foreach ($r in $G.repos) {
-        $nc = @($G.communities | Where-Object { $_.repo -eq $r.repo }).Count
-        $nn = @($G.nodes | Where-Object { $_.repo -eq $r.repo }).Count
-        $null = $sb.Append("| $($r.repo) | $nc | $nn |`n")
+        $nc = @($G.communities | Where-Object { $_.repo -ceq $r.repo }).Count
+        $nn = @($G.nodes | Where-Object { $_.repo -ceq $r.repo }).Count
+        $null = $sb.Append("| $(ConvertTo-MgwsMdCell $r.repo) | $nc | $nn |`n")
     }
     $null = $sb.Append("`n## Decision-to-Repo Routing Matrix`n`n")
     $null = $sb.Append("| Record | Family | Repos |`n|---|---|---|`n")
     foreach ($r in $G.records) {
-        $reposJoined = (@($r.repos) | Sort-Object) -join ', '
-        $null = $sb.Append("| $($r.id) | $($r.family) | $reposJoined |`n")
+        $reposJoined = (@(Sort-MgwsOrdinal -Items @($r.repos)) | ForEach-Object { ConvertTo-MgwsMdCell $_ }) -join ', '
+        $null = $sb.Append("| $(ConvertTo-MgwsMdCell $r.id) | $(ConvertTo-MgwsMdCell $r.family) | $reposJoined |`n")
     }
     $null = $sb.Append("`n## Cross-Repo Findings`n`n")
     $null = $sb.Append("### Decision Bridges`n`n")
@@ -342,8 +370,8 @@ function ConvertTo-MgwsMarkdown {
     } else {
         $null = $sb.Append("| Record | Repos |`n|---|---|`n")
         foreach ($b in $G.bridges) {
-            $reposJoined = (@($b.repos) | Sort-Object) -join ', '
-            $null = $sb.Append("| $($b.record) | $reposJoined |`n")
+            $reposJoined = (@(Sort-MgwsOrdinal -Items @($b.repos)) | ForEach-Object { ConvertTo-MgwsMdCell $_ }) -join ', '
+            $null = $sb.Append("| $(ConvertTo-MgwsMdCell $b.record) | $reposJoined |`n")
         }
     }
     $null = $sb.Append("`n### Polyglot Seams`n`n")
@@ -354,7 +382,7 @@ function ConvertTo-MgwsMarkdown {
     } else {
         $null = $sb.Append("| Repo | Record | Missing symbol |`n|---|---|---|`n")
         foreach ($d in $G.drift_alerts) {
-            $null = $sb.Append("| $($d.repo) | $($d.record) | $($d.symbol) |`n")
+            $null = $sb.Append("| $(ConvertTo-MgwsMdCell $d.repo) | $(ConvertTo-MgwsMdCell $d.record) | $(ConvertTo-MgwsMdCell $d.symbol) |`n")
         }
     }
     return $sb.ToString()
@@ -372,7 +400,12 @@ function Invoke-MgwsBuild {
         if ($null -eq $v) { return $null }
         if ($v -is [System.Management.Automation.PSCustomObject]) {
             $out = [ordered]@{}
-            foreach ($p in ($v.PSObject.Properties | Sort-Object -Property Name)) {
+            $props = [System.Collections.Generic.List[System.Management.Automation.PSPropertyInfo]]::new()
+            foreach ($prop in $v.PSObject.Properties) { $props.Add($prop) }
+            $props.Sort([System.Comparison[System.Management.Automation.PSPropertyInfo]]{
+                param($a, $b) [System.StringComparer]::Ordinal.Compare($a.Name, $b.Name)
+            })
+            foreach ($p in $props) {
                 $out[$p.Name] = Sort-Value $p.Value
             }
             return [PSCustomObject]$out
